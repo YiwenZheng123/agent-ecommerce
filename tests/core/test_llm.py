@@ -9,6 +9,7 @@ ENV_VARS = [
     "LLM_API_KEY",
     "LLM_TEMPERATURE",
     "LLM_TIMEOUT",
+    "LLM_EXTRA_BODY",
 ]
 
 
@@ -34,3 +35,13 @@ def test_factory_uses_settings():
 def test_temperature_override():
     model = get_chat_model(make_settings(), temperature=0)
     assert model.temperature == 0
+
+
+def test_extra_body_default_empty():
+    assert not get_chat_model(make_settings()).extra_body
+
+
+def test_extra_body_passthrough():
+    body = {"thinking": {"type": "disabled"}}
+    settings = Settings(llm_api_key="sk-test", llm_extra_body=body, _env_file=None)
+    assert get_chat_model(settings).extra_body == body

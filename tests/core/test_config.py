@@ -13,6 +13,7 @@ ENV_VARS = [
     "HISTORY_TOKEN_BUDGET",
     "SHOP_NAME",
     "AGENT_NAME",
+    "LLM_EXTRA_BODY",
 ]
 
 
@@ -50,3 +51,15 @@ def test_api_key_not_in_repr(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "sk-test")
     s = Settings(_env_file=None)
     assert "sk-test" not in repr(s)
+
+
+def test_extra_body_default_none(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    assert Settings(_env_file=None).llm_extra_body is None
+
+
+def test_extra_body_parsed_from_json_env(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("LLM_EXTRA_BODY", '{"thinking": {"type": "disabled"}}')
+    s = Settings(_env_file=None)
+    assert s.llm_extra_body == {"thinking": {"type": "disabled"}}

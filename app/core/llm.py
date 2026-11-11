@@ -11,5 +11,6 @@ def get_chat_model(
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key,
         timeout=settings.llm_timeout,
+        extra_body=settings.llm_extra_body,
         temperature=settings.llm_temperature if temperature is None else temperature,
     )

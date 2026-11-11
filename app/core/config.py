@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     llm_structured_output_method: Literal[
         "function_calling", "json_schema", "json_mode"
     ] = "function_calling"
+    llm_extra_body: dict[str, Any] | None = None
     history_token_budget: int = Field(default=2000, gt=0)
     shop_name: str = "Acme Store"
     agent_name: str = "Ava"
