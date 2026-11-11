@@ -3,7 +3,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from app.memory.store import InMemorySessionStore
 from app.prompts.customer_service import build_chat_prompt
-from app.services.chat_service import ChatService
+from app.services.chat_service import ChatService, EmptyReplyError
 from tests.fakes import ScriptedChatModel
 
 SID = "s1"
@@ -84,3 +84,10 @@ async def test_history_is_trimmed_to_budget():
     # system, then the 2 most recent history messages, then this turn's human message
     assert seen[1:-1] == [HumanMessage("q2"), AIMessage("a2")]
     assert seen[-1] == HumanMessage("now")
+
+
+async def test_empty_reply_raises_and_does_not_write_history():
+    service, store = make_service(ScriptedChatModel(chunks=["", ""]))
+    with pytest.raises(EmptyReplyError):
+        await collect(service)
+    assert store.get(SID) == []

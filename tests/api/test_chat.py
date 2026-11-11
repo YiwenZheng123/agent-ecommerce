@@ -40,6 +40,14 @@ def test_chat_upstream_error_emits_error_event(make_env):
     assert env.store.get("s1") == []
 
 
+def test_chat_empty_reply_emits_error_event(make_env):
+    env = make_env(chunks=["", ""])
+    events = parse_sse(_post(env.client).text)
+    assert events[-1] == ("error", {"error": ERROR_TEXT})
+    assert all(event != "done" for event, _ in events)
+    assert env.store.get("s1") == []
+
+
 @pytest.mark.parametrize(
     "payload",
     [

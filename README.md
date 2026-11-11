@@ -27,6 +27,8 @@ Copy-Item .env.example .env
 uv run uvicorn app.main:app --reload
 ```
 
+Start the server from the repo root: `.env` is resolved relative to the working directory.
+
 ## Demo (acceptance)
 
 With the server running on port 8000, from the repo root:
@@ -65,13 +67,15 @@ uv run python -m evals.run_prompt_eval     # prompt eval, calls the real upstrea
 | `LLM_API_KEY` | (empty) | API key for the upstream. Never logged, never committed. |
 | `LLM_TEMPERATURE` | `0.3` | Sampling temperature. |
 | `LLM_TIMEOUT` | `60` | Request timeout in seconds. |
-| `LLM_STRUCTURED_OUTPUT_METHOD` | `function_calling` | How `/api/extract` obtains structured output: `function_calling` or `json_schema`. |
+| `LLM_STRUCTURED_OUTPUT_METHOD` | `function_calling` | How `/api/extract` obtains structured output: `function_calling`, `json_schema` or `json_mode`. |
 | `LLM_EXTRA_BODY` | (unset) | Optional JSON object merged into the upstream request body (provider-specific options). |
 | `HISTORY_TOKEN_BUDGET` | `2000` | Max tokens of conversation history sent to the model; older turns are trimmed. |
 | `SHOP_NAME` | `Acme Store` | Shop name used in the system prompt. |
 | `AGENT_NAME` | `Ava` | Agent persona name used in the system prompt. |
 
 ### Why `LLM_EXTRA_BODY` disables thinking on DeepSeek V4
+
+For DeepSeek V4 models (e.g. `deepseek-v4-flash`) the `LLM_EXTRA_BODY` line must be uncommented in `.env`.
 
 The reference setup uses DeepSeek `deepseek-v4-flash` with
 

@@ -26,5 +26,18 @@ def test_extract_failure_returns_502(make_env):
     )
 
 
+def test_extract_failure_is_logged(make_env, caplog):
+    def boom(_):
+        raise RuntimeError("upstream down")
+
+    env = make_env(extract_chain=RunnableLambda(boom))
+    with caplog.at_level("ERROR", logger="app.api.routes.extract"):
+        response = env.client.post("/api/extract", json={"text": "hello"})
+    assert response.json()["detail"] == (
+        "Failed to extract after-sales details from the upstream model."
+    )
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records)
+
+
 def test_extract_rejects_blank_text(env):
     assert env.client.post("/api/extract", json={"text": "  "}).status_code == 422

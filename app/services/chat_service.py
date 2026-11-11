@@ -9,6 +9,10 @@ from app.memory.store import SessionStore
 from app.memory.trimming import TokenCounter, trim_history
 
 
+class EmptyReplyError(Exception):
+    """The upstream stream finished without producing any text."""
+
+
 class ChatService:
     def __init__(
         self,
@@ -38,6 +42,8 @@ class ChatService:
             if text:
                 parts.append(text)
                 yield text
+        if not parts:
+            raise EmptyReplyError("Upstream returned a reply with no text")
         self._store.append(
             session_id, [HumanMessage(message), AIMessage("".join(parts))]
         )
