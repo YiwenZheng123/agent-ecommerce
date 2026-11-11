@@ -8,9 +8,9 @@
 
 | # | 验收标准 | 验证方式 |
 |---|---|---|
-| 1 | curl 调对话接口能看到流式回复（逐 token 推送） | `curl -N` 调 `POST /chat/stream`，可见多个 `data:` 事件陆续到达 |
+| 1 | curl 调对话接口能看到流式回复（逐 token 推送） | `curl -N` 调 `POST /api/chat/stream`，可见多个 `data:` 事件陆续到达 |
 | 2 | 连续问两轮，第二轮能续上第一轮上下文 | 同一 `session_id` 两次 curl，第二轮回答引用第一轮信息 |
-| 3 | 发一段售后描述，能拿到结构化 JSON | `curl` 调 `POST /extract`，返回符合 `AfterSalesTicket` 的 JSON |
+| 3 | 发一段售后描述，能拿到结构化 JSON | `curl` 调 `POST /api/extract`，返回符合 `AfterSalesTicket` 的 JSON |
 
 ## 2. 技术选型（定死，矛盾时停下来问用户）
 
@@ -30,21 +30,40 @@
 采用方案 ①：LCEL 链 + 自管内存 SessionStore + `trim_messages` 预算裁剪。
 （否决：`RunnableWithMessageHistory`——官方已不推荐且裁剪不透明；LangGraph——超出本章选型。）
 
+目录按分层组织，为后续章节（工具调用、Agent、RAG、持久化）预留扩展位；依赖方向单向：`api → services → (prompts, memory, core, schemas)`，下层不反向依赖上层。
+
 ```
 app/
-  config.py          # pydantic-settings 读 .env
-  llm.py             # get_chat_model() 工厂
-  prompts.py         # System PromptTemplate、对话 ChatPromptTemplate、提取 Prompt
-  schemas.py         # 请求/响应模型、AfterSalesTicket、RequestType 枚举
-  memory.py          # SessionStore、trim_history()
-  chat_service.py    # 多轮流式对话编排
-  extract_service.py # with_structured_output 提取
-  main.py            # FastAPI 应用与路由
-tests/               # pytest（不调真实上游）
-evals/               # 标注样例 + 跑分脚本（调真实上游）
-scripts/             # 演示命令
+  main.py                 # 创建 FastAPI 应用、注册路由（create_app）
+  api/                    # HTTP 层：只做请求解析、调用 service、组装响应
+    deps.py               # 依赖注入：settings、chat model、SessionStore、services
+    routes/
+      health.py           # GET /health
+      chat.py             # POST /api/chat/stream（SSE）
+      extract.py          # POST /api/extract
+  core/                   # 基础设施，与业务无关
+    config.py             # pydantic-settings 读 .env
+    llm.py                # get_chat_model() 工厂（OpenAI 协议）
+    sse.py                # SSE 事件编码（data / done / error）
+  prompts/                # 所有 Prompt 集中于此
+    customer_service.py   # 客服 System PromptTemplate + 对话 ChatPromptTemplate
+    extraction.py         # 售后提取 Prompt
+  memory/                 # 会话记忆（后续可换 Redis/DB 实现）
+    store.py              # SessionStore 抽象 + InMemorySessionStore
+    trimming.py           # trim_history()、token 计数器
+  schemas/                # pydantic 模型
+    chat.py               # ChatRequest
+    extraction.py         # ExtractRequest、AfterSalesTicket、RequestType
+  services/               # 业务编排
+    chat_service.py       # 多轮流式对话
+    extract_service.py    # with_structured_output 提取
+tests/                    # pytest（不调真实上游），镜像 app/ 结构：tests/memory、tests/api …
+evals/                    # 标注样例 + 跑分脚本（调真实上游）
+scripts/                  # 演示命令
 dev-notes/ch01.md
 ```
+
+预留但本章不建：`app/tools/`、`app/agents/`、`app/rag/`（后续章节按需新增，不改动现有层次）。
 
 ### 4.1 配置（`.env`）
 
@@ -62,7 +81,9 @@ dev-notes/ch01.md
 
 ### 4.2 接口
 
-**`POST /chat/stream`** — 请求 `{"session_id": str, "message": str}`（message 非空，长度上限 4000）。
+业务接口统一挂在 `/api` 前缀下（便于后续版本化或网关转发），`/health` 不加前缀。
+
+**`POST /api/chat/stream`** — 请求 `{"session_id": str, "message": str}`（message 非空，长度上限 4000）。
 响应 `text/event-stream`：
 
 ```
@@ -76,7 +97,7 @@ data: {"session_id": "..."}
 ```
 出错时：`event: error` + `data: {"error": "<english message>"}` 后结束。
 
-**`POST /extract`** — 请求 `{"text": str}`；响应 `AfterSalesTicket` JSON；上游或解析失败返回 502（英文 detail）。
+**`POST /api/extract`** — 请求 `{"text": str}`；响应 `AfterSalesTicket` JSON；上游或解析失败返回 502（英文 detail）。
 
 **`GET /health`** — `{"status": "ok"}`。
 
@@ -130,7 +151,7 @@ data: {"session_id": "..."}
 - `trim_history`：预算内全保留；超预算从旧丢；结果以 human 开头；空历史
 - `SessionStore`：读写、会话隔离
 - `chat_service`：逐 chunk 产出、正常结束写回历史、异常不写回
-- 路由：SSE 事件格式（`data`/`done`/`error`）、`/extract` 成功与 502、`/health`
+- 路由：SSE 事件格式（`data`/`done`/`error`）、`/api/extract` 成功与 502、`/health`
 
 **评估集（替代 TDD 的纯 Prompt / 数据类任务，调真实 DeepSeek）**
 - `evals/extract_cases.jsonl`：约 10 条英文标注售后描述，逐字段准确率；`order_id` 零幻觉为硬性要求，`request_type` 准确率目标 ≥ 90%
