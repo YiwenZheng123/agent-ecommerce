@@ -74,6 +74,8 @@ dev-notes/ch01.md
 | `LLM_API_KEY` | 密钥（必填） | — |
 | `LLM_TEMPERATURE` | 对话温度 | `0.3` |
 | `LLM_TIMEOUT` | 秒 | `60` |
+| `LLM_STRUCTURED_OUTPUT_METHOD` | `with_structured_output` 的 method（实现期增补：ChatOpenAI 默认 `json_schema`，DeepSeek 不支持） | `function_calling` |
+| `LLM_EXTRA_BODY` | JSON，透传 `ChatOpenAI(extra_body=...)`；DeepSeek V4 需设 `{"thinking": {"type": "disabled"}}`（实现期增补：思考模式拒绝强制 tool_choice，且 temperature 固定 1.0） | 不设 |
 | `HISTORY_TOKEN_BUDGET` | 历史消息 token 预算（不含 system 与本轮输入） | `2000` |
 | `SHOP_NAME` / `AGENT_NAME` | System Prompt 变量 | `Acme Store` / `Ava` |
 
@@ -107,10 +109,10 @@ data: {"session_id": "..."}
 2. `trim_history(history, budget)`：基于 `langchain_core.messages.trim_messages`，`strategy="last"`，从最旧开始丢；保证裁剪后以 human 消息开头，user/assistant 成对
 3. `ChatPromptTemplate`：`system`（由 System `PromptTemplate` 渲染）+ `MessagesPlaceholder("history")` + `human`（本轮输入）
 4. `(prompt | llm).astream(...)` 逐 chunk 产出非空 `content` → SSE `data` 事件
-5. 流正常结束后，把本轮 `HumanMessage` + 拼接完整的 `AIMessage` 写回 store；中途异常则发 `event: error` 且**不写回**
+5. 流正常结束后，把本轮 `HumanMessage` + 拼接完整的 `AIMessage` 写回 store；中途异常则发 `event: error` 且**不写回**；上游正常结束但没有任何文本（全空 chunk）视为错误，同样发 `event: error` 且不写回（final review 增补）
 6. 同一 session 并发请求：本章不加锁（单用户演示），在 spec 中记为已知限制
 
-**Token 计数**：计数函数可插拔；默认用 tiktoken `o200k_base` 近似（DeepSeek 无公开 tiktoken 编码，避免绑死某家上游），预算留余量。实现前用 Context7 核对 `trim_messages` 的 `token_counter` 参数形态。
+**Token 计数**：计数函数可插拔；默认用 `langchain_core` 的 `count_tokens_approximately` 近似（实现期修订：原定 tiktoken `o200k_base`；官方推荐热路径用近似计数，且 tiktoken 对 DeepSeek 同为近似、首次需联网下载），预算留余量。实现前用 Context7 核对 `trim_messages` 的 `token_counter` 参数形态。
 
 ### 4.4 System Prompt 约束要点（英文撰写）
 

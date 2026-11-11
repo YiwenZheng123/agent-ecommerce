@@ -1,0 +1,30 @@
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from app.prompts.customer_service import SYSTEM_PROMPT, build_chat_prompt
+
+
+def test_system_prompt_variables():
+    assert set(SYSTEM_PROMPT.input_variables) == {"shop_name", "agent_name"}
+
+
+def test_chat_prompt_layout():
+    prompt = build_chat_prompt("Acme Store", "Ava")
+    messages = prompt.format_messages(
+        history=[HumanMessage("hi"), AIMessage("hello")],
+        input="where is my order?",
+    )
+    assert len(messages) == 4
+    assert isinstance(messages[0], SystemMessage)
+    assert "Acme Store" in messages[0].content
+    assert "Ava" in messages[0].content
+    assert "English" in messages[0].content
+    assert isinstance(messages[1], HumanMessage)
+    assert isinstance(messages[2], AIMessage)
+    assert isinstance(messages[3], HumanMessage)
+    assert messages[3].content == "where is my order?"
+
+
+def test_input_with_braces_is_literal():
+    prompt = build_chat_prompt("Acme Store", "Ava")
+    messages = prompt.format_messages(history=[], input="{not_a_var}")
+    assert messages[-1].content == "{not_a_var}"
