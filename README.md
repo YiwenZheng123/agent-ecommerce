@@ -29,6 +29,17 @@ uv run uvicorn app.main:app --reload
 
 Start the server from the repo root: `.env` is resolved relative to the working directory.
 
+Or, with GNU make installed (Windows: `winget install ezwinports.make`, then reopen the terminal), use the shortcuts in the `Makefile`:
+
+```powershell
+make dev    # server with auto-reload
+make test   # unit tests
+make demo   # 3 acceptance calls (server must be running)
+make help   # list all targets
+```
+
+Then open <http://127.0.0.1:8000/> for the chat page (streaming chat on the left, after-sales ticket extraction on the right). The API docs are at `/docs`.
+
 ## Demo (acceptance)
 
 With the server running on port 8000, from the repo root:
