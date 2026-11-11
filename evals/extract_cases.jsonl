@@ -1,0 +1,12 @@
+{"id": "refund_only_with_id", "text": "Order A1001: the mug arrived cracked. I just want my money back, no need to send it back.", "expected": {"order_id": "A1001", "request_type": "refund_only", "has_reason": true}}
+{"id": "return_refund_with_id", "text": "I'd like to return order 88231 and get a refund, the shoes don't fit me.", "expected": {"order_id": "88231", "request_type": "return_refund", "has_reason": true}}
+{"id": "exchange_no_id", "text": "The hoodie I bought is too small. Can I swap it for a large one?", "expected": {"order_id": null, "request_type": "exchange", "has_reason": true}}
+{"id": "repair_with_id", "text": "My blender from order BL-7745 stopped spinning after two uses. Please fix it.", "expected": {"order_id": "BL-7745", "request_type": "repair", "has_reason": true}}
+{"id": "reissue_no_id", "text": "My package was missing the charger cable. Please send me the missing one.", "expected": {"order_id": null, "request_type": "reissue", "has_reason": true}}
+{"id": "complaint_with_id", "text": "Order ZX-9012: your support team ignored my emails for a whole week. This is unacceptable.", "expected": {"order_id": "ZX-9012", "request_type": "complaint", "has_reason": true}}
+{"id": "other_no_id", "text": "Do you sell gift cards?", "expected": {"order_id": null, "request_type": "other", "has_reason": false}}
+{"id": "mixed_zh_en", "text": "Hi, my order 20261105 的衣服颜色不对，I want to exchange it for the black one please.", "expected": {"order_id": "20261105", "request_type": "exchange", "has_reason": true}}
+{"id": "vague_no_id", "text": "Something is wrong with my stuff, please help.", "expected": {"order_id": null, "request_type": ["other", "complaint"], "has_reason": false}}
+{"id": "non_english_with_id", "text": "Quiero devolver el pedido ES-2026-00417 y que me reembolsen el dinero, llegó roto.", "expected": {"order_id": "ES-2026-00417", "request_type": "return_refund", "has_reason": true}}
+{"id": "no_desired_solution", "text": "My order #5521 arrived yesterday and the box was completely crushed.", "expected": {"order_id": "5521", "request_type": ["complaint", "other", "repair"], "has_reason": true}}
+{"id": "refund_no_id", "text": "I never received my parcel and it has been a month. I want a refund.", "expected": {"order_id": null, "request_type": ["refund_only", "reissue"], "has_reason": true}}
