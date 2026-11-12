@@ -11,7 +11,13 @@ from app.db.models import Message
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
-from app.services.chat_service import ChatService, EmptyReplyError, TextDelta, ToolStatus
+from app.services.chat_service import (
+    ChatService,
+    EmptyReplyError,
+    TextDelta,
+    ToolStatus,
+    has_tool_markup,
+)
 from app.tools.registry import ToolRegistry
 from tests.fakes import ToolScriptedChatModel, tool_call_chunks
 
@@ -97,7 +103,8 @@ async def test_single_tool_round(session_factory, conversation_id):
         ToolStatus("c1", "lookup", "done", True),
         TextDelta("Done"),
     ]
-    assert model.seen_tools[1] is None
+    assert model.seen_tools[1] == ["lookup", "fails"]
+    assert model.seen_tool_choice == [None, "none"]
     ai_msg, tool_msg = model.seen_inputs[1][-2:]
     assert isinstance(ai_msg, AIMessage) and ai_msg.tool_calls[0]["id"] == "c1"
     assert isinstance(tool_msg, ToolMessage) and tool_msg.tool_call_id == "c1"
@@ -136,6 +143,43 @@ async def test_no_separator_without_preamble(session_factory, conversation_id):
     service, _ = make_service(model, session_factory)
     events = await collect(service, conversation_id)
     assert [e.text for e in events if isinstance(e, TextDelta)] == ["Done"]
+
+
+async def test_second_call_tool_calls_ignored(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "lookup", "{}"),
+            tool_call_chunks("c2", "lookup", "{}") + text("Final"),
+        ]
+    )
+    service, state = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert state["lookup_calls"] == 1
+    assert [s.call_id for s in statuses(events)] == ["c1", "c1"]
+    rows = await stored(session_factory)
+    assert [r.role for r in rows] == ["user", "assistant", "tool", "assistant"]
+    assert rows[-1].content == "Final"
+    assert not rows[-1].tool_calls
+
+
+async def test_markup_in_final_answer_is_an_error(session_factory, conversation_id):
+    markup = "<｜｜DSML｜｜ calls>"
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "lookup", "{}"), text(markup)]
+    )
+    service, _ = make_service(model, session_factory)
+    events = []
+    with pytest.raises(EmptyReplyError):
+        async for event in service.stream_turn(conversation_id, "hi"):
+            events.append(event)
+    assert not [e for e in events if isinstance(e, TextDelta)]
+    assert await stored(session_factory) == []
+
+
+def test_has_tool_markup():
+    assert has_tool_markup("<｜｜DSML｜｜ calls>")
+    assert has_tool_markup("<｜tool_call_begin｜>")
+    assert not has_tool_markup("Plain answer with | pipes and <b>tags</b>.")
 
 
 async def test_two_tools_in_one_response(session_factory, conversation_id):

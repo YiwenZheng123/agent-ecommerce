@@ -92,13 +92,14 @@ def tool_call_chunks(call_id: str, name: str, args_json: str, index: int = 0) ->
 class ToolScriptedChatModel(BaseChatModel):
     """Test double: each streaming call replays the next scripted list of chunks.
 
-    Records the messages and the tool names (None when no tools are bound) of every call.
+    Records the messages, the tool names (None when no tools are bound) and the tool_choice of every call.
     """
 
     responses: list[list[AIMessageChunk]]
     fail_on_call: int | None = None
     seen_inputs: list[list[BaseMessage]] = Field(default_factory=list)
     seen_tools: list[list[str] | None] = Field(default_factory=list)
+    seen_tool_choice: list[str | None] = Field(default_factory=list)
     _calls: int = PrivateAttr(default=0)
 
     @property
@@ -129,6 +130,7 @@ class ToolScriptedChatModel(BaseChatModel):
         self.seen_inputs.append(list(messages))
         tools = kwargs.get("tools")
         self.seen_tools.append([t["function"]["name"] for t in tools] if tools else None)
+        self.seen_tool_choice.append(kwargs.get("tool_choice"))
         for n, chunk in enumerate(self.responses[call]):
             yield ChatGenerationChunk(message=chunk)
             if n == 0 and self.fail_on_call == call:

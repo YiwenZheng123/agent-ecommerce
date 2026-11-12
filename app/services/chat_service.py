@@ -23,8 +23,17 @@ _INVALID_ARGS = json.dumps({"ok": False, "error": "Invalid tool arguments (not v
 _TOO_MANY_CALLS = json.dumps({"ok": False, "error": "Too many tool calls in one turn"})
 
 
+# Some upstreams (DeepSeek) emit tool calls as raw text markup when they cannot make a real one.
+_TOOL_MARKUP_MARKERS = ("DSML", "<｜")
+
+
+def has_tool_markup(text: str) -> bool:
+    """True if the text contains an upstream's raw tool-call markup instead of a real answer."""
+    return any(marker in text for marker in _TOOL_MARKUP_MARKERS)
+
+
 class EmptyReplyError(Exception):
-    """The upstream stream finished without producing any text."""
+    """The upstream stream finished without producing any text (or only tool-call markup)."""
 
 
 @dataclass(frozen=True)
@@ -142,8 +151,13 @@ class ChatService:
 
         final_parts: list[str] = []
         follow_up: list[BaseMessage] = [*base, ai_call_msg, *tool_messages]
-        async for chunk in self._model.astream(follow_up):
+        # Tools stay bound (history contains tool calls) but are forbidden: one round only.
+        # Any tool_calls in this response are ignored; only its text is the answer.
+        final_model = self._model.bind_tools(self._registry.bind_schemas(), tool_choice="none")
+        async for chunk in final_model.astream(follow_up):
             if chunk.text:
+                if has_tool_markup("".join(final_parts) + chunk.text):
+                    raise EmptyReplyError("Upstream returned tool-call markup instead of an answer")
                 if not final_parts and preamble:
                     # Stream-only separator; the persisted answer does not include it.
                     yield TextDelta("\n\n")
