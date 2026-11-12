@@ -89,3 +89,20 @@ async def test_logistics_not_shipped(ctx):
 async def test_logistics_unknown_order(ctx):
     res = await query_logistics.ainvoke({"order_id": "9999", "context": ctx})
     assert res == {"ok": True, "found": False, "message": "No matching order found."}
+
+
+async def test_blank_order_id_falls_back_to_phone(ctx):
+    res = await query_order.ainvoke({"order_id": "", "phone": "13800001001", "context": ctx})
+    assert res["found"] is True
+    assert res["order"]["order_id"] == "1001"
+
+
+async def test_blank_phone_falls_back_to_order_id(ctx):
+    res = await query_order.ainvoke({"order_id": "1001", "phone": "  ", "context": ctx})
+    assert res["found"] is True
+    assert res["order"]["order_id"] == "1001"
+
+
+async def test_both_keys_blank_requires_one_key(ctx):
+    with pytest.raises(ValidationError, match="Provide an order_id or a phone number."):
+        await query_order.ainvoke({"order_id": "", "phone": "", "context": ctx})

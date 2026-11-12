@@ -91,8 +91,13 @@ class ChatService:
         first: AIMessageChunk | None = None
         raw_calls: dict[int, dict[str, Any]] = {}
         tools_model = self._model.bind_tools(self._registry.bind_schemas())
+        streamed = ""
         async for chunk in tools_model.astream(base):
             if chunk.text:
+                # Until a tool call shows up this may be a plain answer: guard it like the final one.
+                if not raw_calls and has_tool_markup(streamed + chunk.text):
+                    raise EmptyReplyError("Upstream returned tool-call markup instead of an answer")
+                streamed += chunk.text
                 yield TextDelta(chunk.text)
             first = chunk if first is None else first + chunk
             # LangChain parses truncated JSON leniently, so keep the raw args to validate strictly.
@@ -108,7 +113,7 @@ class ChatService:
             preamble = first.text
         for _, raw in sorted(raw_calls.items()):
             try:
-                args = json.loads(raw["args"]) if raw["args"].strip() else {}
+                args = json.loads(raw["args"], strict=False) if raw["args"].strip() else {}
             except json.JSONDecodeError:
                 args = None
             invalid = not isinstance(args, dict)

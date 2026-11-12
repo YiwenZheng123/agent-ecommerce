@@ -21,6 +21,14 @@ class QueryOrderArgs(BaseModel):
     )
     context: Annotated[Any, InjectedToolArg]
 
+    @field_validator("order_id", "phone", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: Any) -> Any:
+        # Models often send "" for an omitted argument.
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
     @field_validator("phone", mode="before")
     @classmethod
     def _normalize_phone(cls, value: Any) -> Any:

@@ -52,7 +52,7 @@ def text(s: str) -> list[AIMessageChunk]:
 
 @pytest.fixture
 async def conversation_id(session_factory) -> int:
-    return await ConversationRepository(session_factory).create(user_id=1)
+    return await ConversationRepository(session_factory).create(user_id="u1")
 
 
 def make_service(model, session_factory, max_calls=3, budget=10_000):
@@ -278,3 +278,49 @@ async def test_history_loaded_from_db(session_factory, conversation_id):
     assert any(isinstance(m, ToolMessage) for m in seen)
     assert AIMessage("Done") in seen
     assert seen[-1] == HumanMessage("second")
+
+
+async def test_markup_in_first_answer_without_tools_is_an_error(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[text("<｜｜DSML｜｜ calls>")])
+    service, _ = make_service(model, session_factory)
+    events = []
+    with pytest.raises(EmptyReplyError):
+        async for event in service.stream_turn(conversation_id, "hi"):
+            events.append(event)
+    assert not [e for e in events if isinstance(e, TextDelta)]
+    assert await stored(session_factory) == []
+
+
+async def test_valid_args_with_raw_newline_reach_the_tool(session_factory, conversation_id):
+    received: list[str] = []
+
+    class TextArgs(BaseModel):
+        text: str
+        context: Annotated[Any, InjectedToolArg]
+
+    @tool(args_schema=TextArgs)
+    async def echo(text: str, context: Any = None) -> dict:
+        """Record the text."""
+        received.append(text)
+        return {"ok": True}
+
+    registry = ToolRegistry(timeout_seconds=1, max_retries=0, backoff_seconds=0)
+    registry.register(echo)
+    # A raw (unescaped) newline inside the JSON string, as models emit in multi-line text.
+    args_json = '{"text": "line one' + chr(10) + 'line two"}'
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "echo", args_json), text("Done")]
+    )
+    service = ChatService(
+        model=model,
+        registry=registry,
+        prompt=build_chat_prompt("Acme", "Aria"),
+        messages=MessageRepository(session_factory),
+        session_factory=session_factory,
+        history_token_budget=10_000,
+        max_results=10,
+        max_calls_per_turn=3,
+    )
+    events = await collect(service, conversation_id)
+    assert received == ["line one" + chr(10) + "line two"]
+    assert ToolStatus("c1", "echo", "done", True) in events

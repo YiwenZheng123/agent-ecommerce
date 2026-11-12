@@ -14,8 +14,8 @@ from sqlalchemy.pool import StaticPool
 def create_engine_from_url(url: str) -> AsyncEngine:
     if url in ("sqlite+aiosqlite://", "sqlite+aiosqlite:///:memory:"):
         # One shared connection so every session sees the same in-memory database.
-        return create_async_engine(url, poolclass=StaticPool)
-    return create_async_engine(url, pool_pre_ping=True)
+        return create_async_engine(url, poolclass=StaticPool, hide_parameters=True)
+    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

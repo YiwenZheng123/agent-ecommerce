@@ -22,9 +22,9 @@ async def mysql_engine():
                 await conn.execute(text("SELECT 1"))
 
         await asyncio.wait_for(_ping(), 3)
-    except (OSError, OperationalError, InterfaceError, TimeoutError, asyncio.TimeoutError):
+    except (OSError, OperationalError, InterfaceError, TimeoutError) as exc:
         await engine.dispose()
-        pytest.skip("MySQL not reachable; run make db-up")
+        pytest.skip(f"MySQL not reachable ({type(exc).__name__}); run make db-up")
     yield engine
     await engine.dispose()
 
