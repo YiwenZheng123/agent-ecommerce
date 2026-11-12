@@ -73,7 +73,7 @@ def test_extra_body_parsed_from_json_env(monkeypatch):
 def test_tool_and_db_defaults():
     s = Settings(llm_api_key="k", _env_file=None)
     assert s.database_url == (
-        "mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4"
+        "mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4"
     )
     assert s.tool_timeout_seconds == 5
     assert s.tool_max_retries == 2

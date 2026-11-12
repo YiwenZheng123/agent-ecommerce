@@ -10,7 +10,7 @@ from app.db.engine import create_engine_from_url, make_session_factory
 from app.db.models import Conversation, Message, Ticket
 
 # Same default as Settings.database_url; Settings is not built here because it requires an API key.
-DEFAULT_DATABASE_URL = "mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4"
+DEFAULT_DATABASE_URL = "mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4"
 
 
 @pytest_asyncio.fixture

@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     shop_name: str = "Acme Store"
     agent_name: str = "Ava"
     database_url: str = (
-        "mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4"
+        "mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4"
     )
     tool_timeout_seconds: float = Field(default=5, gt=0)
     tool_max_retries: int = Field(default=2, ge=0)

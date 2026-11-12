@@ -38,6 +38,7 @@ uv sync
 Copy-Item .env.example .env
 # then edit .env and set LLM_API_KEY (never commit .env)
 make db-up    # start the Docker MySQL (schema and seed data are loaded from db/init)
+# the container publishes host port 3307 (not 3306), so it does not clash with a local MySQL on 3306
 ```
 
 ## Run
@@ -111,7 +112,7 @@ The evals use an in-memory SQLite database with the seed data, so they do not ne
 | `LLM_STRUCTURED_OUTPUT_METHOD` | `function_calling` | How `/api/extract` obtains structured output: `function_calling`, `json_schema` or `json_mode`. |
 | `LLM_EXTRA_BODY` | (unset) | Optional JSON object merged into the upstream request body (provider-specific options). |
 | `HISTORY_TOKEN_BUDGET` | `2000` | Max tokens of conversation history sent to the model; older turns are trimmed. |
-| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4` | Async SQLAlchemy URL of the conversation and ticket database. |
+| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4` | Async SQLAlchemy URL of the conversation and ticket database. |
 | `TOOL_TIMEOUT_SECONDS` | `5` | Timeout of a single tool execution. |
 | `TOOL_MAX_RETRIES` | `2` | Retries after a failed tool execution (0 disables). |
 | `TOOL_MAX_RESULTS` | `10` | Max rows a search tool returns before reporting `truncated`. |
