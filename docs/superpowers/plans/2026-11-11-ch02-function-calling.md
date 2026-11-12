@@ -18,7 +18,7 @@
 - `.env`：永不打开、打印、移动、改名、提交；只允许追加行。
 - 不用 Git Bash 里的 `python`；一律 `uv run python` 或 Edit 工具。
 - 每个任务结束在 `dev-notes/ch02.md` 追加一节（用户原话 / 关键产出 / 纠偏 / 翻车返工）。
-- 配置默认值：`DATABASE_URL=mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4`，`TOOL_TIMEOUT_SECONDS=5`，`TOOL_MAX_RETRIES=2`，`TOOL_MAX_RESULTS=10`，`TOOL_MAX_CALLS_PER_TURN=3`。
+- 配置默认值：`DATABASE_URL=mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4`，`TOOL_TIMEOUT_SECONDS=5`，`TOOL_MAX_RETRIES=2`，`TOOL_MAX_RESULTS=10`，`TOOL_MAX_CALLS_PER_TURN=3`。
 - 工单号格式 `T` + `yyyymmdd` + 3 位序号；每日上限 999。
 - Mock 订单 1001–1020，手机号 = `"1380000" + order_id`。
 - 提交信息结尾：`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。在分支 `feat/ch02-function-calling` 上开发。

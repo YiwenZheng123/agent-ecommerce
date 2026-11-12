@@ -67,7 +67,7 @@ docker-compose.yml   mysql:8.4，挂载 db/init 到 /docker-entrypoint-initdb.d/
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
-| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4` | 异步数据库连接串 |
+| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4` | 异步数据库连接串 |
 | `TOOL_TIMEOUT_SECONDS` | `5` | 单次工具执行超时 |
 | `TOOL_MAX_RETRIES` | `2` | 超时 / 瞬时错误的重试次数 |
 | `TOOL_MAX_RESULTS` | `10` | 列表类工具单次最多返回条数 |
