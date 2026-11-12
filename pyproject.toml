@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "aiomysql>=0.3.2",
+    "cryptography>=50.0.2",
     "fastapi>=0.162.4",
     "langchain-core>=1.8.0",
     "langchain-openai>=1.7.4",
