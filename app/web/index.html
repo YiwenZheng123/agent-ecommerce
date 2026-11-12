@@ -114,6 +114,22 @@
   .bubble code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; font-size: 13.5px; }
   .bubble.error { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
   .bubble.error .btn { margin-top: 8px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .tools:last-child { margin-bottom: 0; }
+  .tool-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; line-height: 1; white-space: nowrap;
+    padding: 5px 9px; border-radius: 999px;
+    background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .tool-badge.ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .tool-badge.failed { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+  .tool-badge .spin {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid currentColor; border-right-color: transparent;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
   .user .meta { text-align: right; }
   .cursor::after {
@@ -264,7 +280,7 @@
 <script>
 (() => {
   const MAX_LEN = 4000;
-  const STORE_KEY = "cs-chat";
+  const STORE_KEY = "cs-chat-v2";
   const $ = (id) => document.getElementById(id);
   const thread = $("thread"), messagesEl = $("messages"), input = $("input");
   const sendBtn = $("sendBtn"), counter = $("counter");
@@ -276,10 +292,13 @@
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
   }
-  function newSessionId() {
-    return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  function newUserId() {
+    const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+    return "web-" + id.slice(0, 36);
   }
-  let state = load() || { sessionId: newSessionId(), messages: [] };
+  // userId identifies this browser; conversationId comes from the server's first SSE frame.
+  let state = load() || { userId: newUserId(), conversationId: null, messages: [] };
+  if (!state.userId) state = { userId: newUserId(), conversationId: null, messages: [] };
   let controller = null; // AbortController while streaming
 
   // ---------- rendering ----------
@@ -323,11 +342,32 @@
   }
 
   const SUGGESTIONS = [
-    "Where is my order?",
-    "My package arrived damaged. What can I do?",
-    "Does this jacket run small?",
-    "I'd like to return an item.",
+    "Where is my order 1001?",
+    "What is your return policy?",
+    "How much is postage?",
+    "Show me your electronics",
   ];
+
+  // Friendly labels for tool badges: [while running, when done].
+  const TOOL_LABELS = {
+    query_order: ["Looking up your order", "Order looked up"],
+    query_logistics: ["Checking tracking", "Tracking checked"],
+    query_product: ["Searching products", "Products searched"],
+    query_faq: ["Searching the help center", "Help center searched"],
+    create_ticket: ["Creating a support ticket", "Support ticket created"],
+  };
+  function toolBadges(tools) {
+    if (!tools || !tools.length) return "";
+    return `<div class="tools">${tools.map((t) => {
+      const [running, done] = TOOL_LABELS[t.name] || [`Running ${t.name}`, t.name];
+      if (t.status === "running") {
+        return `<span class="tool-badge running"><span class="spin" aria-hidden="true"></span>${escapeHtml(running)}…</span>`;
+      }
+      return t.ok
+        ? `<span class="tool-badge ok" title="${escapeHtml(t.name)}">✓ ${escapeHtml(done)}</span>`
+        : `<span class="tool-badge failed" title="${escapeHtml(t.name)}">⚠ ${escapeHtml(running)} failed</span>`;
+    }).join("")}</div>`;
+  }
 
   function renderEmpty() {
     thread.innerHTML = `
@@ -364,9 +404,10 @@
       bubble.innerHTML = `${escapeHtml(msg.error)}<br><button class="btn small" type="button">Try again</button>`;
       bubble.querySelector("button").addEventListener("click", retryLast);
     } else if (!msg.text && msg.pending) {
-      bubble.innerHTML = `<span class="typing" aria-label="Ava is typing"><span></span><span></span><span></span></span>`;
+      bubble.innerHTML = toolBadges(msg.tools)
+        + `<span class="typing" aria-label="Ava is typing"><span></span><span></span><span></span></span>`;
     } else {
-      bubble.innerHTML = renderMarkdown(msg.text);
+      bubble.innerHTML = toolBadges(msg.tools) + renderMarkdown(msg.text);
       if (msg.pending) bubble.lastElementChild?.classList.add("cursor");
     }
     meta.textContent = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
@@ -443,18 +484,36 @@
       const res = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ session_id: state.sessionId, message: text }),
+        body: JSON.stringify({ conversation_id: state.conversationId, user_id: state.userId, message: text }),
         signal: controller.signal,
       });
       if (!res.ok) {
-        reply.error = res.status === 422
-          ? "That message couldn't be sent. Please check it isn't empty or longer than 4000 characters."
-          : `Something went wrong (HTTP ${res.status}). Please try again.`;
+        if (res.status === 404) {
+          // The server no longer knows this conversation (e.g. the database was reset): start fresh.
+          state.conversationId = null;
+          reply.error = "This conversation is no longer available, so a new one will be started. Please try again.";
+        } else if (res.status === 503) {
+          reply.error = "The service is temporarily unavailable. Please try again in a moment.";
+        } else {
+          reply.error = res.status === 422
+            ? "That message couldn't be sent. Please check it isn't empty or longer than 4000 characters."
+            : `Something went wrong (HTTP ${res.status}). Please try again.`;
+        }
       } else {
         let finished = false;
         for await (const ev of readSSE(res, controller.signal)) {
           if (ev.event === "message" && ev.data && typeof ev.data.delta === "string") {
             reply.text += ev.data.delta;
+            fillRow(row, reply);
+            scrollToBottom(false);
+          } else if (ev.event === "conversation" && ev.data) {
+            state.conversationId = ev.data.conversation_id;
+            save();
+          } else if (ev.event === "tool" && ev.data) {
+            reply.tools = reply.tools || [];
+            const existing = reply.tools.find((t) => t.call_id === ev.data.call_id);
+            if (existing) Object.assign(existing, ev.data);
+            else reply.tools.push({ ...ev.data });
             fillRow(row, reply);
             scrollToBottom(false);
           } else if (ev.event === "done") {
@@ -478,7 +537,7 @@
       reply.ts = Date.now();
       // A failed or stopped turn is not stored on the server, so keep the error visible
       // but drop the partial text from the transcript to mirror server-side history.
-      if (reply.error) reply.text = "";
+      if (reply.error) { reply.text = ""; reply.tools = []; }
       fillRow(row, reply);
       controller = null;
       setBusy(false);
@@ -520,7 +579,7 @@
 
   $("newChat").addEventListener("click", () => {
     if (controller) controller.abort();
-    state = { sessionId: newSessionId(), messages: [] };
+    state = { userId: state.userId, conversationId: null, messages: [] };
     save(); renderAll(); input.focus();
   });
 
