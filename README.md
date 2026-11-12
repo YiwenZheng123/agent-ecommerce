@@ -61,7 +61,7 @@ make demo        # acceptance calls (server must be running)
 make help        # list all targets
 ```
 
-Then open <http://127.0.0.1:8000/> for the chat page (streaming chat on the left, after-sales ticket extraction on the right). The API docs are at `/docs`.
+Then open <http://127.0.0.1:8000/> for the chat page (streaming chat with a badge on each reply that used a tool). The after-sales extraction endpoint `POST /api/extract` has no UI; call it with curl (see the demo) or from `/docs`. The API docs are at `/docs`.
 
 ## Demo (acceptance)
 
