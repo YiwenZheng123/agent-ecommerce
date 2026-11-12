@@ -118,6 +118,26 @@ async def test_preamble_text_kept(session_factory, conversation_id):
     assert rows[1].tool_calls
 
 
+async def test_preamble_separated_from_final_answer(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[text("Let me check.") + tool_call_chunks("c1", "lookup", "{}"), text("Done")]
+    )
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    deltas = [e.text for e in events if isinstance(e, TextDelta)]
+    assert deltas == ["Let me check.", "\n\n", "Done"]
+    rows = await stored(session_factory)
+    assert rows[1].content == "Let me check."
+    assert rows[-1].content == "Done"
+
+
+async def test_no_separator_without_preamble(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done")])
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert [e.text for e in events if isinstance(e, TextDelta)] == ["Done"]
+
+
 async def test_two_tools_in_one_response(session_factory, conversation_id):
     model = ToolScriptedChatModel(
         responses=[

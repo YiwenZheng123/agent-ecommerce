@@ -60,6 +60,9 @@ async def main() -> int:
         passed += ok
         print(f"[{'ok' if ok else 'FAIL'}] {c['id']:<28}expected {expected}  got {got_desc[0]}")
 
+    if scored == 0:
+        print("no scored cases")
+        return 1
     accuracy = passed / scored
     print(f"\ntool accuracy: {passed}/{scored} = {accuracy:.2f} (threshold {THRESHOLD})")
     ok = accuracy >= THRESHOLD

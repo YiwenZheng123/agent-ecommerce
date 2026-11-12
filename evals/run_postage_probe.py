@@ -15,6 +15,7 @@ RUNS = 5
 
 
 async def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")  # replies may contain non-cp1252 characters
     settings = get_settings()
     print(f"model: {settings.llm_model}  question: {QUESTION!r}  runs: {RUNS}")
     service, conversations, messages = await build_eval_stack(settings)

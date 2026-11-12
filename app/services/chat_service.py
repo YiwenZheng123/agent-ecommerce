@@ -144,6 +144,9 @@ class ChatService:
         follow_up: list[BaseMessage] = [*base, ai_call_msg, *tool_messages]
         async for chunk in self._model.astream(follow_up):
             if chunk.text:
+                if not final_parts and preamble:
+                    # Stream-only separator; the persisted answer does not include it.
+                    yield TextDelta("\n\n")
                 final_parts.append(chunk.text)
                 yield TextDelta(chunk.text)
         if not final_parts:

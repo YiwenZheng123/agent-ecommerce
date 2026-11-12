@@ -17,10 +17,10 @@ async def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # cases include non-ASCII input; Windows consoles default to cp1252
     settings = get_settings()
     print(f"model: {settings.llm_model}")
-    service, conversations = await build_eval_service(settings)
     lines = CASES.read_text(encoding="utf-8").splitlines()
     cases = [json.loads(line) for line in lines if line.strip()]
     for c in cases:
+        service, conversations = await build_eval_service(settings)  # fresh DB per case
         conversation_id = await conversations.create("eval-user")
         print(f"\n=== {c['id']} ===")
         for turn in c["turns"]:
