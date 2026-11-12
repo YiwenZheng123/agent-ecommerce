@@ -148,6 +148,7 @@ SQLAlchemy 模型逐字段镜像 DDL。BIGINT UNSIGNED 主键在 SQLite 下用 `
 
 **`query_order(order_id?, phone?)`**
 - `order_id`：4–12 位数字；`phone`：7–15 位数字，可带前导 `+`。至少给一个，否则校验失败。
+- 手机号先规范化：去掉空格、`-`、括号；`+86` / `86` 开头且剩余 11 位时去掉国家码（`+86 138-0000-1001` → `13800001001`）。
 - 一个订单只有一个订单号、一个手机号，两者都指向同一笔订单，结果永远是单笔订单，不受条数上限影响。
 - 只给其一：返回该订单。两者都给：必须属于同一订单，否则返回 `No matching order found`（不暴露订单号存在）。
 - 返回字段：`order_id`、脱敏 `phone`（如 `138****1001`）、状态、商品、金额、下单时间。
@@ -157,7 +158,7 @@ SQLAlchemy 模型逐字段镜像 DDL。BIGINT UNSIGNED 主键在 SQLite 下用 `
 
 **`query_product(keyword?, category?)`**
 - 至少给一个。`category` 为固定枚举：`electronics`、`apparel`、`home`、`beauty`、`sports`、`books`。
-- mock 按 keyword + category 确定性生成，同输入同结果；受 6.2 上限约束。
+- 从固定 mock 目录中筛选（见 6.4），同输入同结果；受 6.2 上限约束。
 
 **`query_faq(keyword)`**
 - `keyword`：1–3 个英文单词（模型从用户问题中提取英文关键词）。
@@ -173,7 +174,7 @@ SQLAlchemy 模型逐字段镜像 DDL。BIGINT UNSIGNED 主键在 SQLite 下用 `
 
 - 内置订单清单 1001–1020，每单绑定一个手机号（1001 ↔ 13800001001，依此类推，即 `1380000` + 订单号）。清单外的订单号 / 手机号一律「未找到」。
 - 订单状态、商品、金额、物流节点随机生成，但以订单号为种子固定，同一订单每次查询结果相同。
-- 商品：`electronics` 分类固定 14 个商品（用于演示超过 10 条的引导），其他输入按种子生成 0–8 个。
+- 商品：固定商品目录（名称、描述、分类写死，价格和库存以商品 id 为种子生成）。`electronics` 14 个（用于演示超过 10 条的引导），其余分类各 4–6 个。keyword 对名称和描述做不区分大小写的子串匹配，category 精确过滤，两者都给时取交集。
 
 ### 6.5 隐私
 
@@ -211,7 +212,7 @@ SQLAlchemy 模型逐字段镜像 DDL。BIGINT UNSIGNED 主键在 SQLite 下用 `
 | `data:` | `{"delta": "..."}` | 文字片段 |
 | `event: tool` | `{"call_id", "name", "status": "running" \| "done", "ok"}` | `ok` 仅在 done 时有值 |
 | `event: done` | `{"conversation_id": 42}` | 成功结束 |
-| `event: error` | `{"message": "..."}` | 通用英文提示，细节只进日志 |
+| `event: error` | `{"error": "..."}` | 沿用 Ch01 的 `error` 键；通用英文提示，细节只进日志 |
 
 ### 7.4 落库
 
