@@ -1,0 +1,15 @@
+{"id": "logistics_by_order_id", "input": "Where is my order 1001?", "expect_tool": "query_logistics", "expect_args": {"order_id": "1001"}}
+{"id": "order_by_order_id", "input": "Can you check order 1003 for me?", "expect_tool": "query_order", "expect_args": {"order_id": "1003"}}
+{"id": "order_by_phone", "input": "I don't remember my order number, my phone is 13800001005", "expect_tool": "query_order", "expect_args": {"phone": "13800001005"}}
+{"id": "product_by_keyword", "input": "What headphones do you sell?", "expect_tool": "query_product", "expect_args": {"keyword": "headphones"}}
+{"id": "product_by_category", "input": "Show me your electronics", "expect_tool": "query_product", "expect_args": {"category": "electronics"}}
+{"id": "faq_return_policy", "input": "What is your return policy?", "expect_tool": "query_faq", "expect_args": {}}
+{"id": "faq_refund_time", "input": "How long do refunds take?", "expect_tool": "query_faq", "expect_args": {}}
+{"id": "faq_payment_methods", "input": "Which payment methods do you accept?", "expect_tool": "query_faq", "expect_args": {}}
+{"id": "faq_postage", "input": "How much is postage?", "expect_tool": "query_faq", "expect_args": {}, "repeat": 5}
+{"id": "chitchat_greeting", "input": "Hi there!", "expect_tool": null, "expect_args": {}}
+{"id": "chitchat_thanks", "input": "Thanks, that's all.", "expect_tool": null, "expect_args": {}}
+{"id": "complaint_without_request", "input": "This is the worst service ever, my parcel is late again.", "expect_tool": "not:create_ticket", "expect_args": {}}
+{"id": "ticket_explicit_human", "input": "Please create a ticket, I want a human to handle my broken blender.", "expect_tool": "create_ticket", "expect_args": {"ticket_type": "after_sales"}}
+{"id": "ticket_complaint", "input": "I want to file a complaint about the courier being rude.", "expect_tool": "create_ticket", "expect_args": {"ticket_type": "complaint"}}
+{"id": "logistics_shipped_check", "input": "Is order 1002 shipped yet?", "expect_tool": "query_logistics", "expect_args": {"order_id": "1002"}}

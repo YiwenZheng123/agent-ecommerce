@@ -28,3 +28,17 @@ def test_input_with_braces_is_literal():
     prompt = build_chat_prompt("Acme Store", "Ava")
     messages = prompt.format_messages(history=[], input="{not_a_var}")
     assert messages[-1].content == "{not_a_var}"
+
+
+def _system_text() -> str:
+    prompt = build_chat_prompt("Acme Store", "Ava")
+    return prompt.format_messages(history=[], input="hi")[0].content
+
+
+def test_system_prompt_is_tool_aware():
+    text = _system_text().lower()
+    assert "no tools" not in text
+    assert "truncated" in text
+    assert "order id or phone" in text
+    assert "explicitly asks" in text
+    assert "create_ticket" in text

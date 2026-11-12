@@ -1,17 +1,35 @@
-# E-Commerce Customer-Service Chat Backend (Chapter 1: Pure Chat)
+# E-Commerce Customer-Service Chat Backend (Chapter 2: Function Calling)
 
-A FastAPI + LangChain backend for an English-language e-commerce support agent.
-It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), keeps
-per-session conversation memory with token-budget trimming, streams replies over SSE, and can
-extract a structured after-sales ticket from free text.
+A FastAPI + LangChain + SQLAlchemy (async) backend for an English-language e-commerce support agent.
+It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), stores
+conversations in MySQL, lets the model call tools (orders, logistics, products, FAQ, tickets) in a
+single tool round per turn, streams replies and tool progress over SSE, and can extract a structured
+after-sales ticket from free text.
 
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/health` | Liveness check. |
-| POST | `/api/chat/stream` | Body `{"session_id", "message"}`. SSE stream: `data: {"delta": "..."}` events, then `event: done` with `{"session_id": ...}`. On upstream failure an `event: error` is sent instead. |
+| POST | `/api/chat/stream` | Body `{"conversation_id": null or int, "user_id": "...", "message": "..."}`. `conversation_id: null` starts a new conversation; an unknown or foreign conversation returns 404 before streaming. SSE frames: `event: conversation` `{"conversation_id"}` first, then any of `data: {"delta"}` (text) and `event: tool` `{"call_id", "name", "status": "running" or "done", "ok"}`, and finally `event: done` `{"conversation_id"}`. On upstream failure an `event: error` `{"error"}` is sent instead of `done` and the turn is not saved. |
 | POST | `/api/extract` | Body `{"text": "..."}`. Returns an `AfterSalesTicket` JSON: `order_id`, `request_type`, `expected_solution`, `reason`, `missing_fields`. |
+
+## Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `query_order` | Look up an order by order ID or phone number. |
+| `query_logistics` | Shipping status and tracking events for an order. |
+| `query_product` | Search products by keyword and/or category (max `TOOL_MAX_RESULTS` rows, then `truncated`). |
+| `query_faq` | Keyword search over store policies (returns, refunds, payment, delivery charges). |
+| `create_ticket` | Open a support ticket (`after_sales`, `complaint` or `inquiry`); only when the customer explicitly asks. |
+
+Orders, logistics and products are deterministic mock data; FAQ entries and tickets live in MySQL.
+Handy inputs for trying them out:
+
+- Orders `1001`-`1020`; the phone number is `"1380000"` + the order ID (order 1001 is `13800001001`). Order 1001 is always in transit.
+- `electronics` has 14 products, so `Show me your electronics` shows the more-than-10 truncation.
+- FAQ: `What is your return policy?` hits; `How much is postage?` misses on purpose (the delivery-charges FAQ avoids the words "shipping" and "postage"), which motivates retrieval in the next chapter.
 
 ## Setup
 
@@ -19,6 +37,7 @@ extract a structured after-sales ticket from free text.
 uv sync
 Copy-Item .env.example .env
 # then edit .env and set LLM_API_KEY (never commit .env)
+make db-up    # start the Docker MySQL (schema and seed data are loaded from db/init)
 ```
 
 ## Run
@@ -32,32 +51,38 @@ Start the server from the repo root: `.env` is resolved relative to the working 
 Or, with GNU make installed (Windows: `winget install ezwinports.make`, then reopen the terminal), use the shortcuts in the `Makefile`:
 
 ```powershell
-make dev    # server with auto-reload
-make test   # unit tests
-make demo   # 3 acceptance calls (server must be running)
-make help   # list all targets
+make db-up       # start the Docker MySQL and wait until healthy
+make dev         # server with auto-reload
+make test        # unit tests (in-memory SQLite, no upstream calls)
+make test-mysql  # tests that need the Docker MySQL
+make eval        # tool, extraction and prompt evals (real upstream, costs API calls)
+make demo        # acceptance calls (server must be running)
+make help        # list all targets
 ```
 
 Then open <http://127.0.0.1:8000/> for the chat page (streaming chat on the left, after-sales ticket extraction on the right). The API docs are at `/docs`.
 
 ## Demo (acceptance)
 
-With the server running on port 8000, from the repo root:
+With MySQL up (`make db-up`) and the server running on port 8000, from the repo root:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
 ```
 
-It runs three calls (uses `curl.exe`, not the PowerShell `curl` alias):
+It prints the raw SSE for the three acceptance phrases (uses `curl.exe`, not the PowerShell `curl` alias), then runs the extraction call:
 
 ```powershell
-# 1) Streaming chat, turn 1: multiple `data:` delta events, ends with `event: done`
-curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/turn1.json"
+# 1) "Where is my order 1001?" -> event: tool query_logistics running/done, then the streamed answer
+curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_logistics.json"
 
-# 2) Same session, turn 2: the answer must mention size 42 (memory works)
-curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/turn2.json"
+# 2) "What is your return policy?" -> query_faq hits the "return" FAQ
+curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_faq.json"
 
-# 3) Structured extraction: order_id == "ORD-20261105-7781", request_type == "reissue"
+# 3) "How much is postage?" -> the FAQ keyword search misses (or the model asks a clarifying question first)
+curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage.json"
+
+# 4) Structured extraction: order_id == "ORD-20261105-7781", request_type == "reissue"
 curl.exe -s -X POST http://127.0.0.1:8000/api/extract -H "Content-Type: application/json" --data-binary "@scripts/payloads/extract.json"
 ```
 
@@ -65,9 +90,14 @@ curl.exe -s -X POST http://127.0.0.1:8000/api/extract -H "Content-Type: applicat
 
 ```powershell
 uv run pytest                              # unit tests (no real upstream calls)
+uv run pytest -m mysql                     # tests that need the Docker MySQL (make db-up)
+uv run python -m evals.run_tool_eval       # tool selection (first call only); exit 1 below 0.9 accuracy
 uv run python -m evals.run_extract_eval    # extraction eval, calls the real upstream
-uv run python -m evals.run_prompt_eval     # prompt eval, calls the real upstream
+uv run python -m evals.run_prompt_eval     # prompt behavior eval (full turns with tools), judged manually
+uv run python -m evals.run_postage_probe   # runs "How much is postage?" 5 times, records the FAQ keyword
 ```
+
+The evals use an in-memory SQLite database with the seed data, so they do not need Docker, but they do call the real upstream.
 
 ## Configuration (`.env`)
 
@@ -81,6 +111,11 @@ uv run python -m evals.run_prompt_eval     # prompt eval, calls the real upstrea
 | `LLM_STRUCTURED_OUTPUT_METHOD` | `function_calling` | How `/api/extract` obtains structured output: `function_calling`, `json_schema` or `json_mode`. |
 | `LLM_EXTRA_BODY` | (unset) | Optional JSON object merged into the upstream request body (provider-specific options). |
 | `HISTORY_TOKEN_BUDGET` | `2000` | Max tokens of conversation history sent to the model; older turns are trimmed. |
+| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4` | Async SQLAlchemy URL of the conversation and ticket database. |
+| `TOOL_TIMEOUT_SECONDS` | `5` | Timeout of a single tool execution. |
+| `TOOL_MAX_RETRIES` | `2` | Retries after a failed tool execution (0 disables). |
+| `TOOL_MAX_RESULTS` | `10` | Max rows a search tool returns before reporting `truncated`. |
+| `TOOL_MAX_CALLS_PER_TURN` | `3` | Max tool calls executed in one user turn; extra calls get an error result. |
 | `SHOP_NAME` | `Acme Store` | Shop name used in the system prompt. |
 | `AGENT_NAME` | `Ava` | Agent persona name used in the system prompt. |
 
