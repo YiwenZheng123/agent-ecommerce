@@ -1,49 +1,154 @@
+import json
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    HumanMessage,
+    ToolMessage,
+)
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.prompts import ChatPromptTemplate
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.memory.store import SessionStore
 from app.memory.trimming import TokenCounter, trim_history
+from app.repositories.messages import MessageRepository
+from app.tools.registry import ToolContext, ToolRegistry, ToolResult
+
+_INVALID_ARGS = json.dumps({"ok": False, "error": "Invalid tool arguments (not valid JSON)."})
+_TOO_MANY_CALLS = json.dumps({"ok": False, "error": "Too many tool calls in one turn"})
 
 
 class EmptyReplyError(Exception):
     """The upstream stream finished without producing any text."""
 
 
+@dataclass(frozen=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolStatus:
+    call_id: str
+    name: str
+    status: Literal["running", "done"]
+    ok: bool | None
+
+
+ChatEvent = TextDelta | ToolStatus
+
+
 class ChatService:
     def __init__(
         self,
         model: BaseChatModel,
-        store: SessionStore,
+        registry: ToolRegistry,
         prompt: ChatPromptTemplate,
+        messages: MessageRepository,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
         history_token_budget: int,
+        max_results: int,
+        max_calls_per_turn: int,
         token_counter: TokenCounter = count_tokens_approximately,
     ) -> None:
-        self._chain = prompt | model
-        self._store = store
+        self._model = model
+        self._registry = registry
+        self._prompt = prompt
+        self._messages = messages
+        self._session_factory = session_factory
         self._budget = history_token_budget
+        self._max_results = max_results
+        self._max_calls = max_calls_per_turn
         self._token_counter = token_counter
 
-    async def stream_reply(self, session_id: str, message: str) -> AsyncIterator[str]:
-        """Stream the reply text; persist the turn only if the stream finishes normally.
+    async def stream_turn(self, conversation_id: int, message: str) -> AsyncIterator[ChatEvent]:
+        """Run one chat turn: at most one round of tool calls, then a final answer.
 
-        Errors propagate unchanged, and closing/cancelling the generator early leaves
-        the history untouched.
+        Text and tool progress are streamed as events. The whole turn is persisted in one
+        transaction only after the final answer finishes; errors propagate unchanged and
+        closing/cancelling the generator early leaves the stored history untouched.
         """
         history = trim_history(
-            self._store.get(session_id), self._budget, self._token_counter
+            await self._messages.load_history(conversation_id), self._budget, self._token_counter
         )
-        parts: list[str] = []
-        async for chunk in self._chain.astream({"history": history, "input": message}):
-            text = chunk.text
-            if text:
-                parts.append(text)
-                yield text
-        if not parts:
+        base = self._prompt.format_messages(history=history, input=message)
+
+        first: AIMessageChunk | None = None
+        raw_calls: dict[int, dict[str, Any]] = {}
+        tools_model = self._model.bind_tools(self._registry.bind_schemas())
+        async for chunk in tools_model.astream(base):
+            if chunk.text:
+                yield TextDelta(chunk.text)
+            first = chunk if first is None else first + chunk
+            # LangChain parses truncated JSON leniently, so keep the raw args to validate strictly.
+            for part in chunk.tool_call_chunks:
+                entry = raw_calls.setdefault(part["index"] or 0, {"id": None, "name": None, "args": ""})
+                entry["id"] = entry["id"] or part["id"]
+                entry["name"] = entry["name"] or part["name"]
+                entry["args"] += part["args"] or ""
+
+        calls: list[dict[str, Any]] = []
+        preamble = ""
+        if first is not None:
+            preamble = first.text
+        for _, raw in sorted(raw_calls.items()):
+            try:
+                args = json.loads(raw["args"]) if raw["args"].strip() else {}
+            except json.JSONDecodeError:
+                args = None
+            invalid = not isinstance(args, dict)
+            calls.append(
+                {"id": raw["id"], "name": raw["name"], "args": {} if invalid else args, "invalid": invalid}
+            )
+        for i, call in enumerate(calls):
+            call["id"] = call["id"] or f"call_{i}"
+            call["name"] = call["name"] or ""
+
+        if not calls:
+            if not preamble:
+                raise EmptyReplyError("Upstream returned a reply with no text")
+            await self._messages.append_turn(
+                conversation_id, [HumanMessage(message), AIMessage(preamble)]
+            )
+            return
+
+        ai_call_msg = AIMessage(
+            content=preamble,
+            tool_calls=[
+                {"id": c["id"], "name": c["name"], "args": c["args"], "type": "tool_call"}
+                for c in calls
+            ],
+        )
+        tool_messages: list[ToolMessage] = []
+        for i, call in enumerate(calls):
+            yield ToolStatus(call["id"], call["name"], "running", None)
+            if call["invalid"]:
+                result = ToolResult(call["id"], call["name"], False, _INVALID_ARGS)
+            elif i >= self._max_calls:
+                result = ToolResult(call["id"], call["name"], False, _TOO_MANY_CALLS)
+            else:
+                result = await self._registry.execute(
+                    {"id": call["id"], "name": call["name"], "args": call["args"], "type": "tool_call"},
+                    ToolContext(conversation_id, self._session_factory, self._max_results),
+                )
+            tool_messages.append(result.to_message())
+            yield ToolStatus(call["id"], call["name"], "done", result.ok)
+
+        final_parts: list[str] = []
+        follow_up: list[BaseMessage] = [*base, ai_call_msg, *tool_messages]
+        async for chunk in self._model.astream(follow_up):
+            if chunk.text:
+                final_parts.append(chunk.text)
+                yield TextDelta(chunk.text)
+        if not final_parts:
             raise EmptyReplyError("Upstream returned a reply with no text")
-        self._store.append(
-            session_id, [HumanMessage(message), AIMessage("".join(parts))]
+        await self._messages.append_turn(
+            conversation_id,
+            [HumanMessage(message), ai_call_msg, *tool_messages, AIMessage("".join(final_parts))],
         )

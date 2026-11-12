@@ -1,93 +1,216 @@
+import json
+from typing import Annotated, Any
+
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.tools import InjectedToolArg, tool
+from pydantic import BaseModel
+from sqlalchemy import select
 
-from app.memory.store import InMemorySessionStore
+from app.db.models import Message
 from app.prompts.customer_service import build_chat_prompt
-from app.services.chat_service import ChatService, EmptyReplyError
-from tests.fakes import ScriptedChatModel
+from app.repositories.conversations import ConversationRepository
+from app.repositories.messages import MessageRepository
+from app.services.chat_service import ChatService, EmptyReplyError, TextDelta, ToolStatus
+from app.tools.registry import ToolRegistry
+from tests.fakes import ToolScriptedChatModel, tool_call_chunks
 
-SID = "s1"
+
+class NoArgs(BaseModel):
+    context: Annotated[Any, InjectedToolArg]
 
 
-def make_service(model, store=None, budget=10_000, token_counter=None):
-    store = store if store is not None else InMemorySessionStore()
-    kwargs = {"token_counter": token_counter} if token_counter else {}
+def make_registry() -> tuple[ToolRegistry, dict]:
+    state = {"lookup_calls": 0}
+
+    @tool(args_schema=NoArgs)
+    async def lookup(context: Any = None) -> dict:
+        """Look something up."""
+        state["lookup_calls"] += 1
+        return {"ok": True, "v": 1}
+
+    @tool(args_schema=NoArgs)
+    async def fails(context: Any = None) -> dict:
+        """Always reports failure."""
+        return {"ok": False, "error": "x"}
+
+    registry = ToolRegistry(timeout_seconds=1, max_retries=0, backoff_seconds=0)
+    registry.register(lookup)
+    registry.register(fails)
+    return registry, state
+
+
+def text(s: str) -> list[AIMessageChunk]:
+    return [AIMessageChunk(content=s)]
+
+
+@pytest.fixture
+async def conversation_id(session_factory) -> int:
+    return await ConversationRepository(session_factory).create(user_id=1)
+
+
+def make_service(model, session_factory, max_calls=3, budget=10_000):
+    registry, state = make_registry()
     service = ChatService(
         model=model,
-        store=store,
+        registry=registry,
         prompt=build_chat_prompt("Acme", "Aria"),
+        messages=MessageRepository(session_factory),
+        session_factory=session_factory,
         history_token_budget=budget,
-        **kwargs,
+        max_results=10,
+        max_calls_per_turn=max_calls,
     )
-    return service, store
+    return service, state
 
 
-async def collect(service, message="Hi", sid=SID):
-    return [part async for part in service.stream_reply(sid, message)]
+async def collect(service, cid, message="Hi"):
+    return [event async for event in service.stream_turn(cid, message)]
 
 
-async def test_streams_chunks_in_order():
-    service, _ = make_service(ScriptedChatModel(chunks=["Hel", "lo", "!"]))
-    assert await collect(service) == ["Hel", "lo", "!"]
+async def stored(session_factory) -> list[Message]:
+    async with session_factory() as session:
+        return list((await session.execute(select(Message).order_by(Message.id))).scalars())
 
 
-async def test_skips_empty_chunks():
-    service, _ = make_service(ScriptedChatModel(chunks=["", "Hi", ""]))
-    assert await collect(service) == ["Hi"]
+def statuses(events):
+    return [e for e in events if isinstance(e, ToolStatus)]
 
 
-async def test_writes_history_after_success():
-    service, store = make_service(ScriptedChatModel(chunks=["Hel", "lo", "!"]))
-    await collect(service, "Hey there")
-    assert store.get(SID) == [HumanMessage("Hey there"), AIMessage("Hello!")]
+async def test_no_tool_streams_and_persists(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[[AIMessageChunk(content="Hel"), AIMessageChunk(content="lo")]])
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert events == [TextDelta("Hel"), TextDelta("lo")]
+    assert len(await stored(session_factory)) == 2
+    assert model.seen_tools[0] == ["lookup", "fails"]
 
 
-async def test_second_turn_sees_first_turn():
-    model = ScriptedChatModel(chunks=["Hello!"])
-    service, _ = make_service(model)
-    await collect(service, "first")
-    await collect(service, "second")
-    seen = model.seen_inputs[-1]
-    assert HumanMessage("first") in seen
-    assert AIMessage("Hello!") in seen
-    assert seen[-1] == HumanMessage("second")
+async def test_single_tool_round(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done")]
+    )
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert events == [
+        ToolStatus("c1", "lookup", "running", None),
+        ToolStatus("c1", "lookup", "done", True),
+        TextDelta("Done"),
+    ]
+    assert model.seen_tools[1] is None
+    ai_msg, tool_msg = model.seen_inputs[1][-2:]
+    assert isinstance(ai_msg, AIMessage) and ai_msg.tool_calls[0]["id"] == "c1"
+    assert isinstance(tool_msg, ToolMessage) and tool_msg.tool_call_id == "c1"
+    rows = await stored(session_factory)
+    assert [r.role for r in rows] == ["user", "assistant", "tool", "assistant"]
 
 
-async def test_error_mid_stream_does_not_write_history():
-    model = ScriptedChatModel(chunks=["a", "b", "c"], fail_after=1)
-    service, store = make_service(model)
-    gen = service.stream_reply(SID, "Hi")
-    assert await anext(gen) == "a"
+async def test_preamble_text_kept(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[text("Let me check. ") + tool_call_chunks("c1", "lookup", "{}"), text("Done")]
+    )
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert events[0] == TextDelta("Let me check. ")
+    rows = await stored(session_factory)
+    assert rows[1].role == "assistant"
+    assert rows[1].content == "Let me check. "
+    assert rows[1].tool_calls
+
+
+async def test_two_tools_in_one_response(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "lookup", "{}", index=0) + tool_call_chunks("c2", "fails", "{}", index=1),
+            text("Done"),
+        ]
+    )
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert [(s.call_id, s.status) for s in statuses(events)] == [
+        ("c1", "running"), ("c1", "done"), ("c2", "running"), ("c2", "done"),
+    ]
+    assert len(await stored(session_factory)) == 5
+
+
+async def test_calls_over_limit_get_error(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "lookup", "{}", index=0) + tool_call_chunks("c2", "lookup", "{}", index=1),
+            text("Done"),
+        ]
+    )
+    service, state = make_service(model, session_factory, max_calls=1)
+    events = await collect(service, conversation_id)
+    done = [s for s in statuses(events) if s.status == "done"]
+    assert [s.ok for s in done] == [True, False]
+    tool_msgs = [m for m in model.seen_inputs[1] if isinstance(m, ToolMessage)]
+    assert "Too many tool calls in one turn" in tool_msgs[1].content
+    assert state["lookup_calls"] == 1
+
+
+async def test_tool_failure_still_converges(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "fails", "{}"), text("Sorry")])
+    service, _ = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert statuses(events)[-1] == ToolStatus("c1", "fails", "done", False)
+    assert events[-1] == TextDelta("Sorry")
+    assert len(await stored(session_factory)) == 4
+
+
+async def test_invalid_tool_args_fed_back(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "lookup", '{"x": '), text("Sorry")]
+    )
+    service, state = make_service(model, session_factory)
+    events = await collect(service, conversation_id)
+    assert statuses(events)[-1] == ToolStatus("c1", "lookup", "done", False)
+    tool_msg = model.seen_inputs[1][-1]
+    assert isinstance(tool_msg, ToolMessage)
+    assert json.loads(tool_msg.content) == {"ok": False, "error": "Invalid tool arguments (not valid JSON)."}
+    assert state["lookup_calls"] == 0
+    assert events[-1] == TextDelta("Sorry")
+    assert len(await stored(session_factory)) == 4
+
+
+async def test_second_call_failure_persists_nothing(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done")],
+        fail_on_call=1,
+    )
+    service, _ = make_service(model, session_factory)
     with pytest.raises(RuntimeError, match="upstream boom"):
-        await anext(gen)
-    assert store.get(SID) == []
+        await collect(service, conversation_id)
+    assert await stored(session_factory) == []
 
 
-async def test_early_close_does_not_write_history():
-    service, store = make_service(ScriptedChatModel(chunks=["a", "b", "c"]))
-    gen = service.stream_reply(SID, "Hi")
-    assert await anext(gen) == "a"
-    await gen.aclose()
-    assert store.get(SID) == []
-
-
-async def test_history_is_trimmed_to_budget():
-    store = InMemorySessionStore()
-    old = []
-    for i in range(3):
-        old += [HumanMessage(f"q{i}"), AIMessage(f"a{i}")]
-    store.append(SID, old)
-    model = ScriptedChatModel(chunks=["ok"])
-    service, _ = make_service(model, store=store, budget=2, token_counter=len)
-    await collect(service, "now")
-    seen = model.seen_inputs[-1]
-    # system, then the 2 most recent history messages, then this turn's human message
-    assert seen[1:-1] == [HumanMessage("q2"), AIMessage("a2")]
-    assert seen[-1] == HumanMessage("now")
-
-
-async def test_empty_reply_raises_and_does_not_write_history():
-    service, store = make_service(ScriptedChatModel(chunks=["", ""]))
+async def test_empty_final_reply_raises(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "lookup", "{}"), text("")])
+    service, _ = make_service(model, session_factory)
     with pytest.raises(EmptyReplyError):
-        await collect(service)
-    assert store.get(SID) == []
+        await collect(service, conversation_id)
+    assert await stored(session_factory) == []
+
+
+async def test_closed_early_persists_nothing(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done")])
+    service, _ = make_service(model, session_factory)
+    gen = service.stream_turn(conversation_id, "Hi")
+    assert isinstance(await anext(gen), ToolStatus)
+    await gen.aclose()
+    assert await stored(session_factory) == []
+
+
+async def test_history_loaded_from_db(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done"), text("Again")]
+    )
+    service, _ = make_service(model, session_factory)
+    await collect(service, conversation_id, "first")
+    await collect(service, conversation_id, "second")
+    seen = model.seen_inputs[2]
+    assert HumanMessage("first") in seen
+    assert any(isinstance(m, AIMessage) and m.tool_calls for m in seen)
+    assert any(isinstance(m, ToolMessage) for m in seen)
+    assert AIMessage("Done") in seen
+    assert seen[-1] == HumanMessage("second")
