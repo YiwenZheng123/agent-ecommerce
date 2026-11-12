@@ -3,12 +3,15 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval eval-extract eval-prompt demo
+.PHONY: help dev run test test-mysql db-up db-reset eval eval-extract eval-prompt demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
 	@echo make run           - start the server without auto-reload
 	@echo make test          - run the unit test suite
+	@echo make test-mysql    - run the tests that need the Docker MySQL
+	@echo make db-up         - start the Docker MySQL and wait until it is healthy
+	@echo make db-reset      - wipe the MySQL volume and start a fresh database
 	@echo make eval          - run both eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
 	@echo make eval-prompt   - run the prompt behavior eval only
@@ -22,6 +25,16 @@ run:
 
 test:
 	uv run pytest
+
+test-mysql:
+	uv run pytest -m mysql
+
+db-up:
+	docker compose up -d --wait mysql
+
+db-reset:
+	docker compose down -v
+	docker compose up -d --wait mysql
 
 eval: eval-extract eval-prompt
 
