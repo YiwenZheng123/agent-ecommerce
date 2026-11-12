@@ -1,0 +1,380 @@
+=== 1) Logistics lookup: expect a query_logistics tool frame (order 1001 is in transit) ===
+event: conversation
+data: {"conversation_id": 4}
+
+event: tool
+data: {"call_id": "call_00_C9fRhGV6JmhgTIIqbdak7744", "name": "query_logistics", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_C9fRhGV6JmhgTIIqbdak7744", "name": "query_logistics", "status": "done", "ok": true}
+
+data: {"delta": "Your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " "}
+
+data: {"delta": "100"}
+
+data: {"delta": "1"}
+
+data: {"delta": " is"}
+
+data: {"delta": " on"}
+
+data: {"delta": " its"}
+
+data: {"delta": " way"}
+
+data: {"delta": " with"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "TO"}
+
+data: {"delta": " Express"}
+
+data: {"delta": " ("}
+
+data: {"delta": "track"}
+
+data: {"delta": "ing"}
+
+data: {"delta": " no"}
+
+data: {"delta": "."}
+
+data: {"delta": " Y"}
+
+data: {"delta": "T"}
+
+data: {"delta": "467"}
+
+data: {"delta": "911"}
+
+data: {"delta": "927"}
+
+data: {"delta": "936"}
+
+data: {"delta": ")."}
+
+data: {"delta": " The"}
+
+data: {"delta": " latest"}
+
+data: {"delta": " update"}
+
+data: {"delta": " shows"}
+
+data: {"delta": " it"}
+
+data: {"delta": " arrived"}
+
+data: {"delta": " at"}
+
+data: {"delta": " the"}
+
+data: {"delta": " transit"}
+
+data: {"delta": " hub"}
+
+data: {"delta": " in"}
+
+data: {"delta": " Hang"}
+
+data: {"delta": "zhou"}
+
+data: {"delta": " on"}
+
+data: {"delta": " Oct"}
+
+data: {"delta": " "}
+
+data: {"delta": "31"}
+
+data: {"delta": ","}
+
+data: {"delta": " after"}
+
+data: {"delta": " departing"}
+
+data: {"delta": " the"}
+
+data: {"delta": " Shanghai"}
+
+data: {"delta": " sorting"}
+
+data: {"delta": " center"}
+
+data: {"delta": " on"}
+
+data: {"delta": " Oct"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": ".\n\n"}
+
+data: {"delta": "Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " with"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 4}
+
+
+=== 2) Policy question: expect a query_faq tool frame that hits ('return') ===
+event: conversation
+data: {"conversation_id": 5}
+
+event: tool
+data: {"call_id": "call_00_wk79HV8jl9je2baLmvZV3871", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_wk79HV8jl9je2baLmvZV3871", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "You"}
+
+data: {"delta": " can"}
+
+data: {"delta": " return"}
+
+data: {"delta": " most"}
+
+data: {"delta": " items"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": " days"}
+
+data: {"delta": " of"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": ","}
+
+data: {"delta": " as"}
+
+data: {"delta": " long"}
+
+data: {"delta": " as"}
+
+data: {"delta": " they"}
+
+data: {"delta": "'re"}
+
+data: {"delta": " unused"}
+
+data: {"delta": " and"}
+
+data: {"delta": " in"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " packaging"}
+
+data: {"delta": ".\n\n"}
+
+data: {"delta": "Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " a"}
+
+data: {"delta": " particular"}
+
+data: {"delta": " item"}
+
+data: {"delta": " or"}
+
+data: {"delta": " order"}
+
+data: {"delta": " you"}
+
+data: {"delta": "'d"}
+
+data: {"delta": " like"}
+
+data: {"delta": " to"}
+
+data: {"delta": " return"}
+
+data: {"delta": "?"}
+
+data: {"delta": " If"}
+
+data: {"delta": " so"}
+
+data: {"delta": ","}
+
+data: {"delta": " share"}
+
+data: {"delta": " the"}
+
+data: {"delta": " order"}
+
+data: {"delta": " ID"}
+
+data: {"delta": " and"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " get"}
+
+data: {"delta": " started"}
+
+data: {"delta": "."}
+
+event: done
+data: {"conversation_id": 5}
+
+
+=== 3) Postage question: FAQ keyword miss (known limitation, motivates ch03 retrieval) ===
+event: conversation
+data: {"conversation_id": 6}
+
+event: tool
+data: {"call_id": "call_00_7HMOVUDVKDnCF3x626jz0088", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_7HMOVUDVKDnCF3x626jz0088", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "I"}
+
+data: {"delta": "'m"}
+
+data: {"delta": " sorry"}
+
+data: {"delta": ","}
+
+data: {"delta": " but"}
+
+data: {"delta": " I"}
+
+data: {"delta": " couldn"}
+
+data: {"delta": "'t"}
+
+data: {"delta": " find"}
+
+data: {"delta": " any"}
+
+data: {"delta": " information"}
+
+data: {"delta": " about"}
+
+data: {"delta": " post"}
+
+data: {"delta": "age"}
+
+data: {"delta": " or"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " charges"}
+
+data: {"delta": " in"}
+
+data: {"delta": " our"}
+
+data: {"delta": " system"}
+
+data: {"delta": "."}
+
+data: {"delta": " I"}
+
+data: {"delta": "'d"}
+
+data: {"delta": " be"}
+
+data: {"delta": " happy"}
+
+data: {"delta": " to"}
+
+data: {"delta": " create"}
+
+data: {"delta": " a"}
+
+data: {"delta": " support"}
+
+data: {"delta": " ticket"}
+
+data: {"delta": " so"}
+
+data: {"delta": " a"}
+
+data: {"delta": " human"}
+
+data: {"delta": " colleague"}
+
+data: {"delta": " can"}
+
+data: {"delta": " confirm"}
+
+data: {"delta": " the"}
+
+data: {"delta": " exact"}
+
+data: {"delta": " post"}
+
+data: {"delta": "age"}
+
+data: {"delta": " costs"}
+
+data: {"delta": " for"}
+
+data: {"delta": " you"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " me"}
+
+data: {"delta": " to"}
+
+data: {"delta": " do"}
+
+data: {"delta": " that"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 6}
+
+
+=== 4) Structured extraction (JSON) ===
+{"order_id":"ORD-20261105-7781","request_type":"reissue","expected_solution":"Send a replacement mug as soon as possible.","reason":"The mug arrived broken in the box.","missing_fields":[]}

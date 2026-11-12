@@ -59,9 +59,9 @@
   .app {
     height: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "header header" "chat side";
+    grid-template-areas: "header" "chat";
   }
   header {
     grid-area: header;
@@ -91,7 +91,6 @@
   .btn.primary:hover { filter: brightness(1.05); }
   .btn:disabled { opacity: .5; cursor: not-allowed; }
   .btn.small { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
-  .panel-toggle { display: none; }
 
   /* Chat */
   .chat { grid-area: chat; display: flex; flex-direction: column; min-height: 0; }
@@ -114,6 +113,22 @@
   .bubble code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; font-size: 13.5px; }
   .bubble.error { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
   .bubble.error .btn { margin-top: 8px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .tools:last-child { margin-bottom: 0; }
+  .tool-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; line-height: 1; white-space: nowrap;
+    padding: 5px 9px; border-radius: 999px;
+    background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .tool-badge.ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .tool-badge.failed { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+  .tool-badge .spin {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid currentColor; border-right-color: transparent;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
   .user .meta { text-align: right; }
   .cursor::after {
@@ -155,61 +170,14 @@
   .hint { max-width: 760px; margin: 6px auto 0; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
   .hint .over { color: var(--danger); }
 
-  /* Side panel */
-  .side {
-    grid-area: side; min-height: 0; overflow-y: auto;
-    background: var(--surface); border-left: 1px solid var(--border);
-    padding: 18px;
-  }
-  .side h3 { margin: 0 0 4px; font-size: 15px; }
-  .side .sub { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
-  .side textarea {
-    width: 100%; min-height: 130px; resize: vertical;
-    border: 1px solid var(--border); border-radius: 10px; padding: 10px;
-    background: var(--surface-2); outline: 0;
-  }
-  .side textarea:focus { border-color: var(--accent); }
-  .actions { display: flex; gap: 8px; margin: 10px 0 16px; flex-wrap: wrap; }
-  .ticket { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-  .ticket .field { padding: 10px 12px; border-top: 1px solid var(--border); }
-  .ticket .field:first-child { border-top: 0; }
-  .ticket .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 3px; }
-  .ticket .value.none { color: var(--muted); font-style: italic; }
-  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--surface-2); }
-  .badge.type { background: var(--ok-bg); color: var(--ok); }
-  .badge.warn { background: var(--warn-bg); color: var(--warn); font-weight: 500; margin: 0 4px 4px 0; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13.5px; }
-  details { margin-top: 12px; }
-  summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-  pre { background: var(--surface-2); border-radius: 10px; padding: 10px; overflow-x: auto; font-size: 12.5px; margin: 8px 0 0; }
-  .notice { padding: 10px 12px; border-radius: 10px; font-size: 13.5px; }
-  .notice.error { background: var(--danger-bg); color: var(--danger); }
-  .notice.muted { background: var(--surface-2); color: var(--muted); }
-  .spinner {
-    width: 14px; height: 14px; border-radius: 50%; display: inline-block; vertical-align: -2px;
-    border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
   .btn { white-space: nowrap; }
-  .side-head { display: flex; align-items: flex-start; gap: 8px; }
-  .side-head > div { flex: 1; }
-  .side-close { display: none; }
   @media (max-width: 900px) {
-    .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "header" "chat"; }
     header { padding: 10px 12px; gap: 10px; }
     .status { white-space: nowrap; overflow: hidden; }
     .status #healthText { overflow: hidden; text-overflow: ellipsis; }
     header > div:nth-child(2) { min-width: 0; }
     .messages { padding: 16px 12px 8px; }
     .composer { padding: 8px 12px 12px; }
-    .side {
-      position: fixed; inset: 0 0 0 auto; width: min(420px, 100%);
-      transform: translateX(100%); transition: transform .2s ease; z-index: 10;
-      box-shadow: -8px 0 24px rgba(0,0,0,.2);
-    }
-    .side.open { transform: none; }
-    .panel-toggle, .side-close { display: inline-block; }
   }
   @media (max-width: 420px) {
     .hint span:first-child { display: none; }
@@ -226,7 +194,6 @@
       <div class="status"><span class="dot" id="healthDot"></span><span id="healthText">Checking connection…</span></div>
     </div>
     <div class="spacer"></div>
-    <button class="btn panel-toggle" id="panelToggle" aria-controls="side">Ticket tool</button>
     <button class="btn" id="newChat" title="Start a new conversation">New chat</button>
   </header>
 
@@ -243,28 +210,12 @@
     </form>
   </main>
 
-  <aside class="side" id="side">
-    <div class="side-head">
-      <div>
-        <h3>After-sales extraction</h3>
-        <p class="sub">Paste a customer's after-sales message to turn it into a structured ticket.</p>
-      </div>
-      <button class="btn small side-close" id="sideClose" aria-label="Close panel">Close</button>
-    </div>
-    <textarea id="extractInput" placeholder="e.g. My order ORD-1234 arrived with a cracked screen. I'd like a replacement."></textarea>
-    <div class="actions">
-      <button class="btn primary" id="extractBtn">Extract</button>
-      <button class="btn" id="useLast" title="Copy your most recent chat message here">Use my last message</button>
-      <button class="btn" id="extractClear">Clear</button>
-    </div>
-    <div id="extractResult"><div class="notice muted">No ticket yet.</div></div>
-  </aside>
 </div>
 
 <script>
 (() => {
   const MAX_LEN = 4000;
-  const STORE_KEY = "cs-chat";
+  const STORE_KEY = "cs-chat-v2";
   const $ = (id) => document.getElementById(id);
   const thread = $("thread"), messagesEl = $("messages"), input = $("input");
   const sendBtn = $("sendBtn"), counter = $("counter");
@@ -276,10 +227,13 @@
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
   }
-  function newSessionId() {
-    return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  function newUserId() {
+    const id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+    return "web-" + id.slice(0, 36);
   }
-  let state = load() || { sessionId: newSessionId(), messages: [] };
+  // userId identifies this browser; conversationId comes from the server's first SSE frame.
+  let state = load() || { userId: newUserId(), conversationId: null, messages: [] };
+  if (!state.userId) state = { userId: newUserId(), conversationId: null, messages: [] };
   let controller = null; // AbortController while streaming
 
   // ---------- rendering ----------
@@ -323,11 +277,32 @@
   }
 
   const SUGGESTIONS = [
-    "Where is my order?",
-    "My package arrived damaged. What can I do?",
-    "Does this jacket run small?",
-    "I'd like to return an item.",
+    "Where is my order 1001?",
+    "What is your return policy?",
+    "How much is postage?",
+    "Show me your electronics",
   ];
+
+  // Friendly labels for tool badges: [while running, when done].
+  const TOOL_LABELS = {
+    query_order: ["Looking up your order", "Order looked up"],
+    query_logistics: ["Checking tracking", "Tracking checked"],
+    query_product: ["Searching products", "Products searched"],
+    query_faq: ["Searching the help center", "Help center searched"],
+    create_ticket: ["Creating a support ticket", "Support ticket created"],
+  };
+  function toolBadges(tools) {
+    if (!tools || !tools.length) return "";
+    return `<div class="tools">${tools.map((t) => {
+      const [running, done] = TOOL_LABELS[t.name] || [`Running ${t.name}`, t.name];
+      if (t.status === "running") {
+        return `<span class="tool-badge running"><span class="spin" aria-hidden="true"></span>${escapeHtml(running)}…</span>`;
+      }
+      return t.ok
+        ? `<span class="tool-badge ok" title="${escapeHtml(t.name)}">✓ ${escapeHtml(done)}</span>`
+        : `<span class="tool-badge failed" title="${escapeHtml(t.name)}">⚠ ${escapeHtml(running)} failed</span>`;
+    }).join("")}</div>`;
+  }
 
   function renderEmpty() {
     thread.innerHTML = `
@@ -364,9 +339,10 @@
       bubble.innerHTML = `${escapeHtml(msg.error)}<br><button class="btn small" type="button">Try again</button>`;
       bubble.querySelector("button").addEventListener("click", retryLast);
     } else if (!msg.text && msg.pending) {
-      bubble.innerHTML = `<span class="typing" aria-label="Ava is typing"><span></span><span></span><span></span></span>`;
+      bubble.innerHTML = toolBadges(msg.tools)
+        + `<span class="typing" aria-label="Ava is typing"><span></span><span></span><span></span></span>`;
     } else {
-      bubble.innerHTML = renderMarkdown(msg.text);
+      bubble.innerHTML = toolBadges(msg.tools) + renderMarkdown(msg.text);
       if (msg.pending) bubble.lastElementChild?.classList.add("cursor");
     }
     meta.textContent = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
@@ -443,18 +419,36 @@
       const res = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ session_id: state.sessionId, message: text }),
+        body: JSON.stringify({ conversation_id: state.conversationId, user_id: state.userId, message: text }),
         signal: controller.signal,
       });
       if (!res.ok) {
-        reply.error = res.status === 422
-          ? "That message couldn't be sent. Please check it isn't empty or longer than 4000 characters."
-          : `Something went wrong (HTTP ${res.status}). Please try again.`;
+        if (res.status === 404) {
+          // The server no longer knows this conversation (e.g. the database was reset): start fresh.
+          state.conversationId = null;
+          reply.error = "This conversation is no longer available, so a new one will be started. Please try again.";
+        } else if (res.status === 503) {
+          reply.error = "The service is temporarily unavailable. Please try again in a moment.";
+        } else {
+          reply.error = res.status === 422
+            ? "That message couldn't be sent. Please check it isn't empty or longer than 4000 characters."
+            : `Something went wrong (HTTP ${res.status}). Please try again.`;
+        }
       } else {
         let finished = false;
         for await (const ev of readSSE(res, controller.signal)) {
           if (ev.event === "message" && ev.data && typeof ev.data.delta === "string") {
             reply.text += ev.data.delta;
+            fillRow(row, reply);
+            scrollToBottom(false);
+          } else if (ev.event === "conversation" && ev.data) {
+            state.conversationId = ev.data.conversation_id;
+            save();
+          } else if (ev.event === "tool" && ev.data) {
+            reply.tools = reply.tools || [];
+            const existing = reply.tools.find((t) => t.call_id === ev.data.call_id);
+            if (existing) Object.assign(existing, ev.data);
+            else reply.tools.push({ ...ev.data });
             fillRow(row, reply);
             scrollToBottom(false);
           } else if (ev.event === "done") {
@@ -478,7 +472,7 @@
       reply.ts = Date.now();
       // A failed or stopped turn is not stored on the server, so keep the error visible
       // but drop the partial text from the transcript to mirror server-side history.
-      if (reply.error) reply.text = "";
+      if (reply.error) { reply.text = ""; reply.tools = []; }
       fillRow(row, reply);
       controller = null;
       setBusy(false);
@@ -520,7 +514,7 @@
 
   $("newChat").addEventListener("click", () => {
     if (controller) controller.abort();
-    state = { sessionId: newSessionId(), messages: [] };
+    state = { userId: state.userId, conversationId: null, messages: [] };
     save(); renderAll(); input.focus();
   });
 
@@ -536,65 +530,6 @@
       dot.className = "dot off"; txt.textContent = "Offline";
     }
   }
-
-  // ---------- extraction panel ----------
-  const TYPE_LABELS = {
-    refund_only: "Refund only", return_refund: "Return & refund", exchange: "Exchange",
-    repair: "Repair", reissue: "Reissue", complaint: "Complaint", other: "Other",
-  };
-  const FIELD_LABELS = { order_id: "order ID", reason: "reason", expected_solution: "expected solution", request_type: "request type" };
-  const extractInput = $("extractInput"), extractBtn = $("extractBtn"), extractResult = $("extractResult");
-
-  function valueHtml(v, cls = "") {
-    return v == null || v === "" ? `<div class="value none">Not provided</div>` : `<div class="value ${cls}">${escapeHtml(String(v))}</div>`;
-  }
-  function renderTicket(t) {
-    const missing = (t.missing_fields || []).map((f) => `<span class="badge warn">Missing ${escapeHtml(FIELD_LABELS[f] || f)}</span>`).join("");
-    extractResult.innerHTML = `
-      <div class="ticket">
-        <div class="field"><div class="label">Order ID</div>${valueHtml(t.order_id, "mono")}</div>
-        <div class="field"><div class="label">Request type</div><div class="value"><span class="badge type">${escapeHtml(TYPE_LABELS[t.request_type] || t.request_type)}</span></div></div>
-        <div class="field"><div class="label">Expected solution</div>${valueHtml(t.expected_solution)}</div>
-        <div class="field"><div class="label">Reason</div>${valueHtml(t.reason)}</div>
-        <div class="field"><div class="label">Missing information</div>${missing || `<div class="value none">Nothing missing</div>`}</div>
-      </div>
-      <details><summary>Raw JSON</summary><pre class="mono">${escapeHtml(JSON.stringify(t, null, 2))}</pre></details>`;
-  }
-  async function extract() {
-    const text = extractInput.value.trim();
-    if (!text) { extractResult.innerHTML = `<div class="notice error">Paste an after-sales message first.</div>`; return; }
-    if (text.length > MAX_LEN) { extractResult.innerHTML = `<div class="notice error">The message is longer than 4000 characters.</div>`; return; }
-    extractBtn.disabled = true;
-    extractResult.innerHTML = `<div class="notice muted"><span class="spinner"></span> Extracting…</div>`;
-    try {
-      const r = await fetch("/api/extract", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
-      });
-      const body = await r.json().catch(() => ({}));
-      if (r.ok) renderTicket(body);
-      else {
-        const detail = typeof body.detail === "string" ? body.detail : `Request failed (HTTP ${r.status}).`;
-        extractResult.innerHTML = `<div class="notice error">${escapeHtml(detail)}</div>`;
-      }
-    } catch {
-      extractResult.innerHTML = `<div class="notice error">Can't reach the server. Is it running?</div>`;
-    } finally {
-      extractBtn.disabled = false;
-    }
-  }
-  extractBtn.addEventListener("click", extract);
-  extractInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) extract(); });
-  $("useLast").addEventListener("click", () => {
-    const last = [...state.messages].reverse().find((m) => m.role === "user");
-    extractInput.value = last ? last.text : "";
-    extractInput.focus();
-  });
-  $("extractClear").addEventListener("click", () => {
-    extractInput.value = "";
-    extractResult.innerHTML = `<div class="notice muted">No ticket yet.</div>`;
-  });
-  $("panelToggle").addEventListener("click", () => $("side").classList.toggle("open"));
-  $("sideClose").addEventListener("click", () => $("side").classList.remove("open"));
 
   // ---------- boot ----------
   // A reload never leaves a reply "in progress".

@@ -14,6 +14,11 @@ ENV_VARS = [
     "SHOP_NAME",
     "AGENT_NAME",
     "LLM_EXTRA_BODY",
+    "DATABASE_URL",
+    "TOOL_TIMEOUT_SECONDS",
+    "TOOL_MAX_RETRIES",
+    "TOOL_MAX_RESULTS",
+    "TOOL_MAX_CALLS_PER_TURN",
 ]
 
 
@@ -63,3 +68,21 @@ def test_extra_body_parsed_from_json_env(monkeypatch):
     monkeypatch.setenv("LLM_EXTRA_BODY", '{"thinking": {"type": "disabled"}}')
     s = Settings(_env_file=None)
     assert s.llm_extra_body == {"thinking": {"type": "disabled"}}
+
+
+def test_tool_and_db_defaults():
+    s = Settings(llm_api_key="k", _env_file=None)
+    assert s.database_url == (
+        "mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4"
+    )
+    assert s.tool_timeout_seconds == 5
+    assert s.tool_max_retries == 2
+    assert s.tool_max_results == 10
+    assert s.tool_max_calls_per_turn == 3
+
+
+def test_tool_settings_validation(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("TOOL_MAX_RESULTS", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

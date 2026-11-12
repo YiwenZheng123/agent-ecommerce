@@ -1,0 +1,13 @@
+SET NAMES utf8mb4;
+INSERT INTO faq (question, answer, category) VALUES ('What is your return policy?', 'You can return most items within 30 days of delivery. Items must be unused and in the original packaging.', 'returns');
+INSERT INTO faq (question, answer, category) VALUES ('How long does a refund take?', 'Refunds are issued to the original payment method within 5 to 7 business days after we receive the returned item.', 'refunds');
+INSERT INTO faq (question, answer, category) VALUES ('Can I exchange an item for a different size or color?', 'Yes. Request an exchange within 30 days of delivery and we will send the replacement once the original item arrives back at our warehouse.', 'exchanges');
+INSERT INTO faq (question, answer, category) VALUES ('What warranty do your products have?', 'Electronics come with a 12 month limited warranty that covers manufacturing defects. Accidental damage is not covered.', 'warranty');
+INSERT INTO faq (question, answer, category) VALUES ('Which payment methods do you accept?', 'We accept Visa, Mastercard, American Express, PayPal and Apple Pay.', 'payment');
+INSERT INTO faq (question, answer, category) VALUES ('Can I get an invoice for my purchase?', 'Yes. An invoice is emailed with your order confirmation, and you can download a copy from the order details page.', 'invoice');
+INSERT INTO faq (question, answer, category) VALUES ('How do I change my order after placing it?', 'You can edit the address or items of an order until it enters the packing stage. Contact support as soon as possible to make a change.', 'orders');
+INSERT INTO faq (question, answer, category) VALUES ('How do I cancel my order?', 'An order can be cancelled for a full refund before it is dispatched. Once dispatched, please use the return process instead.', 'orders');
+INSERT INTO faq (question, answer, category) VALUES ('How long does delivery take?', 'Standard delivery takes 3 to 5 business days. Express delivery takes 1 to 2 business days.', 'delivery');
+INSERT INTO faq (question, answer, category) VALUES ('Do you deliver internationally?', 'Yes, we deliver to over 40 countries. International delivery usually takes 7 to 14 business days.', 'delivery');
+INSERT INTO faq (question, answer, category) VALUES ('How do gift cards work?', 'Gift cards are sent by email and never expire. Enter the code at checkout to apply the balance.', 'gift cards');
+INSERT INTO faq (question, answer, category) VALUES ('What are the delivery charges?', 'Standard delivery costs 4.99 USD. Orders over 50 USD qualify for free standard delivery.', 'delivery');

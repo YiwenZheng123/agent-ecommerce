@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     history_token_budget: int = Field(default=2000, gt=0)
     shop_name: str = "Acme Store"
     agent_name: str = "Ava"
+    database_url: str = (
+        "mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4"
+    )
+    tool_timeout_seconds: float = Field(default=5, gt=0)
+    tool_max_retries: int = Field(default=2, ge=0)
+    tool_max_results: int = Field(default=10, ge=1)
+    tool_max_calls_per_turn: int = Field(default=3, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

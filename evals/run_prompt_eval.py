@@ -1,36 +1,33 @@
-"""Prompt eval: runs the real model over evals/prompt_cases.jsonl for manual judging."""
+"""Prompt eval: runs the real model (full stream_turn, with tools) over evals/prompt_cases.jsonl
+for manual judging."""
 
 import asyncio
 import json
-import uuid
+import sys
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.core.llm import get_chat_model
-from app.memory.store import InMemorySessionStore
-from app.prompts.customer_service import build_chat_prompt
-from app.services.chat_service import ChatService
+from app.services.chat_service import TextDelta
+from evals.harness import build_eval_service
 
 CASES = Path(__file__).parent / "prompt_cases.jsonl"
 
 
 async def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")  # cases include non-ASCII input; Windows consoles default to cp1252
     settings = get_settings()
     print(f"model: {settings.llm_model}")
     lines = CASES.read_text(encoding="utf-8").splitlines()
     cases = [json.loads(line) for line in lines if line.strip()]
     for c in cases:
-        service = ChatService(
-            get_chat_model(settings),
-            InMemorySessionStore(),
-            build_chat_prompt(settings.shop_name, settings.agent_name),
-            settings.history_token_budget,
-        )
-        session = uuid.uuid4().hex
+        service, conversations = await build_eval_service(settings)  # fresh DB per case
+        conversation_id = await conversations.create("eval-user")
         print(f"\n=== {c['id']} ===")
         for turn in c["turns"]:
             print(f"[customer] {turn}")
-            reply = "".join([t async for t in service.stream_reply(session, turn)])
+            reply = "".join(
+                [e.text async for e in service.stream_turn(conversation_id, turn) if isinstance(e, TextDelta)]
+            )
             print(f"[agent] {reply}")
         print(f"[check] {c['check']}")
 

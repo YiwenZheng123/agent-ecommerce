@@ -3,16 +3,20 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval eval-extract eval-prompt demo
+.PHONY: help dev run test test-mysql db-up db-reset eval eval-extract eval-prompt eval-tool demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
 	@echo make run           - start the server without auto-reload
 	@echo make test          - run the unit test suite
-	@echo make eval          - run both eval sets against the real upstream (costs API calls)
+	@echo make test-mysql    - run the tests that need the Docker MySQL
+	@echo make db-up         - start the Docker MySQL and wait until it is healthy
+	@echo make db-reset      - wipe the MySQL volume and start a fresh database
+	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
 	@echo make eval-prompt   - run the prompt behavior eval only
-	@echo make demo          - run the 3 acceptance curl calls (server must be running)
+	@echo make eval-tool     - run the tool-selection eval only
+	@echo make demo          - run the acceptance curl calls (server must be running)
 
 dev:
 	uv run uvicorn app.main:app --reload --port $(PORT)
@@ -23,13 +27,26 @@ run:
 test:
 	uv run pytest
 
-eval: eval-extract eval-prompt
+test-mysql:
+	uv run pytest -m mysql
+
+db-up:
+	docker compose up -d --wait mysql
+
+db-reset:
+	docker compose down -v
+	docker compose up -d --wait mysql
+
+eval: eval-tool eval-extract eval-prompt
 
 eval-extract:
 	uv run python -m evals.run_extract_eval
 
 eval-prompt:
 	uv run python -m evals.run_prompt_eval
+
+eval-tool:
+	uv run python -m evals.run_tool_eval
 
 demo:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1

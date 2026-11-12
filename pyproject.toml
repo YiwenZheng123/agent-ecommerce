@@ -3,15 +3,19 @@ name = "agent-e-commerce"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "aiomysql>=0.3.2",
+    "cryptography>=50.0.2",
     "fastapi>=0.162.4",
     "langchain-core>=1.8.0",
     "langchain-openai>=1.7.4",
     "pydantic-settings>=2.16.2",
+    "sqlalchemy[asyncio]>=2.0",
     "uvicorn>=0.54.0",
 ]
 
 [dependency-groups]
 dev = [
+    "aiosqlite>=0.22.1",
     "httpx>=0.28.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1.post1",
@@ -21,3 +25,4 @@ dev = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = ["mysql: needs the Docker MySQL from `make db-up`"]

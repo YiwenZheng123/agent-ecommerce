@@ -67,7 +67,7 @@ docker-compose.yml   mysql:8.4，挂载 db/init 到 /docker-entrypoint-initdb.d/
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
-| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3306/customer_service?charset=utf8mb4` | 异步数据库连接串 |
+| `DATABASE_URL` | `mysql+aiomysql://cs:cs@127.0.0.1:3307/customer_service?charset=utf8mb4` | 异步数据库连接串 |
 | `TOOL_TIMEOUT_SECONDS` | `5` | 单次工具执行超时 |
 | `TOOL_MAX_RETRIES` | `2` | 超时 / 瞬时错误的重试次数 |
 | `TOOL_MAX_RESULTS` | `10` | 列表类工具单次最多返回条数 |
@@ -201,8 +201,9 @@ SQLAlchemy 模型逐字段镜像 DDL。BIGINT UNSIGNED 主键在 SQLite 下用 `
 2. **第一次调用**：`model.bind_tools(registry.bind_schemas())` 流式调用。文字片段立即以 delta 推送；chunk 累加合并 `tool_call_chunks` 为完整 `tool_calls`。
 3. 无工具调用：本轮结束。
 4. 有工具调用：按顺序逐个经 registry 执行，每个推「running」和「done」状态帧。超出 `TOOL_MAX_CALLS_PER_TURN` 的调用直接返回错误结果 `Too many tool calls in one turn`。所有结果以 `ToolMessage` 回灌。
-5. **第二次调用**：不绑定工具的模型流式输出最终回答。因未绑工具，模型无法再申请工具，保证单轮。
-6. 第二次调用没有任何文字时视为失败（沿用 Ch01 `EmptyReplyError` 规则）。
+5. **第二次调用**：绑定同一组工具但设 `tool_choice="none"`，流式输出最终回答；即使响应里仍带工具调用也一律忽略（不执行、不落库），保证单轮。（实施中修订：最初设计为「不绑定工具」，实测 DeepSeek 在历史里有工具调用、本次却没有工具定义时，会把自己的工具调用语法当正文输出，5 次里出现 2 次。）
+6. 第二次调用没有任何文字时视为失败（沿用 Ch01 `EmptyReplyError` 规则）；最终文字里出现模型的工具调用标记（如 DeepSeek 的 `DSML` / `<｜`）也视为失败，不推给用户、不落库。
+7. 第一次调用有前置文字且执行了工具时，在最终回答的第一个片段前推送一个 `"\n\n"` delta 作为分隔（只推流，不落库）。
 
 ### 7.3 SSE 帧
 
@@ -229,6 +230,8 @@ SQLAlchemy 模型逐字段镜像 DDL。BIGINT UNSIGNED 主键在 SQLite 下用 `
 - 仅当用户明确要求人工或工单时才建工单。
 - 结果 `truncated` 时，先展示已有结果，再引导用户缩小范围。
 - FAQ 无结果时，说明没找到相关政策，并主动提出可以建工单。
+- 运费、退货、退款、支付、发票、保修这类店铺政策问题，先用英文关键词查 FAQ，查过之后才追问；索要订单号 / 手机号只适用于具体订单的问题。（实施中补充：未加此条时「postage」只有 1/5 会调用 FAQ。）
+- 每条消息最多一轮查询；查不到就基于这个结果回答，不再重复查询。
 
 ## 8. 错误处理
 

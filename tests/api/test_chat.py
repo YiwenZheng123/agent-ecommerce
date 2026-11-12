@@ -1,75 +1,114 @@
 import pytest
+from langchain_core.messages import AIMessageChunk
+from sqlalchemy.exc import OperationalError
 
+from app.api.deps import get_conversation_repository
 from tests.api.conftest import parse_sse
+from tests.fakes import tool_call_chunks
 
 ERROR_TEXT = "Upstream model request failed. Please try again later."
 
 
-def _post(client, message="Hi", session_id="s1"):
+def _post(client, message="Hi", conversation_id=None, user_id="u1"):
     return client.post(
-        "/api/chat/stream", json={"session_id": session_id, "message": message}
+        "/api/chat/stream",
+        json={"conversation_id": conversation_id, "user_id": user_id, "message": message},
     )
 
 
-def test_chat_streams_deltas_then_done(env):
+def test_new_conversation_frames(env):
     response = _post(env.client)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     assert parse_sse(response.text) == [
+        ("conversation", {"conversation_id": 1}),
         (None, {"delta": "Hel"}),
         (None, {"delta": "lo"}),
-        ("done", {"session_id": "s1"}),
+        ("done", {"conversation_id": 1}),
     ]
 
 
-def test_chat_second_turn_has_context(env):
-    _post(env.client, message="My order is A1001")
-    _post(env.client, message="Where is it?")
+def test_tool_frames_order(make_env):
+    env = make_env(
+        responses=[
+            tool_call_chunks("c1", "query_order", '{"order_id": "1001"}'),
+            [AIMessageChunk(content="Shipped.")],
+        ]
+    )
+    events = parse_sse(_post(env.client).text)
+    assert [e for e, _ in events] == ["conversation", "tool", "tool", None, "done"]
+    assert events[1][1] == {"call_id": "c1", "name": "query_order", "status": "running", "ok": None}
+    assert events[2][1] == {"call_id": "c1", "name": "query_order", "status": "done", "ok": True}
+    assert events[3][1] == {"delta": "Shipped."}
+
+
+def test_continue_conversation(make_env):
+    env = make_env(
+        responses=[
+            [AIMessageChunk(content="First answer")],
+            [AIMessageChunk(content="Second answer")],
+        ]
+    )
+    _post(env.client, message="My order is 1001")
+    response = _post(env.client, message="Where is it?", conversation_id=1)
+    assert response.status_code == 200
+    assert parse_sse(response.text)[0] == ("conversation", {"conversation_id": 1})
     second_input = " ".join(str(m.content) for m in env.model.seen_inputs[1])
-    assert "My order is A1001" in second_input
-    assert "Hello" in second_input
+    assert "My order is 1001" in second_input
+    assert "First answer" in second_input
 
 
-def test_chat_upstream_error_emits_error_event(make_env):
-    env = make_env(chunks=["Hel", "lo"], fail_after=1)
+def test_unknown_conversation_404(env):
+    response = _post(env.client, conversation_id=99)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Conversation not found."
+    assert env.model.seen_inputs == []
+
+
+def test_other_users_conversation_404(env):
+    _post(env.client, user_id="u1")
+    response = _post(env.client, conversation_id=1, user_id="u2")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Conversation not found."
+
+
+def test_db_unavailable_503(env):
+    class BrokenRepository:
+        async def create(self, user_id):
+            raise OperationalError("INSERT", {}, Exception("db down"))
+
+        async def get_owned(self, conversation_id, user_id):
+            raise OperationalError("SELECT", {}, Exception("db down"))
+
+    env.client.app.dependency_overrides[get_conversation_repository] = BrokenRepository
+    response = _post(env.client)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database unavailable. Please try again later."
+
+
+def test_upstream_failure_error_frame(make_env):
+    env = make_env(fail_on_call=0)
     response = _post(env.client)
     events = parse_sse(response.text)
+    assert events[0] == ("conversation", {"conversation_id": 1})
     assert events[-1] == ("error", {"error": ERROR_TEXT})
     assert all(event != "done" for event, _ in events)
     assert "upstream boom" not in response.text
-    assert env.store.get("s1") == []
-
-
-def test_chat_empty_reply_emits_error_event(make_env):
-    env = make_env(chunks=["", ""])
-    events = parse_sse(_post(env.client).text)
-    assert events[-1] == ("error", {"error": ERROR_TEXT})
-    assert all(event != "done" for event, _ in events)
-    assert env.store.get("s1") == []
 
 
 @pytest.mark.parametrize(
     "payload",
     [
-        {"session_id": "s1", "message": "   "},
-        {"session_id": "s1", "message": "x" * 4001},
-        {"session_id": "", "message": "hi"},
+        {"user_id": "u1", "message": "   "},
+        {"user_id": "u1", "message": "x" * 4001},
+        {"user_id": "", "message": "hi"},
+        {"user_id": "   ", "message": "hi"},
+        {"user_id": "u" * 65, "message": "hi"},
         {"message": "hi"},
+        {"user_id": "u1", "message": "hi", "conversation_id": 0},
     ],
 )
-def test_chat_rejects_invalid_body(env, payload):
+def test_validation_422(env, payload):
     response = env.client.post("/api/chat/stream", json=payload)
-    assert response.status_code == 422
-    assert env.model.seen_inputs == []
-
-
-def test_chat_rejects_blank_message(env):
-    response = _post(env.client, message="   \n ")
-    assert response.status_code == 422
-    assert env.model.seen_inputs == []
-
-
-def test_chat_rejects_too_long_message(env):
-    response = _post(env.client, message="x" * 4001)
     assert response.status_code == 422
     assert env.model.seen_inputs == []
