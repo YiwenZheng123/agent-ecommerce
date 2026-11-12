@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field, StringConstraints
 
 
 class ChatRequest(BaseModel):
-    session_id: Annotated[str, Field(min_length=1, max_length=128)]
+    conversation_id: Annotated[int, Field(ge=1)] | None = None
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     message: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
     ]
