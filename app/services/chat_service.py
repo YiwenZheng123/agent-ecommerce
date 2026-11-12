@@ -76,12 +76,16 @@ class ChatService:
         self._max_calls = max_calls_per_turn
         self._token_counter = token_counter
 
-    async def stream_turn(self, conversation_id: int, message: str) -> AsyncIterator[ChatEvent]:
+    async def stream_turn(
+        self, conversation_id: int, message: str, *, user_id: str
+    ) -> AsyncIterator[ChatEvent]:
         """Run one chat turn: at most one round of tool calls, then a final answer.
 
         Text and tool progress are streamed as events. The whole turn is persisted in one
         transaction only after the final answer finishes; errors propagate unchanged and
         closing/cancelling the generator early leaves the stored history untouched.
+        `user_id` is the verified owner of the conversation; tools receive it through the
+        injected context to scope order lookups to that customer.
         """
         history = trim_history(
             await self._messages.load_history(conversation_id), self._budget, self._token_counter
@@ -149,7 +153,7 @@ class ChatService:
             else:
                 result = await self._registry.execute(
                     {"id": call["id"], "name": call["name"], "args": call["args"], "type": "tool_call"},
-                    ToolContext(conversation_id, self._session_factory, self._max_results),
+                    ToolContext(conversation_id, self._session_factory, self._max_results, user_id),
                 )
             tool_messages.append(result.to_message())
             yield ToolStatus(call["id"], call["name"], "done", result.ok)

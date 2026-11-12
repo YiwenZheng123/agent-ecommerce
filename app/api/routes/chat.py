@@ -25,7 +25,9 @@ async def chat_stream(
 ) -> AsyncIterator[ServerSentEvent]:
     yield conversation_event(conversation_id)
     try:
-        async for event in service.stream_turn(conversation_id, request.message):
+        async for event in service.stream_turn(
+            conversation_id, request.message, user_id=request.user_id
+        ):
             yield delta_event(event.text) if isinstance(event, TextDelta) else tool_event(event)
     except Exception:
         logger.exception("Chat stream failed for conversation %s", conversation_id)

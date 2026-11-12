@@ -6,6 +6,7 @@ from app.tools.mock_data import (
     get_order,
     mask_phone,
     normalize_phone,
+    owns_order,
     search_products,
 )
 
@@ -62,3 +63,20 @@ def test_search_products():
     books = [p for p in PRODUCTS if p.category == "books"]
     assert search_products(None, "books") == books
     assert search_products("ZZZ-none", None) == []
+
+
+def test_order_owners():
+    assert all(get_order(str(n)).owner_id is None for n in range(1001, 1011))
+    assert get_order("1011").owner_id == "customer-a"
+    assert get_order("1012").owner_id == "customer-b"
+    assert {get_order(str(n)).owner_id for n in range(1011, 1021)} == {"customer-a", "customer-b"}
+
+
+def test_owns_order_rules():
+    shared, owned = get_order("1001"), get_order("1011")
+    assert owns_order(shared, "anyone")
+    assert owns_order(owned, "customer-a")
+    assert not owns_order(owned, "customer-b")
+    assert not owns_order(shared, "")
+    assert not owns_order(shared, "  ")
+    assert not owns_order(None, "customer-a")

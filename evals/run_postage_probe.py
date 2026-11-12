@@ -23,7 +23,7 @@ async def main() -> int:
     for i in range(1, RUNS + 1):
         conversation_id = await conversations.create("eval-user")
         reply = ""
-        async for event in service.stream_turn(conversation_id, QUESTION):
+        async for event in service.stream_turn(conversation_id, QUESTION, user_id="eval-user"):
             if isinstance(event, TextDelta):
                 reply += event.text
         history = await messages.load_history(conversation_id)

@@ -1,4 +1,9 @@
-"""Deterministic mock data: orders 1001-1020, logistics and a static product catalog."""
+"""Deterministic mock data: orders 1001-1020, logistics and a static product catalog.
+
+Ownership: orders 1001-1010 are shared demo orders that any signed-in user owns (the web page
+creates a fresh user id per browser, so the demos must work for everyone). Orders 1011-1020
+belong to two fixed customers: odd ids to "customer-a", even ids to "customer-b".
+"""
 
 import random
 import re
@@ -10,6 +15,7 @@ CATEGORIES = ("electronics", "apparel", "home", "beauty", "sports", "books")
 
 ORDER_STATUSES = ("paid", "shipped", "in_transit", "delivered", "cancelled")
 _ORDER_ID_RANGE = range(1001, 1021)
+_SHARED_DEMO_LAST = 1010
 _BASE_DATE = datetime(2026, 10, 1)
 _CARRIERS = ("SF Express", "YTO Express", "ZTO Express", "JD Logistics")
 _CITIES = ("Shenzhen", "Guangzhou", "Wuhan", "Nanjing", "Shanghai", "Hangzhou", "Beijing")
@@ -41,6 +47,7 @@ class MockOrder:
     items: tuple[MockOrderItem, ...]
     total_amount: float
     created_at: datetime
+    owner_id: str | None  # None = shared demo order owned by every user
 
 
 @dataclass(frozen=True)
@@ -154,7 +161,27 @@ def _build_order(order_id: str) -> MockOrder:
     )
     total = round(sum(i.quantity * i.unit_price for i in items), 2)
     created_at = _BASE_DATE + timedelta(days=rng.randint(0, 30), minutes=rng.randint(0, 1439))
-    return MockOrder(order_id, "1380000" + order_id, status, items, total, created_at)
+    return MockOrder(
+        order_id, "1380000" + order_id, status, items, total, created_at, _owner_of(order_id)
+    )
+
+
+def _owner_of(order_id: str) -> str | None:
+    n = int(order_id)
+    if n <= _SHARED_DEMO_LAST:
+        return None
+    return "customer-a" if n % 2 else "customer-b"
+
+
+def owns_order(order: MockOrder | None, user_id: str) -> bool:
+    """The single ownership rule; every order-related tool calls it.
+
+    A blank user_id owns nothing: identity is injected by the server, so an empty value means
+    the injection is broken, and letting it through would disable the check.
+    """
+    if order is None or not user_id.strip():
+        return False
+    return order.owner_id is None or order.owner_id == user_id
 
 
 _ORDERS: dict[str, MockOrder] = {str(n): _build_order(str(n)) for n in _ORDER_ID_RANGE}

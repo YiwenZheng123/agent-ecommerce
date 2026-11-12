@@ -23,7 +23,7 @@ class EchoArgs(BaseModel):
 
 
 def make_ctx() -> ToolContext:
-    return ToolContext(conversation_id=1, session_factory=None, max_results=10)  # type: ignore[arg-type]
+    return ToolContext(conversation_id=1, session_factory=None, max_results=10, user_id="u1")  # type: ignore[arg-type]
 
 
 def make_registry(max_retries: int = 2) -> tuple[ToolRegistry, dict]:

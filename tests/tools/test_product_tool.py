@@ -9,7 +9,7 @@ from app.tools.registry import ToolContext
 
 @pytest.fixture
 def ctx() -> ToolContext:
-    return ToolContext(conversation_id=1, session_factory=None, max_results=10)  # type: ignore[arg-type]
+    return ToolContext(conversation_id=1, session_factory=None, max_results=10, user_id="u1")  # type: ignore[arg-type]
 
 
 async def test_product_electronics_truncated(ctx):
