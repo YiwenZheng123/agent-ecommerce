@@ -1,8 +1,13 @@
+import asyncio
+import json
+
 import pytest
 from langchain_core.messages import AIMessageChunk
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app.api.deps import get_conversation_repository
+from app.db.models import Message
 from tests.api.conftest import parse_sse
 from tests.fakes import tool_call_chunks
 
@@ -112,3 +117,22 @@ def test_validation_422(env, payload):
     response = env.client.post("/api/chat/stream", json=payload)
     assert response.status_code == 422
     assert env.model.seen_inputs == []
+
+
+@pytest.mark.parametrize(("user_id", "found"), [("customer-a", True), ("u1", False)])
+def test_request_user_id_drives_order_ownership(make_env, user_id, found):
+    env = make_env(
+        responses=[
+            tool_call_chunks("c1", "query_order", '{"order_id": "1011"}'),
+            [AIMessageChunk(content="Ok.")],
+        ]
+    )
+    assert _post(env.client, user_id=user_id).status_code == 200
+
+    async def tool_rows():
+        async with env.session_factory() as session:
+            stmt = select(Message).where(Message.role == "tool")
+            return list((await session.execute(stmt)).scalars())
+
+    rows = asyncio.run(tool_rows())
+    assert json.loads(rows[0].content)["found"] is found

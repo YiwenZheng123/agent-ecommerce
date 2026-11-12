@@ -12,7 +12,7 @@ from app.tools.registry import ToolContext
 @pytest.fixture
 async def ctx(session_factory) -> ToolContext:
     conversation_id = await ConversationRepository(session_factory).create("u1")
-    return ToolContext(conversation_id=conversation_id, session_factory=session_factory, max_results=10)
+    return ToolContext(conversation_id=conversation_id, session_factory=session_factory, max_results=10, user_id="u1")
 
 
 async def test_create_ticket_escalates(ctx, session_factory):

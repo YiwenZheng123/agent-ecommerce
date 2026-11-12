@@ -11,7 +11,7 @@ from app.tools.registry import ToolContext
 
 @pytest.fixture
 def ctx() -> ToolContext:
-    return ToolContext(conversation_id=1, session_factory=None, max_results=10)  # type: ignore[arg-type]
+    return ToolContext(conversation_id=1, session_factory=None, max_results=10, user_id="u1")  # type: ignore[arg-type]
 
 
 async def test_order_and_phone_point_to_same_order(ctx):
@@ -106,3 +106,52 @@ async def test_blank_phone_falls_back_to_order_id(ctx):
 async def test_both_keys_blank_requires_one_key(ctx):
     with pytest.raises(ValidationError, match="Provide an order_id or a phone number."):
         await query_order.ainvoke({"order_id": "", "phone": "", "context": ctx})
+
+
+NOT_FOUND = {"ok": True, "found": False, "message": "No matching order found."}
+
+
+def as_user(user_id: str) -> ToolContext:
+    return ToolContext(conversation_id=1, session_factory=None, max_results=10, user_id=user_id)  # type: ignore[arg-type]
+
+
+async def test_others_order_looks_exactly_like_unknown(ctx):
+    # Same reply for "not yours" and "does not exist", so order ids cannot be enumerated.
+    unknown = await query_order.ainvoke({"order_id": "9999", "context": ctx})
+    others = await query_order.ainvoke({"order_id": "1011", "context": ctx})
+    assert others == unknown == NOT_FOUND
+
+
+async def test_others_order_hidden_by_phone_too(ctx):
+    res = await query_order.ainvoke({"phone": "13800001011", "context": ctx})
+    assert res == NOT_FOUND
+
+
+async def test_owner_sees_own_order_other_customer_does_not():
+    mine = await query_order.ainvoke({"order_id": "1011", "context": as_user("customer-a")})
+    theirs = await query_order.ainvoke({"order_id": "1011", "context": as_user("customer-b")})
+    assert mine["found"] is True and mine["order"]["order_id"] == "1011"
+    assert theirs == NOT_FOUND
+    own_b = await query_order.ainvoke({"phone": "13800001012", "context": as_user("customer-b")})
+    assert own_b["found"] is True
+
+
+async def test_demo_orders_visible_to_any_user():
+    for user in ("u1", "web-123", "customer-a"):
+        res = await query_order.ainvoke({"order_id": "1001", "context": as_user(user)})
+        assert res["found"] is True
+
+
+@pytest.mark.parametrize("user_id", ["", "   "])
+async def test_blank_user_owns_nothing(user_id):
+    res = await query_order.ainvoke({"order_id": "1001", "context": as_user(user_id)})
+    assert res == NOT_FOUND
+    logi = await query_logistics.ainvoke({"order_id": "1001", "context": as_user(user_id)})
+    assert logi == NOT_FOUND
+
+
+async def test_logistics_of_others_order_looks_like_unknown(ctx):
+    res = await query_logistics.ainvoke({"order_id": "1011", "context": ctx})
+    assert res == NOT_FOUND
+    mine = await query_logistics.ainvoke({"order_id": "1011", "context": as_user("customer-a")})
+    assert mine["found"] is True

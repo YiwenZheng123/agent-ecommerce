@@ -71,7 +71,7 @@ def make_service(model, session_factory, max_calls=3, budget=10_000):
 
 
 async def collect(service, cid, message="Hi"):
-    return [event async for event in service.stream_turn(cid, message)]
+    return [event async for event in service.stream_turn(cid, message, user_id="u1")]
 
 
 async def stored(session_factory) -> list[Message]:
@@ -170,7 +170,7 @@ async def test_markup_in_final_answer_is_an_error(session_factory, conversation_
     service, _ = make_service(model, session_factory)
     events = []
     with pytest.raises(EmptyReplyError):
-        async for event in service.stream_turn(conversation_id, "hi"):
+        async for event in service.stream_turn(conversation_id, "hi", user_id="u1"):
             events.append(event)
     assert not [e for e in events if isinstance(e, TextDelta)]
     assert await stored(session_factory) == []
@@ -259,7 +259,7 @@ async def test_empty_final_reply_raises(session_factory, conversation_id):
 async def test_closed_early_persists_nothing(session_factory, conversation_id):
     model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done")])
     service, _ = make_service(model, session_factory)
-    gen = service.stream_turn(conversation_id, "Hi")
+    gen = service.stream_turn(conversation_id, "Hi", user_id="u1")
     assert isinstance(await anext(gen), ToolStatus)
     await gen.aclose()
     assert await stored(session_factory) == []
@@ -285,7 +285,7 @@ async def test_markup_in_first_answer_without_tools_is_an_error(session_factory,
     service, _ = make_service(model, session_factory)
     events = []
     with pytest.raises(EmptyReplyError):
-        async for event in service.stream_turn(conversation_id, "hi"):
+        async for event in service.stream_turn(conversation_id, "hi", user_id="u1"):
             events.append(event)
     assert not [e for e in events if isinstance(e, TextDelta)]
     assert await stored(session_factory) == []
@@ -324,3 +324,30 @@ async def test_valid_args_with_raw_newline_reach_the_tool(session_factory, conve
     events = await collect(service, conversation_id)
     assert received == ["line one" + chr(10) + "line two"]
     assert ToolStatus("c1", "echo", "done", True) in events
+
+
+async def test_user_id_reaches_tool_context(session_factory, conversation_id):
+    seen: list[Any] = []
+
+    @tool(args_schema=NoArgs)
+    async def whoami(context: Any = None) -> dict:
+        """Record the caller."""
+        seen.append(context)
+        return {"ok": True}
+
+    registry = ToolRegistry(timeout_seconds=1, max_retries=0, backoff_seconds=0)
+    registry.register(whoami)
+    model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "whoami", "{}"), text("Done")])
+    service = ChatService(
+        model=model,
+        registry=registry,
+        prompt=build_chat_prompt("Acme", "Aria"),
+        messages=MessageRepository(session_factory),
+        session_factory=session_factory,
+        history_token_budget=10_000,
+        max_results=10,
+        max_calls_per_turn=3,
+    )
+    [e async for e in service.stream_turn(conversation_id, "Hi", user_id="customer-a")]
+    assert seen[0].user_id == "customer-a"
+    assert seen[0].conversation_id == conversation_id

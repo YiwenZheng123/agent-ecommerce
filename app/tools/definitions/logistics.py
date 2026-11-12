@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field
 
-from app.tools.mock_data import get_logistics, get_order
+from app.tools.mock_data import get_logistics, get_order, owns_order
 
 
 class QueryLogisticsArgs(BaseModel):
@@ -19,8 +19,10 @@ async def query_logistics(order_id: str, context: Any = None) -> dict:
 
     Requires the order_id (if the user only gave a phone number, call query_order first).
     Call this when the user asks where a package is or when it will arrive.
+    Only the current customer's own orders are returned.
     """
-    if get_order(order_id) is None:
+    # Same reply as an unknown order, so other customers' order ids cannot be probed.
+    if not owns_order(get_order(order_id), context.user_id):
         return {"ok": True, "found": False, "message": "No matching order found."}
     logistics = get_logistics(order_id)
     if logistics is None:

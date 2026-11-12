@@ -26,7 +26,7 @@ async def main() -> None:
         for turn in c["turns"]:
             print(f"[customer] {turn}")
             reply = "".join(
-                [e.text async for e in service.stream_turn(conversation_id, turn) if isinstance(e, TextDelta)]
+                [e.text async for e in service.stream_turn(conversation_id, turn, user_id="eval-user") if isinstance(e, TextDelta)]
             )
             print(f"[agent] {reply}")
         print(f"[check] {c['check']}")

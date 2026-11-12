@@ -8,7 +8,7 @@ from app.tools.registry import ToolContext
 
 
 def make_ctx(factory, max_results=10) -> ToolContext:
-    return ToolContext(conversation_id=1, session_factory=factory, max_results=max_results)
+    return ToolContext(conversation_id=1, session_factory=factory, max_results=max_results, user_id="u1")
 
 
 async def test_faq_return_policy_hits(seeded_session_factory):

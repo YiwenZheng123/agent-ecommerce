@@ -28,6 +28,7 @@ Orders, logistics and products are deterministic mock data; FAQ entries and tick
 Handy inputs for trying them out:
 
 - Orders `1001`-`1020`; the phone number is `"1380000"` + the order ID (order 1001 is `13800001001`). Order 1001 is always in transit.
+- Order lookups are scoped to the requesting `user_id`. Orders `1001`-`1010` are shared demo orders that every user owns; `1011`-`1020` belong to `customer-a` (odd IDs) and `customer-b` (even IDs). Asking for someone else's order, by order ID or phone, gets the same `found: false` reply as an unknown order, so order IDs cannot be probed. Try `"user_id": "customer-a"` with order 1011.
 - `electronics` has 14 products, so `Show me your electronics` shows the more-than-10 truncation.
 - FAQ: `What is your return policy?` hits; `How much is postage?` misses on purpose (the delivery-charges FAQ avoids the words "shipping" and "postage"), which motivates retrieval in the next chapter.
 

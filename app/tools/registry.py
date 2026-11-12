@@ -24,6 +24,7 @@ class ToolContext:
     conversation_id: int
     session_factory: async_sessionmaker[AsyncSession]
     max_results: int
+    user_id: str  # trusted, from the request; never a model-filled argument
 
 
 @dataclass

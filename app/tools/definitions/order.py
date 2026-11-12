@@ -5,8 +5,16 @@ from typing import Annotated, Any
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.tools.mock_data import find_order_by_phone, get_order, mask_phone, normalize_phone
+from app.tools.mock_data import (
+    find_order_by_phone,
+    get_order,
+    mask_phone,
+    normalize_phone,
+    owns_order,
+)
 
+# "Does not exist" and "not yours" get the same reply; different replies would let a caller
+# enumerate which order ids are real.
 _NOT_FOUND = {"ok": True, "found": False, "message": "No matching order found."}
 
 
@@ -49,9 +57,11 @@ async def query_order(
 
     Search by order_id, by the phone number on the order, or both (they must belong to the
     same order). Call this when the user asks about an order, its status or what it contains.
+    Only the current customer's own orders are returned; the customer's identity is supplied
+    by the system.
     """
     order = get_order(order_id) if order_id else find_order_by_phone(phone)
-    if order is None or (phone and order.phone != phone):
+    if order is None or (phone and order.phone != phone) or not owns_order(order, context.user_id):
         return dict(_NOT_FOUND)
     return {
         "ok": True,
