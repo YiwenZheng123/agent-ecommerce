@@ -14,7 +14,14 @@ from app.knowledge.types import ChunkDraft, is_key_clause
 
 _HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*#*\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
-_SENTENCE_SPLIT_RE = re.compile(r"((?<=[.?!])\s+|(?<=[。？！])\s*)")
+_BOUNDARY_RE = re.compile(
+    r"(?<=[.?!])\s+|(?<=[。？！])\s*|\n(?=[ \t]*(?:[-*+]\s|\d+[.)]\s))"
+)
+_ORDINAL_RE = re.compile(r"\s*(?:\d+|[A-Za-z])\.")
+_INITIALISM_RE = re.compile(r"(?:[A-Za-z]\.)+[A-Za-z]\.")
+_ABBREVIATIONS = frozenset(
+    "e.g i.e etc vs approx no nos mr mrs ms dr st inc ltd co corp fig est min max tel ref".split()
+)
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 
@@ -72,15 +79,36 @@ def _parse_units(body_lines: list[str]) -> list[_Unit]:
     return units
 
 
+def _is_false_boundary(text: str, end_of_punct: int) -> bool:
+    """True when the `.` before `end_of_punct` is a list ordinal or an abbreviation."""
+    line_start = text.rfind("\n", 0, end_of_punct) + 1
+    prefix = text[line_start:end_of_punct]
+    if _ORDINAL_RE.fullmatch(prefix):
+        return True
+    word_m = re.search(r"(\S+)$", prefix)
+    if not word_m:
+        return False
+    word = word_m.group(1).lstrip("(\"'[")
+    if _INITIALISM_RE.fullmatch(word):
+        return True
+    return word.rstrip(".").lower() in _ABBREVIATIONS
+
+
 def _split_sentences(text: str) -> list[str]:
-    """Sentences with their trailing separator kept, so joining restores the text."""
-    parts = _SENTENCE_SPLIT_RE.split(text)
+    """Sentences with their trailing separator kept, so joining restores the text.
+
+    Not a boundary: a list ordinal (`1.`), a known abbreviation (`e.g.`), an
+    initialism (`U.S.`), a decimal point. A line break before a list item is one.
+    """
     out: list[str] = []
-    for k in range(0, len(parts), 2):
-        sent = parts[k] + (parts[k + 1] if k + 1 < len(parts) else "")
-        if sent.strip():
-            out.append(sent)
-    return out
+    start = 0
+    for m in _BOUNDARY_RE.finditer(text):
+        if text[m.start() - 1 : m.start()] == "." and _is_false_boundary(text, m.start()):
+            continue
+        out.append(text[start : m.end()])
+        start = m.end()
+    out.append(text[start:])
+    return [s for s in out if s.strip()]
 
 
 def _split_paragraph(text: str, max_chars: int) -> list[_Piece]:
@@ -124,16 +152,13 @@ def _tail_sentences(text: str, overlap_chars: int) -> str:
     """Trailing whole sentences of `text` whose total length fits `overlap_chars`."""
     if overlap_chars <= 0:
         return ""
-    sents = [s.strip() for s in _split_sentences(text)]
     taken: list[str] = []
-    total = 0
-    for s in reversed(sents):
-        added = len(s) + (1 if taken else 0)
-        if total + added > overlap_chars:
+    for s in reversed(_split_sentences(text)):
+        candidate = "".join([s] + taken).strip()
+        if len(candidate) > overlap_chars:
             break
-        taken.append(s)
-        total += added
-    return " ".join(reversed(taken))
+        taken.insert(0, s)
+    return "".join(taken).strip()
 
 
 def _section_pieces(units: list[_Unit], max_chars: int) -> list[_Piece]:
@@ -204,7 +229,8 @@ def chunk_markdown(
     overlap_chars: int = 80,
 ) -> list[ChunkDraft]:
     drafts: list[ChunkDraft] = []
-    for path_titles, raw_title, body_lines in _split_sections(text, source):
+    text = text.removeprefix("﻿")
+    for ordinal, (path_titles, raw_title, body_lines) in enumerate(_split_sections(text, source)):
         units = _parse_units(body_lines)
         if not units:
             continue
@@ -217,7 +243,8 @@ def chunk_markdown(
         section_path = " > ".join(titles)
         category = " > ".join(titles[:-1]) if len(titles) > 1 else titles[0]
         questions = "\n".join(qs)
-        group_key = f"{source}#{section_path}"
+        # The ordinal keeps same-path sections (and the preamble) in separate groups.
+        group_key = f"{source}#{ordinal}:{section_path}"
 
         pieces = _section_pieces(units, max_chars)
         for answer in _with_overlap(pieces, overlap_chars):

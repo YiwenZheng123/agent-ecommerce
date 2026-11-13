@@ -175,7 +175,7 @@ def test_group_key_shared_within_section():
     two = [c for c in cs if c.section_path.endswith("Two")]
     assert len(one) == 3 and len(two) == 1
     assert len({c.group_key for c in one}) == 1
-    assert one[0].group_key == "doc.md#D > One"
+    assert one[0].group_key == "doc.md#1:D > One"
     assert two[0].group_key != one[0].group_key
 
 
@@ -194,3 +194,76 @@ def test_no_content_lost():
         ov = _overlap_of(prev.answer, nxt.answer)
         rebuilt += " " + nxt.answer[len(ov):].strip()
     assert re.sub(r"\s+", " ", rebuilt) == re.sub(r"\s+", " ", para)
+
+
+# ---- fix round 1 ----
+
+def test_numbered_list_markers_are_not_sentence_ends():
+    from app.knowledge.chunker import _split_sentences
+
+    sents = _split_sentences("To return:\n1. Pack the item.\n2. Print the label.")
+    assert [s.strip() for s in sents] == ["To return:", "1. Pack the item.", "2. Print the label."]
+
+
+def test_long_numbered_list_splits_between_items():
+    steps = [f"{i}. " + _sentence(i, 87) for i in range(1, 8)]
+    assert all(len(s) == 90 for s in steps)
+    para = "\n".join(steps)
+    assert len(para) > 400
+    cs = _chunk("# D\n## How to return\n" + para)
+    assert len(cs) >= 2
+    seen = []
+    for c in cs:
+        for line in c.answer.splitlines():
+            assert re.match(r"\d+\. Sentence number \d+ says x+\.$", line), line
+            seen.append(line)
+    assert seen == steps
+
+
+def test_abbreviations_do_not_end_sentences():
+    from app.knowledge.chunker import _split_sentences
+
+    text = "Ship with a carrier, e.g. Royal Mail, in the U.S. only. Items i.e. parcels vary. Done etc. Next one."
+    sents = [s.strip() for s in _split_sentences(text)]
+    assert sents == [
+        "Ship with a carrier, e.g. Royal Mail, in the U.S. only.",
+        "Items i.e. parcels vary.",
+        "Done etc. Next one.",
+    ]
+
+
+def test_paragraph_with_abbreviations_splits_on_real_sentences():
+    s1 = "Please use a tracked carrier, e.g. Royal Mail or DHL, when sending parcels within the U.S. or the U.K. today."
+    s2 = "Approx. delivery takes 5 days vs. 3 days for express, and the no. of attempts is limited to two overall."
+    s3 = "Keep the receipt for your records as proof of postage, i.e. the slip the clerk gives you at the counter."
+    assert all(110 > len(x) > 90 for x in (s1, s2, s3))
+    cs = _chunk("# D\n## S\n" + " ".join([s1, s2, s3]), max_chars=130, overlap_chars=0)
+    assert [c.answer for c in cs] == [s1, s2, s3]
+    for c in cs:
+        assert not c.answer.endswith(("e.g.", "i.e.", "U.S.", "vs.", "Approx."))
+
+
+def test_no_overlap_when_only_post_abbreviation_fragment_fits():
+    a = _sentence(0, 100)
+    b = "Always ship with a fully tracked and insured carrier service, e.g. Royal Mail, for returns."
+    c = _sentence(2, 100)
+    assert len(b) > 80 and len("Royal Mail, for returns.") < 80
+    cs = _chunk("# D\n## S\n" + " ".join([a, b, c]), max_chars=120, overlap_chars=80)
+    assert [x.answer for x in cs] == [a, b, c]
+
+
+def test_group_key_differs_for_same_path_sections_and_preamble():
+    md = "# R\n## Notes\nfirst body.\n# R\n## Notes\nsecond body."
+    cs = _chunk(md)
+    assert len(cs) == 2
+    assert cs[0].section_path == cs[1].section_path == "R > Notes"
+    assert cs[0].group_key != cs[1].group_key
+    pre = _chunk("intro.\n\n# T\nbody of t.")
+    assert pre[0].section_path == pre[1].section_path == "T"
+    assert pre[0].group_key != pre[1].group_key
+
+
+def test_leading_bom_is_stripped():
+    cs = _chunk("\ufeff# Returns\n## Window\nWithin 30 days.")
+    assert len(cs) == 1
+    assert cs[0].section_path == "Returns > Window"
