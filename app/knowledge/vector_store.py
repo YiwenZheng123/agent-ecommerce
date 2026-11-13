@@ -37,6 +37,9 @@ class MilvusVectorStore:
                 raise KnowledgeUnavailableError(f"Milvus unavailable: {exc}") from exc
         return self._client
 
+    def _t(self) -> dict[str, Any]:
+        return {"timeout": self._timeout} if self._timeout is not None else {}
+
     def _call(self, fn):
         try:
             return fn(self._get_client())
@@ -49,7 +52,9 @@ class MilvusVectorStore:
         def run(client):
             from pymilvus import DataType
 
-            if client.has_collection(self._collection):
+            t = self._t()
+            if client.has_collection(self._collection, **t):
+                client.load_collection(self._collection, **t)
                 return
             schema = client.create_schema()
             schema.add_field("id", DataType.INT64, is_primary=True)
@@ -61,7 +66,8 @@ class MilvusVectorStore:
                 metric_type="COSINE",
                 params={"M": 16, "efConstruction": 200},
             )
-            client.create_collection(self._collection, schema=schema, index_params=index_params)
+            client.create_collection(self._collection, schema=schema, index_params=index_params, **t)
+            client.load_collection(self._collection, **t)
 
         self._call(run)
 
@@ -71,20 +77,22 @@ class MilvusVectorStore:
         data = [{"id": i, "vector": v} for i, v in zip(ids, vectors, strict=True)]
 
         def run(client):
-            client.upsert(self._collection, data=data)
-            client.flush(self._collection)
+            client.upsert(self._collection, data=data, **self._t())
+            client.flush(self._collection, **self._t())
 
         self._call(run)
 
     def search(self, vector: list[float], limit: int) -> list[tuple[int, float]]:
         def run(client):
-            if not client.has_collection(self._collection):
+            if not client.has_collection(self._collection, **self._t()):
                 return []
             res = client.search(
                 self._collection,
                 data=[vector],
                 limit=limit,
-                search_params={"metric_type": "COSINE", "params": {"ef": 64}},
+                search_params={"metric_type": "COSINE", "params": {"ef": max(64, limit)}},
+                consistency_level="Strong",
+                **self._t(),
             )
             return [(int(h["id"]), float(h["distance"])) for h in res[0]]
 
@@ -95,19 +103,20 @@ class MilvusVectorStore:
             return
 
         def run(client):
-            if client.has_collection(self._collection):
-                client.delete(self._collection, ids=ids)
+            if client.has_collection(self._collection, **self._t()):
+                client.delete(self._collection, ids=ids, **self._t())
 
         self._call(run)
 
     def count(self) -> int:
         def run(client):
-            if not client.has_collection(self._collection):
+            if not client.has_collection(self._collection, **self._t()):
                 return 0
             # get_collection_stats()["row_count"] still counts upsert-superseded and deleted rows until
             # compaction, so ask for a live count with strong consistency instead.
             rows = client.query(
-                self._collection, filter="", output_fields=["count(*)"], consistency_level="Strong"
+                self._collection, filter="", output_fields=["count(*)"],
+                consistency_level="Strong", **self._t(),
             )
             return int(rows[0]["count(*)"])
 
@@ -115,7 +124,7 @@ class MilvusVectorStore:
 
     def drop(self) -> None:
         def run(client):
-            if client.has_collection(self._collection):
-                client.drop_collection(self._collection)
+            if client.has_collection(self._collection, **self._t()):
+                client.drop_collection(self._collection, **self._t())
 
         self._call(run)

@@ -68,3 +68,15 @@ def test_milvus_down_raises_unavailable():
         store.count()
     with pytest.raises(KnowledgeUnavailableError):
         store.upsert([1], [[0.0] * 8])
+
+
+@pytest.mark.milvus
+def test_milvus_strong_consistency_upsert_then_search(milvus_store):
+    store = milvus_store
+    store.ensure_collection()
+    store.ensure_collection()  # load_collection twice is fine
+    store.upsert([101], [[1.0] + [0.0] * 7])
+    hits = store.search([1.0] + [0.0] * 7, 5)
+    assert [h[0] for h in hits] == [101]
+    store.upsert([202], [[0.0, 1.0] + [0.0] * 6])
+    assert {h[0] for h in store.search([0.5, 0.5] + [0.0] * 6, 5)} == {101, 202}
