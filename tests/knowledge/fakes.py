@@ -71,3 +71,66 @@ class FakeVectorStore:
     def drop(self) -> None:
         self._check()
         self.vectors.clear()
+
+
+# --- Seeded retriever helpers (tests for KnowledgeRetriever / query_faq) ---
+
+POSTAGE_ALIASES = {"postage": "shipping"}
+
+DELIVERY_DRAFT_QUESTIONS = "How much does shipping cost?\nWhat is the delivery fee?"
+
+
+def kb_drafts():
+    from app.knowledge.types import ChunkDraft
+
+    return [
+        ChunkDraft(
+            "delivery",
+            DELIVERY_DRAFT_QUESTIONS,
+            "Shipping is free over $50, otherwise $5.99.",
+            "Delivery",
+            "text",
+            True,
+            "faq#0:Delivery",
+        ),
+        ChunkDraft(
+            "returns",
+            "What is your return policy?\nCan I send an item back?",
+            "Unused items can be returned within 30 days of delivery.",
+            "Returns",
+            "text",
+            True,
+            "faq#0:Returns",
+        ),
+        ChunkDraft(
+            "payment",
+            "Which payment methods do you accept?",
+            "We accept Visa, Mastercard and PayPal.",
+            "Payment",
+            "text",
+            False,
+            "faq#0:Payment",
+        ),
+    ]
+
+
+async def seed_kb(session_factory, embedder, store):
+    """Ingest kb_drafts() and vectorize them (all rows end up `done`)."""
+    from app.knowledge.ingest import ingest_drafts
+    from app.knowledge.vectorize import vectorize_pending
+
+    result = await ingest_drafts(session_factory, kb_drafts())
+    await vectorize_pending(session_factory, embedder, store)
+    return result.chunk_ids
+
+
+def make_fake_retriever(session_factory, *, embedder=None, store=None, top_k=5, min_score=0.2):
+    from app.knowledge.retriever import KnowledgeRetriever
+
+    return KnowledgeRetriever(
+        session_factory,
+        embedder or FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES),
+        store or FakeVectorStore(),
+        top_k=top_k,
+        min_score=min_score,
+    )

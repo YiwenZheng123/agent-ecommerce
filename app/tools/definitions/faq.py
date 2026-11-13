@@ -5,8 +5,7 @@ from typing import Annotated, Any
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field, field_validator
 
-from app.repositories.faq import FaqRepository
-from app.tools.definitions.results import truncation_hint
+from app.knowledge.vector_store import KnowledgeUnavailableError
 
 _KEYWORD_PATTERN = r"^[A-Za-z][A-Za-z'-]*( [A-Za-z][A-Za-z'-]*){0,2}$"
 
@@ -31,19 +30,22 @@ async def query_faq(keyword: str, context: Any = None) -> dict:
     Distill the user's question into 1-3 English keywords (e.g. "return", "shipping time").
     Call this for questions about returns, refunds, shipping, payment or other store policies.
     """
-    max_results = context.max_results
-    items = await FaqRepository(context.session_factory).search(keyword, max_results + 1)
-    if not items:
+    knowledge = context.knowledge
+    if knowledge is None:
+        raise KnowledgeUnavailableError("No knowledge retriever configured")
+    chunks = await knowledge.search(keyword, top_k=min(knowledge.top_k, context.max_results))
+    if not chunks:
         return {"ok": True, "items": [], "truncated": False, "message": "No FAQ matched."}
-    truncated = len(items) > max_results
-    result: dict = {
+    # Top-K is itself the cut-off, so the result is never reported as truncated.
+    return {
         "ok": True,
         "items": [
-            {"question": i.question, "answer": i.answer, "category": i.category}
-            for i in items[:max_results]
+            {
+                "question": (c.questions.splitlines() or [""])[0],
+                "answer": c.answer,
+                "category": c.category,
+            }
+            for c in chunks
         ],
-        "truncated": truncated,
+        "truncated": False,
     }
-    if truncated:
-        result["hint"] = truncation_hint(max_results)
-    return result

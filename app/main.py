@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.api.deps import get_engine
+from app.api.deps import get_embedder, get_engine, get_vector_store
 from app.api.routes import chat, extract, health
 from app.core.config import get_settings
 
@@ -14,6 +15,11 @@ WEB_DIR = Path(__file__).parent / "web"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if get_settings().kb_preload:
+        # Load BGE-M3 up front; a missing/broken model fails startup (fail fast).
+        await asyncio.to_thread(get_embedder)
+        # Creating the store does not connect: a down Milvus never blocks startup.
+        get_vector_store()
     yield
     if get_engine.cache_info().currsize:
         await get_engine().dispose()

@@ -4,12 +4,15 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 from langchain_core.messages import ToolCall, ToolMessage
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.knowledge.vector_store import KnowledgeUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +28,7 @@ class ToolContext:
     session_factory: async_sessionmaker[AsyncSession]
     max_results: int
     user_id: str  # trusted, from the request; never a model-filled argument
+    knowledge: Any = None  # KnowledgeRetriever, injected server-side (used by query_faq)
 
 
 @dataclass
@@ -85,7 +89,7 @@ class ToolRegistry:
             except ValidationError as exc:
                 msg = "; ".join(str(err["msg"]) for err in exc.errors())
                 return result(False, _error_content(f"Invalid arguments: {msg}"))
-            except (TimeoutError, OperationalError, InterfaceError) as exc:
+            except (TimeoutError, OperationalError, InterfaceError, KnowledgeUnavailableError) as exc:
                 last_error = _TIMEOUT if isinstance(exc, TimeoutError) else _UNAVAILABLE
                 if attempt < self._max_retries:
                     await asyncio.sleep(self._backoff * 2**attempt)

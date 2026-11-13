@@ -2,10 +2,13 @@
 
 from pathlib import Path
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
 from app.core.config import Settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, load_sql_file, make_session_factory
 from app.db.models import Base
+from app.knowledge.retriever import KnowledgeRetriever
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -17,13 +20,20 @@ SEED_PATH = Path(__file__).resolve().parent.parent / "db" / "init" / "02_seed.sq
 
 async def build_eval_stack(
     settings: Settings,
+    knowledge: KnowledgeRetriever | None = None,
+    session_factory: async_sessionmaker[AsyncSession] | None = None,
 ) -> tuple[ChatService, ConversationRepository, MessageRepository]:
-    """Like build_eval_service, but also returns the message repository (for inspecting history)."""
-    engine = create_engine_from_url("sqlite+aiosqlite://")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-        await load_sql_file(conn, SEED_PATH)
-    session_factory = make_session_factory(engine)
+    """Like build_eval_service, but also returns the message repository (for inspecting history).
+
+    Without `session_factory` a fresh seeded in-memory SQLite is used; pass one (e.g. the real
+    MySQL) when retrieval needs the `done` knowledge rows stored there.
+    """
+    if session_factory is None:
+        engine = create_engine_from_url("sqlite+aiosqlite://")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await load_sql_file(conn, SEED_PATH)
+        session_factory = make_session_factory(engine)
     messages = MessageRepository(session_factory)
     service = ChatService(
         get_chat_model(settings),
@@ -34,6 +44,7 @@ async def build_eval_stack(
         history_token_budget=settings.history_token_budget,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
+        knowledge=knowledge,
     )
     return service, ConversationRepository(session_factory), messages
 
