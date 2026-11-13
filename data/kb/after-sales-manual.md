@@ -7,38 +7,38 @@ This manual describes how Acme Store support handles orders after they have been
 
 ## Regional delivery fees and times
 
-Standard delivery costs 4.99 USD and orders over 50 USD qualify for free standard delivery. Express delivery is available for United States addresses only. The times below are counted in business days from the dispatch date.
+Standard delivery costs 4.99 USD and orders over 50 USD qualify for free standard delivery. Domestic standard delivery takes 3 to 5 business days and express delivery takes 1 to 2 business days. International orders use standard international delivery, which takes 7 to 14 business days, and the delivery charge is shown at checkout. The times below are standard delivery times in business days from the dispatch date.
 
-| Region | Destination | Standard delivery time | Express delivery time |
-|---|---|---|---|
-| United States | Northeast | 3-5 business days | 1-2 business days |
-| United States | Southeast | 3-5 business days | 1-2 business days |
-| United States | Midwest | 3-5 business days | 1-2 business days |
-| United States | Southwest | 3-5 business days | 1-2 business days |
-| United States | West Coast | 3-5 business days | 1-2 business days |
-| United States | Alaska and Hawaii | 3-5 business days | 1-2 business days |
-| North America | Canada | 7-10 business days | Not available |
-| North America | Mexico | 8-12 business days | Not available |
-| Europe | United Kingdom | 7-9 business days | Not available |
-| Europe | Ireland | 7-10 business days | Not available |
-| Europe | France | 8-11 business days | Not available |
-| Europe | Germany | 8-11 business days | Not available |
-| Europe | Netherlands | 8-11 business days | Not available |
-| Europe | Spain | 9-12 business days | Not available |
-| Europe | Italy | 9-12 business days | Not available |
-| Europe | Sweden | 9-12 business days | Not available |
-| Europe | Poland | 10-13 business days | Not available |
-| Asia Pacific | Japan | 9-12 business days | Not available |
-| Asia Pacific | South Korea | 9-12 business days | Not available |
-| Asia Pacific | Singapore | 9-12 business days | Not available |
-| Asia Pacific | Hong Kong | 9-12 business days | Not available |
-| Asia Pacific | Australia | 10-14 business days | Not available |
-| Asia Pacific | New Zealand | 10-14 business days | Not available |
-| Asia Pacific | India | 11-14 business days | Not available |
-| South America | Brazil | 11-14 business days | Not available |
-| South America | Chile | 11-14 business days | Not available |
-| Middle East | United Arab Emirates | 10-14 business days | Not available |
-| Middle East | Israel | 10-14 business days | Not available |
+| Region | Destination | Standard delivery time |
+|---|---|---|
+| United States | Northeast | 3-5 business days |
+| United States | Southeast | 3-5 business days |
+| United States | Midwest | 3-5 business days |
+| United States | Southwest | 3-5 business days |
+| United States | West Coast | 3-5 business days |
+| United States | Alaska and Hawaii | 3-5 business days |
+| North America | Canada | 7-10 business days |
+| North America | Mexico | 8-12 business days |
+| Europe | United Kingdom | 7-9 business days |
+| Europe | Ireland | 7-10 business days |
+| Europe | France | 8-11 business days |
+| Europe | Germany | 8-11 business days |
+| Europe | Netherlands | 8-11 business days |
+| Europe | Spain | 9-12 business days |
+| Europe | Italy | 9-12 business days |
+| Europe | Sweden | 9-12 business days |
+| Europe | Poland | 10-13 business days |
+| Asia Pacific | Japan | 9-12 business days |
+| Asia Pacific | South Korea | 9-12 business days |
+| Asia Pacific | Singapore | 9-12 business days |
+| Asia Pacific | Hong Kong | 9-12 business days |
+| Asia Pacific | Australia | 10-14 business days |
+| Asia Pacific | New Zealand | 10-14 business days |
+| Asia Pacific | India | 11-14 business days |
+| South America | Brazil | 11-14 business days |
+| South America | Chile | 11-14 business days |
+| Middle East | United Arab Emirates | 10-14 business days |
+| Middle East | Israel | 10-14 business days |
 
 ## Tracking an order
 

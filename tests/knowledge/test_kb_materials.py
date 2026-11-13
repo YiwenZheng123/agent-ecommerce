@@ -42,28 +42,36 @@ def test_each_material_chunks():
 
 
 def test_after_sales_table_split_with_headers():
+    _, body = read_material(KB / "after-sales-manual.md")
+    src = [ln for ln in body.splitlines() if ln.startswith("|")]
+    header, sep = src[0], src[1]
+    assert "Region" in header
     chunks = _chunks("after-sales-manual.md")
     tables = [c for c in chunks if c.answer.lstrip().startswith("|")]
     assert len(tables) >= 2
-    first_lines = {c.answer.splitlines()[0] for c in tables}
-    assert len(first_lines) == 1
-    assert "Region" in first_lines.pop()
     for c in tables:
-        assert c.answer.splitlines()[1].lstrip().startswith("|---") or "---" in c.answer.splitlines()[1]
+        lines = c.answer.splitlines()
+        assert lines[0] == header
+        assert lines[1] == sep
+        assert all(ln in src for ln in lines)
 
 
 def test_returns_policy_triggers_paragraph_and_sentence_split():
-    _, body = read_material(KB / "returns-policy.md")
     chunks = _chunks("returns-policy.md")
     by_group: dict[str, list] = {}
     for c in chunks:
         by_group.setdefault(c.group_key, []).append(c)
     assert len(by_group) >= 6
-    assert any(len(v) >= 3 for v in by_group.values())
-    # a single paragraph over 400 chars exists and was split at sentences
-    long_paras = [p for p in body.split("\n\n") if len(p) > 400 and not p.lstrip().startswith(("#", "|"))]
-    assert long_paras
-    assert all(len(c.answer) <= 400 + 80 + 40 for c in chunks)
+
+    cond = [v for v in by_group.values() if v[0].section_path.endswith("Item condition")]
+    assert len(cond) == 1 and len(cond[0]) == 3  # one chunk per paragraph
+    assert len({c.answer for c in cond[0]}) == 3
+
+    ret = [v for v in by_group.values() if v[0].section_path.endswith("How to start a return")]
+    assert len(ret) == 1 and len(ret[0]) >= 2
+    for c in ret[0]:
+        assert c.answer.rstrip().endswith((".", "?", "!"))
+        assert len(c.answer) <= 400 + 80
 
 
 def test_product_specs_has_sections_and_table():

@@ -1,55 +1,59 @@
 <!-- content_type: spec -->
 # Acme Store Product Specifications
 
-## Acme Wireless Earbuds Pro
+## Wireless Earbuds Pro
 
-Bluetooth 5.3 earbuds with active noise cancellation. Battery life is 7 hours per charge and 28 hours with the charging case. The case charges over USB-C and supports wireless charging. Water resistance rating is IPX4. Price is 79.00 USD.
+Noise-cancelling Bluetooth earbuds that come with a charging case. They are an electronics product and carry the 12 month limited warranty.
 
-## Acme Smart Watch S2
+## Smart Watch S2
 
-1.4 inch AMOLED display with heart rate, sleep and step tracking. Battery life is up to 5 days. Water resistance is 5 ATM, suitable for swimming. Compatible with iOS 15 and Android 10 or later. Price is 129.00 USD.
+Fitness smartwatch with heart-rate and sleep tracking. It is an electronics product and carries the 12 month limited warranty.
 
-## Acme Portable Charger 20000
+## Portable Power Bank 20000mAh
 
-20000 mAh power bank with two USB-C ports and one USB-A port. Maximum output is 45 W, enough to charge most phones and tablets and many small laptops. It can be taken in carry-on luggage. Price is 39.00 USD.
+Dual-port fast-charging power bank with a 20000mAh capacity. It is an electronics product and carries the 12 month limited warranty.
 
-## Acme 4K Action Camera
+## 4K Action Camera
 
-Records 4K video at 60 frames per second with electronic image stabilisation. Waterproof to 10 metres without a case. Includes two batteries, a mounting kit and a 32 GB memory card. Price is 149.00 USD.
+Waterproof 4K camera with image stabilization. It is an electronics product and carries the 12 month limited warranty.
 
-## Acme Mechanical Keyboard K8
+## Mechanical Keyboard K8
 
-Compact 75 percent layout with hot-swappable switches, white backlight and a USB-C cable. Works with Windows and macOS. Available with linear or tactile switches. Price is 89.00 USD.
+Hot-swappable mechanical keyboard with RGB backlight. Because the switches are hot-swappable, they can be replaced without soldering. It carries the 12 month limited warranty.
 
-## Acme Noise-Cancelling Headphones
+## Wireless Mouse M3
 
-Over-ear Bluetooth headphones with 40 hour battery life and fast charging that gives 5 hours of playback after 10 minutes. Foldable design with a carrying pouch. Price is 119.00 USD.
+Ergonomic silent wireless mouse. Its silent buttons make it a good fit for shared offices and quiet rooms. It carries the 12 month limited warranty.
 
-## Acme Smart Speaker Mini
+## Bluetooth Speaker Mini
 
-Voice-controlled speaker with a 360 degree sound driver, built-in microphone and a physical mute switch. Connects over Wi-Fi and Bluetooth. Available in black and white. Price is 49.00 USD.
+Pocket-sized speaker with 12 hours of playtime. It connects over Bluetooth and is small enough to carry in a bag or jacket pocket. It carries the 12 month limited warranty.
 
-## Acme Fitness Tracker Band
+## USB-C Hub 7-in-1
 
-Slim band with heart rate monitoring, 14 day battery life and 5 ATM water resistance. Tracks more than 20 workout types. Price is 45.00 USD.
+Hub with HDMI, SD card reader and three USB ports. It connects to a laptop through a single USB-C port. It carries the 12 month limited warranty.
 
-## Acme Laptop Backpack 15
+## 27-inch 4K Monitor
 
-Fits laptops up to 15.6 inches. Water-repellent fabric, padded back panel, hidden anti-theft pocket and a USB pass-through port. Capacity is 24 litres. Price is 59.00 USD.
+IPS monitor with USB-C power delivery, so a compatible laptop can be connected and charged with one cable. It carries the 12 month limited warranty.
 
-## Acme USB-C Fast Charger 65W
+## Noise-Cancelling Headphones
 
-Compact GaN charger with two USB-C ports. Charges a laptop at up to 65 W or two phones at the same time. Includes a 1.5 metre braided cable. Price is 29.00 USD.
+Over-ear headphones with 30 hours of battery. They are an electronics product and carry the 12 month limited warranty.
 
-## Acme Webcam HD
+## Webcam HD 1080p
 
-1080p webcam at 30 frames per second with a built-in microphone and a privacy shutter. Plug and play over USB-A on Windows, macOS and Linux. Price is 35.00 USD.
+Plug-and-play webcam with a built-in microphone. No driver installation is needed. It carries the 12 month limited warranty.
 
-## Warranty and weight summary
+## Laptop Stand Aluminum
 
-| Product | Warranty | Weight |
+Foldable aluminum stand for 11-17 inch laptops. It folds flat for storage and travel. It carries the 12 month limited warranty.
+
+## Warranty summary
+
+| Product | Category | Warranty |
 |---|---|---|
-| Wireless Earbuds Pro | 12 months | 54 g with case |
-| Smart Watch S2 | 12 months | 38 g |
-| Portable Charger 20000 | 12 months | 420 g |
-| Action Camera | 12 months | 118 g |
+| Wireless Earbuds Pro | electronics | 12 months |
+| Smart Watch S2 | electronics | 12 months |
+| Portable Power Bank 20000mAh | electronics | 12 months |
+| 4K Action Camera | electronics | 12 months |
