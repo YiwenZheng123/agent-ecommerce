@@ -77,8 +77,10 @@ class MilvusVectorStore:
         data = [{"id": i, "vector": v} for i, v in zip(ids, vectors, strict=True)]
 
         def run(client):
+            # No flush per batch: Milvus rate-limits flush (0.1/s by default), so the second batch of a
+            # vectorize run was rejected. count() and search() read with Strong consistency, which already
+            # sees unflushed (growing-segment) rows; Milvus seals segments on its own.
             client.upsert(self._collection, data=data, **self._t())
-            client.flush(self._collection, **self._t())
 
         self._call(run)
 

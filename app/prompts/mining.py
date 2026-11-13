@@ -12,7 +12,7 @@ how long a refund takes, how to get an invoice).
 
 Never extract:
 - anything about one customer's own order or account: order status, where a parcel is,
-  tracking numbers, order numbers, delivery dates of a specific order, names, emails, addresses;
+  tracking numbers, order numbers, delivery dates of a specific order, names, emails, phone numbers, addresses;
 - small talk, greetings, thanks, jokes, complaints without a policy answer;
 - questions the agent did not actually answer (the agent said it does not know, will check,
   or handed over to a colleague). Leave those out completely.

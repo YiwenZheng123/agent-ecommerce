@@ -1,0 +1,311 @@
+"""KnowledgeService: one facade over the knowledge base, shared by the CLI and the /api/kb endpoints."""
+
+import asyncio
+from collections import defaultdict
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import case, delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.config import Settings
+from app.db.models import KnowledgeChunk, QaExtractionStaging, QaMinedConversation
+from app.knowledge import mining
+from app.knowledge.chunker import chunk_markdown
+from app.knowledge.embedder import Embedder
+from app.knowledge.ingest import IngestResult, existing_fingerprints, ingest_drafts
+from app.knowledge.materials import CONTENT_TYPES, read_material
+from app.knowledge.mining import DedupeResult, ExtractResult, Extractor
+from app.knowledge.retriever import KnowledgeRetriever, RetrievedChunk
+from app.knowledge.types import ChunkDraft, fingerprint
+from app.knowledge.vector_store import VectorStore
+from app.knowledge.vectorize import KbStatus, VectorizeResult, kb_status, vectorize_pending
+
+MANUAL_DIR = "manual"
+HISTORY_SEED = "history_seed.sql"
+
+
+@dataclass
+class MaterialInfo:
+    path: str
+    content_type: str
+    chars: int
+    lines: int
+    chunks: int
+    key_clauses: int
+    table_split: bool
+
+
+class KbBusyError(Exception):
+    """Another long knowledge-base task is running in this process."""
+
+
+def _is_table(answer: str) -> bool:
+    return answer.lstrip().startswith("|")
+
+
+def _table_split(drafts: list[ChunkDraft]) -> bool:
+    """True when some section's table was split into several row chunks."""
+    per_group: dict[str, int] = defaultdict(int)
+    for d in drafts:
+        if _is_table(d.answer):
+            per_group[d.group_key] += 1
+    return any(n > 1 for n in per_group.values())
+
+
+class KnowledgeService:
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        embedder: Embedder,
+        store: VectorStore,
+        settings: Settings,
+        *,
+        extractor: Extractor | None,
+    ) -> None:
+        self._session_factory = session_factory
+        self._embedder = embedder
+        self._store = store
+        self._settings = settings
+        self._extractor = extractor
+        self._docs_dir = Path(settings.kb_docs_dir)
+        self._lock = asyncio.Lock()
+
+    # --- lock ------------------------------------------------------------
+
+    @asynccontextmanager
+    async def _exclusive(self):
+        # No await between the check and the acquire, so an unlocked lock is taken without yielding.
+        if self._lock.locked():
+            raise KbBusyError("Another knowledge-base task is running. Try again when it has finished.")
+        async with self._lock:
+            yield
+
+    # --- materials -------------------------------------------------------
+
+    def _chunk(self, body: str, content_type: str, source: str) -> list[ChunkDraft]:
+        return chunk_markdown(
+            body,
+            content_type,
+            source=source,
+            max_chars=self._settings.kb_chunk_max_chars,
+            overlap_chars=self._settings.kb_chunk_overlap_chars,
+        )
+
+    def _material_paths(self) -> list[Path]:
+        return sorted(p for p in self._docs_dir.glob("*.md") if p.is_file())
+
+    def _manual_paths(self) -> list[Path]:
+        return sorted(p for p in (self._docs_dir / MANUAL_DIR).glob("*.md") if p.is_file())
+
+    def _relative(self, path: Path) -> str:
+        return path.relative_to(self._docs_dir).as_posix()
+
+    def _drafts_for(self, path: Path) -> list[ChunkDraft]:
+        content_type, body = read_material(path)
+        return self._chunk(body, content_type, self._relative(path))
+
+    def _resolve(self, rel: str) -> Path:
+        root = self._docs_dir.resolve()
+        path = (root / rel).resolve()
+        if path.suffix != ".md" or not path.is_relative_to(root) or not path.is_file():
+            raise ValueError(f"not a knowledge material: {rel}")
+        return path
+
+    def list_materials(self) -> list[MaterialInfo]:
+        infos = []
+        for path in self._material_paths():
+            text = path.read_text(encoding="utf-8-sig")
+            drafts = self._drafts_for(path)
+            infos.append(
+                MaterialInfo(
+                    path=self._relative(path),
+                    content_type=drafts[0].content_type if drafts else read_material(path)[0],
+                    chars=len(text),
+                    lines=len(text.splitlines()),
+                    chunks=len(drafts),
+                    key_clauses=sum(d.is_key_clause for d in drafts),
+                    table_split=_table_split(drafts),
+                )
+            )
+        return infos
+
+    def preview_file(self, path: str) -> list[ChunkDraft]:
+        resolved = self._resolve(path)
+        content_type, body = read_material(resolved)
+        return self._chunk(body, content_type, path)
+
+    async def preview_text(self, text: str, content_type: str) -> list[tuple[ChunkDraft, bool]]:
+        self._check_type(content_type)
+        drafts = self._chunk(text, content_type, "preview")
+        async with self._session_factory() as session:
+            seen = await existing_fingerprints(session)
+        return [(d, fingerprint(d.questions, d.answer) in seen) for d in drafts]
+
+    @staticmethod
+    def _check_type(content_type: str) -> None:
+        if content_type not in CONTENT_TYPES:
+            raise ValueError(f"content_type must be one of {', '.join(CONTENT_TYPES)}")
+
+    # --- build / manual --------------------------------------------------
+
+    async def _build_docs(self) -> IngestResult:
+        drafts: list[ChunkDraft] = []
+        for path in [*self._material_paths(), *self._manual_paths()]:
+            drafts.extend(self._drafts_for(path))
+        return await ingest_drafts(self._session_factory, drafts)
+
+    async def build_docs(self) -> IngestResult:
+        async with self._exclusive():
+            return await self._build_docs()
+
+    def _new_manual_path(self, content_type: str) -> Path:
+        folder = self._docs_dir / MANUAL_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        path = folder / f"{stamp}-{content_type}.md"
+        n = 1
+        while path.exists():
+            path = folder / f"{stamp}-{n}-{content_type}.md"
+            n += 1
+        return path
+
+    async def add_manual(self, text: str, content_type: str, *, vectorize: bool) -> IngestResult:
+        self._check_type(content_type)
+        async with self._exclusive():
+            path = self._new_manual_path(content_type)
+            path.write_text(f"<!-- content_type: {content_type} -->\n{text.strip()}\n", encoding="utf-8")
+            try:
+                result = await ingest_drafts(self._session_factory, self._drafts_for(path))
+            except BaseException:
+                path.unlink(missing_ok=True)
+                raise
+            if result.inserted == 0:
+                path.unlink(missing_ok=True)
+            elif vectorize:
+                await self._vectorize()
+            return result
+
+    # --- vectorize / status ----------------------------------------------
+
+    async def _vectorize(self, limit: int | None = None) -> VectorizeResult:
+        return await vectorize_pending(
+            self._session_factory,
+            self._embedder,
+            self._store,
+            batch_size=self._settings.kb_vectorize_batch,
+            limit=limit,
+        )
+
+    async def vectorize(self, limit: int | None = None) -> VectorizeResult:
+        async with self._exclusive():
+            return await self._vectorize(limit)
+
+    async def status(self) -> KbStatus:
+        return await kb_status(self._session_factory, self._store)
+
+    # --- mining ----------------------------------------------------------
+
+    async def seed_history(self) -> int:
+        async with self._exclusive():
+            return await mining.seed_history(self._session_factory, self._docs_dir / HISTORY_SEED)
+
+    async def mine(self) -> tuple[ExtractResult, DedupeResult]:
+        if self._extractor is None:
+            raise RuntimeError("mining needs an LLM extractor; none is configured")
+        async with self._exclusive():
+            extracted = await mining.extract_pending_conversations(
+                self._session_factory, self._extractor, batch_size=self._settings.kb_mine_batch_size
+            )
+            deduped = await mining.dedupe_and_promote(
+                self._session_factory, self._embedder, threshold=self._settings.kb_dedup_threshold
+            )
+            return extracted, deduped
+
+    async def mining_status(self) -> dict:
+        async with self._session_factory() as session:
+            by_status = dict(
+                (
+                    await session.execute(
+                        select(QaExtractionStaging.status, func.count()).group_by(QaExtractionStaging.status)
+                    )
+                ).all()
+            )
+            batches, mined, empty = (
+                await session.execute(
+                    select(
+                        func.count(func.distinct(QaMinedConversation.batch_no)),
+                        func.count(),
+                        func.coalesce(func.sum(case((QaMinedConversation.pair_count == 0, 1), else_=0)), 0),
+                    )
+                )
+            ).one()
+        return {
+            "extracted": int(by_status.get("extracted", 0)),
+            "kept": int(by_status.get("kept", 0)),
+            "discarded": int(by_status.get("discarded", 0)),
+            "batches": int(batches),
+            "mined_conversations": int(mined),
+            "empty_conversations": int(empty),
+        }
+
+    async def staging_rows(self, limit: int = 200) -> list[dict]:
+        async with self._session_factory() as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(QaExtractionStaging).order_by(QaExtractionStaging.id.desc()).limit(limit)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [
+            {
+                "id": r.id,
+                "batch_no": r.batch_no,
+                "source_ref": r.source_ref,
+                "question": r.question,
+                "answer": r.answer,
+                "category": r.category,
+                "status": r.status,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+
+    # --- search / rebuild ------------------------------------------------
+
+    async def search(self, query: str, top_k: int) -> list[RetrievedChunk]:
+        retriever = KnowledgeRetriever(
+            self._session_factory,
+            self._embedder,
+            self._store,
+            top_k=self._settings.kb_top_k,
+            min_score=self._settings.kb_min_score,
+        )
+        # Self-test view: show every hit with its score, however weak.
+        return await retriever.search(query, top_k=top_k, min_score=0)
+
+    async def rebuild(self) -> dict:
+        """Spec 7.3: drop Milvus, empty knowledge_chunks, re-ingest docs + manual, re-promote kept, vectorize.
+
+        The staging tables are left alone.
+        """
+        async with self._exclusive():
+            await asyncio.to_thread(self._store.drop)
+            async with self._session_factory() as session, session.begin():
+                # prev/next are self-referencing FKs: clear them first so the bulk delete never trips them.
+                await session.execute(update(KnowledgeChunk).values(prev_chunk_id=None, next_chunk_id=None))
+                await session.execute(delete(KnowledgeChunk))
+            docs = await self._build_docs()
+            mined = await mining.repromote_kept(self._session_factory)
+            vectorized = await self._vectorize()
+            return {
+                "docs_inserted": docs.inserted,
+                "mined_inserted": mined.inserted,
+                "vectorized": vectorized.processed,
+                "remaining": vectorized.remaining,
+            }

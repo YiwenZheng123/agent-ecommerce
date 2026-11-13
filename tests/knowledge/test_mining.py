@@ -411,3 +411,33 @@ async def test_llm_extractor_empty_batch_skips_model():
 def test_mined_pair_rejects_unknown_category():
     with pytest.raises(ValueError):
         MinedPair(question="q", answer="a", category="shipping", source_conversation_id=1)
+
+
+async def test_llm_extractor_drops_pairs_with_private_data():
+    def pair(q, a):
+        return MinedPair(question=q, answer=a, category="other", source_conversation_id=7)
+
+    keep = [
+        pair("How long does a refund take?", "Refunds take 5 to 7 business days."),
+        pair("How much is delivery?", "Standard delivery costs 4.99 USD."),
+        pair("When is shipping free?", "Shipping is free over 50 USD; returns are accepted within 30 days."),
+        pair("What battery does the speaker have?", "It has a 5000mAh battery and a 24-hour runtime."),
+    ]
+    drop = [
+        pair("Where is order 100245?", "It left the warehouse."),
+        pair("Can you call me?", "We will call you at +1 (555) 010-2233."),
+        pair("How do I get an invoice?", "We sent it to jane@example.com."),
+        pair("What is the tracking number?", "Your tracking number is 1Z999AA10123456784."),
+        pair("Where is my parcel?", "Parcel AB12CD34 is out for delivery."),
+    ]
+    model = FakeStructuredModel(MinedPairs(pairs=keep + drop))
+    extractor = build_llm_extractor(model, "function_calling")
+    pairs = await extractor([Transcript(7, [("user", "q"), ("assistant", "a")])])
+    assert [p.answer for p in pairs] == [p.answer for p in keep]
+
+
+def test_mining_prompt_never_extracts_phone_numbers():
+    from app.prompts.mining import MINING_PROMPT
+
+    system = MINING_PROMPT.messages[0].prompt.template
+    assert "phone numbers" in system

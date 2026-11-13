@@ -10,7 +10,9 @@ from app.core.config import get_settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.knowledge.embedder import BgeM3Embedder
+from app.knowledge.mining import build_llm_extractor
 from app.knowledge.retriever import KnowledgeRetriever
+from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
@@ -67,6 +69,21 @@ def get_retriever() -> KnowledgeRetriever:
         get_vector_store(),
         top_k=settings.kb_top_k,
         min_score=settings.kb_min_score,
+    )
+
+
+@lru_cache
+def get_knowledge_service() -> KnowledgeService:
+    """One instance per process, so its asyncio.Lock serialises the long /api/kb tasks."""
+    settings = get_settings()
+    return KnowledgeService(
+        get_session_factory(),
+        get_embedder(),
+        get_vector_store(),
+        settings,
+        extractor=build_llm_extractor(
+            get_chat_model(settings, temperature=0), settings.llm_structured_output_method
+        ),
     )
 
 

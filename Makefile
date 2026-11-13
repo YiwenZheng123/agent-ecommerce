@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql db-up db-reset kb-init-db kb-model eval eval-extract eval-prompt eval-tool eval-kb-mining demo
+.PHONY: help dev run test test-mysql db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb-mining demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -11,9 +11,15 @@ help:
 	@echo make test          - run the unit test suite
 	@echo make test-mysql    - run the tests that need the Docker MySQL
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
-	@echo make db-reset      - wipe the MySQL volume and start a fresh database
+	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
 	@echo make kb-init-db    - create the ch03 knowledge tables on the running MySQL (skips existing ones)
 	@echo make kb-model      - download the BGE-M3 model into F:/models/bge-m3
+	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
+	@echo make kb-build      - chunk data/kb materials and manual entries into knowledge_chunks (pending)
+	@echo make kb-vectorize  - embed pending chunks into Milvus (GPU)
+	@echo make kb-status     - show MySQL / Milvus reconciliation
+	@echo make kb-mine       - seed history once, mine conversations, dedupe, promote, vectorize (costs API calls)
+	@echo make kb-rebuild    - drop Milvus and knowledge_chunks and rebuild everything (keeps staging)
 	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
 	@echo make eval-prompt   - run the prompt behavior eval only
@@ -38,7 +44,7 @@ db-up:
 
 db-reset:
 	docker compose down -v
-	docker compose up -d --wait mysql
+	docker compose up -d --wait mysql milvus
 
 eval: eval-tool eval-extract eval-prompt
 
@@ -62,3 +68,21 @@ kb-init-db:
 
 kb-model:
 	uv run python scripts/download_model.py
+
+kb-preview:
+	uv run python -m app.knowledge.cli preview
+
+kb-build:
+	uv run python -m app.knowledge.cli build
+
+kb-vectorize:
+	uv run python -m app.knowledge.cli vectorize
+
+kb-status:
+	uv run python -m app.knowledge.cli status
+
+kb-mine:
+	uv run python -m app.knowledge.cli mine --seed
+
+kb-rebuild:
+	uv run python -m app.knowledge.cli rebuild --yes

@@ -62,6 +62,39 @@ def render_transcripts(transcripts: list[Transcript]) -> str:
     return "\n\n".join(blocks)
 
 
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Phone-like: digits with spaces / dashes / dots / parentheses / a leading +; judged by digit count.
+_PHONE_RE = re.compile(r"\+?\(?\d[\d\s().\-]{5,}\d")
+_TOKEN_RE = re.compile(r"\b[A-Za-z0-9]{6,}\b")
+_NUMBER_UNIT_RE = re.compile(r"\d+[A-Za-z]{1,4}")  # 5000mAh, 1080p: a measurement, not an id
+_DIGIT_RUN_RE = re.compile(r"(?<![\w.,])\d{4,}(?![\w,])")  # letter-adjacent runs fall to the token rule
+_PRICE_BEFORE_RE = re.compile(r"[$€£]\s?$")
+_AFTER_NUMBER_OK_RE = re.compile(
+    r"^(?:\.\d+)?\s*(?:USD|dollars?|EUR|euros?|GBP|pounds?"
+    r"|(?:business\s+|working\s+|calendar\s+)?(?:days?|hours?|weeks?|months?|years?|minutes?))\b",
+    re.IGNORECASE,
+)
+
+
+def contains_private_data(text: str) -> bool:
+    """Ruling R12: emails, phone-like numbers and order / tracking-like tokens never enter the KB."""
+    if _EMAIL_RE.search(text):
+        return True
+    if any(sum(c.isdigit() for c in m.group()) >= 7 for m in _PHONE_RE.finditer(text)):
+        return True
+    for m in _TOKEN_RE.finditer(text):
+        token = m.group()
+        has_digit = any(c.isdigit() for c in token)
+        has_alpha = any(c.isalpha() for c in token)
+        if has_digit and has_alpha and not _NUMBER_UNIT_RE.fullmatch(token):
+            return True
+    for m in _DIGIT_RUN_RE.finditer(text):
+        if _PRICE_BEFORE_RE.search(text[: m.start()]) or _AFTER_NUMBER_OK_RE.match(text[m.end() :]):
+            continue
+        return True
+    return False
+
+
 def build_llm_extractor(model: BaseChatModel, method: str) -> Extractor:
     chain = MINING_PROMPT | model.with_structured_output(MinedPairs, method=method)
     categories = ", ".join(CATEGORIES)
@@ -79,6 +112,9 @@ def build_llm_extractor(model: BaseChatModel, method: str) -> Extractor:
                 logger.warning("dropping mined pair with foreign conversation id %s", p.source_conversation_id)
                 continue
             if not p.question.strip() or not p.answer.strip():
+                continue
+            if contains_private_data(p.question) or contains_private_data(p.answer):
+                logger.warning("dropping mined pair with personal data from conversation %s", p.source_conversation_id)
                 continue
             kept.append(p)
         return kept

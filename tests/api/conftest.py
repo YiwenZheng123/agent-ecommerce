@@ -12,6 +12,7 @@ from app.api.deps import (
     get_embedder,
     get_engine,
     get_extract_service,
+    get_knowledge_service,
     get_registry,
     get_retriever,
     get_session_factory,
@@ -75,6 +76,7 @@ def _clear_caches() -> None:
     get_embedder.cache_clear()
     get_vector_store.cache_clear()
     get_retriever.cache_clear()
+    get_knowledge_service.cache_clear()
 
 
 @pytest.fixture
