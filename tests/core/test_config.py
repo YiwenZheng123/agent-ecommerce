@@ -19,6 +19,21 @@ ENV_VARS = [
     "TOOL_MAX_RETRIES",
     "TOOL_MAX_RESULTS",
     "TOOL_MAX_CALLS_PER_TURN",
+    "MILVUS_URI",
+    "MILVUS_COLLECTION",
+    "EMBEDDING_MODEL_NAME",
+    "EMBEDDING_MODEL_DIR",
+    "EMBEDDING_DEVICE",
+    "HF_HOME",
+    "KB_DOCS_DIR",
+    "KB_CHUNK_MAX_CHARS",
+    "KB_CHUNK_OVERLAP_CHARS",
+    "KB_TOP_K",
+    "KB_MIN_SCORE",
+    "KB_VECTORIZE_BATCH",
+    "KB_MINE_BATCH_SIZE",
+    "KB_DEDUP_THRESHOLD",
+    "KB_PRELOAD",
 ]
 
 
@@ -86,3 +101,32 @@ def test_tool_settings_validation(monkeypatch):
     monkeypatch.setenv("TOOL_MAX_RESULTS", "0")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_kb_defaults():
+    s = Settings(llm_api_key="k", _env_file=None)
+    assert s.milvus_uri == "http://127.0.0.1:19531"
+    assert s.milvus_collection == "knowledge"
+    assert s.embedding_model_name == "BAAI/bge-m3"
+    assert s.embedding_model_dir == "F:/models/bge-m3"
+    assert s.embedding_device == "cuda"
+    assert s.hf_home == "F:/caches/huggingface"
+    assert s.kb_docs_dir == "data/kb"
+    assert s.kb_chunk_max_chars == 400
+    assert s.kb_chunk_overlap_chars == 80
+    assert s.kb_top_k == 5
+    assert s.kb_min_score == 0.45
+    assert s.kb_vectorize_batch == 32
+    assert s.kb_mine_batch_size == 10
+    assert s.kb_dedup_threshold == 0.88
+    assert s.kb_preload is True
+
+
+def test_kb_top_k_must_be_positive():
+    with pytest.raises(ValidationError):
+        Settings(llm_api_key="k", kb_top_k=0, _env_file=None)
+
+
+def test_kb_min_score_range():
+    with pytest.raises(ValidationError):
+        Settings(llm_api_key="k", kb_min_score=1.5, _env_file=None)

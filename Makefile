@@ -10,7 +10,7 @@ help:
 	@echo make run           - start the server without auto-reload
 	@echo make test          - run the unit test suite
 	@echo make test-mysql    - run the tests that need the Docker MySQL
-	@echo make db-up         - start the Docker MySQL and wait until it is healthy
+	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - wipe the MySQL volume and start a fresh database
 	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
@@ -31,7 +31,7 @@ test-mysql:
 	uv run pytest -m mysql
 
 db-up:
-	docker compose up -d --wait mysql
+	docker compose up -d --wait mysql milvus
 
 db-reset:
 	docker compose down -v

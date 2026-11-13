@@ -41,4 +41,8 @@ explicit = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-markers = ["mysql: needs the Docker MySQL from `make db-up`"]
+markers = [
+    "mysql: needs the Docker MySQL from `make db-up`",
+    "milvus: needs the Docker Milvus",
+    "gpu: needs the local BGE-M3 on CUDA",
+]

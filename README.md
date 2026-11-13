@@ -42,6 +42,19 @@ make db-up    # start the Docker MySQL (schema and seed data are loaded from db/
 # the container publishes host port 3307 (not 3306), so it does not clash with a local MySQL on 3306
 ```
 
+## Chapter 3 setup (knowledge base)
+
+Everything heavy stays on the F: drive: the uv cache (`F:/caches/uv`), the Hugging Face cache
+(`HF_HOME=F:/caches/huggingface`) and the BGE-M3 model (`F:/models/bge-m3`).
+
+1. Start Docker Desktop first.
+2. `make db-up` starts MySQL and Milvus Standalone (with its etcd and MinIO) and waits until both are healthy.
+   Milvus is published on host port 19531 (gRPC/HTTP) and 9092 (health), so it does not clash with other Milvus instances on 19530/9091.
+3. Download the BGE-M3 model into `F:/models/bge-m3` with the command added in Task 4 (not available yet).
+4. Check Milvus: `uv run python -c "from pymilvus import MilvusClient; print(MilvusClient(uri='http://127.0.0.1:19531').list_collections())"`
+
+The new `.env` variables (`MILVUS_URI`, `KB_*`, `EMBEDDING_*`) are documented in `.env.example`.
+
 ## Run
 
 ```powershell
@@ -93,6 +106,8 @@ curl.exe -s -X POST http://127.0.0.1:8000/api/extract -H "Content-Type: applicat
 ```powershell
 uv run pytest                              # unit tests (no real upstream calls)
 uv run pytest -m mysql                     # tests that need the Docker MySQL (make db-up)
+uv run pytest -m milvus                    # tests that need the Docker Milvus (make db-up)
+uv run pytest -m gpu                       # tests that need the local BGE-M3 on CUDA
 uv run python -m evals.run_tool_eval       # tool selection (first call only); exit 1 below 0.9 accuracy
 uv run python -m evals.run_extract_eval    # extraction eval, calls the real upstream
 uv run python -m evals.run_prompt_eval     # prompt behavior eval (full turns with tools), judged manually
