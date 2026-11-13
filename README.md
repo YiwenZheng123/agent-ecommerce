@@ -50,7 +50,7 @@ Everything heavy stays on the F: drive: the uv cache (`F:/caches/uv`), the Huggi
 1. Start Docker Desktop first.
 2. `make db-up` starts MySQL and Milvus Standalone (with its etcd and MinIO) and waits until both are healthy.
    Milvus is published on host port 19531 (gRPC/HTTP) and 9092 (health), so it does not clash with other Milvus instances on 19530/9091.
-3. Download the BGE-M3 model into `F:/models/bge-m3` with the command added in Task 4 (not available yet).
+3. Download the BGE-M3 model into `F:/models/bge-m3` with `make kb-model`.
 4. Check Milvus: `uv run python -c "from pymilvus import MilvusClient; print(MilvusClient(uri='http://127.0.0.1:19531').list_collections())"`
 
 The new `.env` variables (`MILVUS_URI`, `KB_*`, `EMBEDDING_*`) are documented in `.env.example`.

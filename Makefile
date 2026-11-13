@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql db-up db-reset kb-init-db eval eval-extract eval-prompt eval-tool demo
+.PHONY: help dev run test test-mysql db-up db-reset kb-init-db kb-model eval eval-extract eval-prompt eval-tool demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -13,6 +13,7 @@ help:
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - wipe the MySQL volume and start a fresh database
 	@echo make kb-init-db    - create the ch03 knowledge tables on the running MySQL (skips existing ones)
+	@echo make kb-model      - download the BGE-M3 model into F:/models/bge-m3
 	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
 	@echo make eval-prompt   - run the prompt behavior eval only
@@ -54,3 +55,6 @@ demo:
 
 kb-init-db:
 	uv run python scripts/kb_init_db.py
+
+kb-model:
+	uv run python scripts/download_model.py
