@@ -1,0 +1,196 @@
+import re
+
+from app.knowledge.chunker import chunk_markdown
+
+END = (".", "?", "!", "。", "？", "！")
+
+
+def _sentence(n: int, length: int) -> str:
+    """A sentence of exactly `length` chars ending with a period."""
+    head = f"Sentence number {n} says "
+    body = "x" * (length - len(head) - 1)
+    return head + body + "."
+
+
+def _chunk(md: str, content_type: str = "policy", **kw):
+    return chunk_markdown(md, content_type, source="doc.md", **kw)
+
+
+def _overlap_of(prev: str, nxt: str) -> str:
+    for i in range(min(80, len(nxt)), 0, -1):
+        if prev.endswith(nxt[:i]):
+            return nxt[:i]
+    return ""
+
+
+def _long_paragraph() -> str:
+    lengths = [70, 100, 65, 75, 110, 70, 90, 65, 72]
+    return " ".join(_sentence(i, n) for i, n in enumerate(lengths))
+
+
+def test_short_section_is_one_chunk():
+    cs = _chunk("# Returns\n## Return Window\nYou can return items within 30 days.")
+    assert len(cs) == 1
+    c = cs[0]
+    assert c.questions == "Return Window"
+    assert c.category == "Returns"
+    assert c.section_path == "Returns > Return Window"
+    assert c.is_key_clause is True
+    assert c.content_type == "policy"
+
+
+def test_nested_headings_category_path():
+    cs = _chunk("# A\n## B\n### C\ntext.")
+    assert len(cs) == 1
+    assert cs[0].category == "A > B"
+    assert cs[0].section_path == "A > B > C"
+
+
+def test_long_section_one_chunk_per_paragraph_no_merge():
+    paras = ["P%d " % i + _sentence(i, 147) for i in range(3)]
+    assert all(len(p) == 150 for p in paras)
+    cs = _chunk("# Doc\n## Sec\n" + "\n\n".join(paras))
+    assert len(cs) == 3
+    for c, p in zip(cs, paras):
+        assert c.answer.endswith(p)
+        assert c.questions == "Sec"
+
+
+def test_long_paragraph_split_at_sentences():
+    para = _long_paragraph()
+    assert len(para) > 600
+    cs = _chunk("# Doc\n## Sec\n" + para)
+    assert len(cs) >= 2
+    for c in cs:
+        assert len(c.answer) <= 400 + 80
+        assert c.answer.endswith(END)
+
+
+def test_overlap_is_whole_sentences():
+    cs = _chunk("# Doc\n## Sec\n" + _long_paragraph())
+    assert len(cs) >= 2
+    overlapped = 0
+    for prev, nxt in zip(cs, cs[1:]):
+        ov = _overlap_of(prev.answer, nxt.answer)
+        last_sentence = re.split(r"(?<=[.?!])\s+", prev.answer)[-1]
+        if not ov:
+            assert len(last_sentence) > 80  # nothing fits, so no half sentence is added
+            continue
+        overlapped += 1
+        assert len(ov) <= 80
+        assert prev.answer.endswith(ov)
+        assert ov.endswith(END)
+        before = prev.answer[: len(prev.answer) - len(ov)]
+        assert before == "" or before.endswith((" ", "\n"))
+        assert nxt.answer[len(ov)] in " \n"
+    assert overlapped >= 1
+
+
+def test_no_overlap_when_no_sentence_fits():
+    s = [_sentence(0, 300), _sentence(1, 120), _sentence(2, 300)]
+    cs = _chunk("# Doc\n## Sec\n" + " ".join(s))
+    assert len(cs) == 3
+    assert cs[1].answer == s[1] or cs[1].answer.startswith(s[1])
+    # chunk 2 starts with its own sentence, not with the 120-char sentence of chunk 1
+    assert cs[2].answer == s[2]
+
+
+def test_decimal_not_sentence_boundary():
+    # 2 sentences, forced through the sentence splitter with a tiny limit
+    cs = _chunk("# D\n## S\nCosts 4.99 USD. Free over 50 USD.", max_chars=20, overlap_chars=0)
+    assert [c.answer for c in cs] == ["Costs 4.99 USD.", "Free over 50 USD."]
+
+
+def test_small_table_one_chunk():
+    md = "# D\n## T\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |"
+    cs = _chunk(md)
+    assert len(cs) == 1
+    assert cs[0].answer.splitlines()[:2] == ["| a | b |", "|---|---|"]
+
+
+def _big_table(n=40):
+    rows = [f"| row{i:02d} | value {i:02d} |" for i in range(n)]
+    return ["| name | value |", "|---|---|"] + rows, rows
+
+
+def test_large_table_split_by_rows_with_header():
+    lines, rows = _big_table()
+    cs = _chunk("# D\n## T\n" + "\n".join(lines))
+    assert len(cs) > 1
+    for c in cs:
+        ls = c.answer.splitlines()
+        assert ls[0] == "| name | value |" and ls[1] == "|---|---|"
+        assert len(c.answer) <= 400
+    for r in rows:
+        assert sum(c.answer.splitlines().count(r) for c in cs) == 1
+
+
+def test_table_chunks_have_no_overlap():
+    lines, rows = _big_table()
+    cs = _chunk("# D\n## T\n" + "\n".join(lines))
+    sets = [set(c.answer.splitlines()[2:]) for c in cs]
+    for i in range(len(sets)):
+        for j in range(i + 1, len(sets)):
+            assert sets[i].isdisjoint(sets[j])
+
+
+def test_table_not_overlapped_with_neighbouring_paragraphs():
+    lines, _ = _big_table()
+    intro = _sentence(0, 100) + " " + _sentence(1, 60)
+    outro = _sentence(2, 100) + " " + _sentence(3, 60)
+    cs = _chunk("# D\n## T\n" + intro + "\n\n" + "\n".join(lines) + "\n\n" + outro)
+    assert cs[0].answer == intro
+    assert cs[-1].answer == outro
+
+
+def test_pipe_in_prose_is_not_a_table():
+    cs = _chunk("# D\n## P\nPay by card | PayPal is also fine.")
+    assert len(cs) == 1
+    assert cs[0].answer == "Pay by card | PayPal is also fine."
+
+
+def test_bullet_list_kept_whole_within_paragraph():
+    items = [f"- item number {i} of the list" for i in range(4)]
+    cs = _chunk("# D\n## L\n" + "\n".join(items))
+    assert len(cs) == 1
+    assert all(it in cs[0].answer for it in items)
+
+
+def test_faq_multi_questions():
+    md = "## Delivery\n### What are the delivery charges? | How much is postage?\nStandard delivery costs 4.99 USD."
+    cs = _chunk(md, "faq")
+    assert len(cs) == 1
+    c = cs[0]
+    assert c.questions == "What are the delivery charges?\nHow much is postage?"
+    assert c.category == "Delivery"
+    assert c.section_path == "Delivery > What are the delivery charges?"
+    assert c.content_type == "faq"
+
+
+def test_group_key_shared_within_section():
+    paras = ["P%d " % i + _sentence(i, 147) for i in range(3)]
+    md = "# D\n## One\n" + "\n\n".join(paras) + "\n## Two\nshort."
+    cs = _chunk(md)
+    one = [c for c in cs if c.section_path.endswith("One")]
+    two = [c for c in cs if c.section_path.endswith("Two")]
+    assert len(one) == 3 and len(two) == 1
+    assert len({c.group_key for c in one}) == 1
+    assert one[0].group_key == "doc.md#D > One"
+    assert two[0].group_key != one[0].group_key
+
+
+def test_preamble_and_empty_parent_sections():
+    cs = _chunk("intro text.\n\n# Title\n## Sub\nbody.")
+    assert [c.answer for c in cs] == ["intro text.", "body."]
+    assert cs[0].questions == "Title" and cs[0].section_path == "Title"
+
+
+def test_no_content_lost():
+    para = _long_paragraph()
+    cs = _chunk("# D\n## S\n" + para)
+    # strip overlap prefixes and rebuild
+    rebuilt = cs[0].answer
+    for prev, nxt in zip(cs, cs[1:]):
+        ov = _overlap_of(prev.answer, nxt.answer)
+        rebuilt += " " + nxt.answer[len(ov):].strip()
+    assert re.sub(r"\s+", " ", rebuilt) == re.sub(r"\s+", " ", para)
