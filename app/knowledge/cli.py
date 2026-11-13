@@ -16,8 +16,15 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.core.config import Settings, get_settings
 from app.knowledge.service import KbBusyError, KnowledgeService
+from app.knowledge.summary import (
+    build_lines,
+    mine_lines,
+    rebuild_lines,
+    seed_history_lines,
+    status_lines,
+    vectorize_lines,
+)
 from app.knowledge.vector_store import KnowledgeUnavailableError
-from app.knowledge.vectorize import KbStatus
 
 ServiceFactory = Callable[[Settings, str], KnowledgeService]
 
@@ -93,12 +100,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_status(status: KbStatus) -> None:
-    milvus = "unreachable" if status.milvus_count is None else status.milvus_count
-    print(
-        f"total {status.total}, pending {status.pending}, done {status.done}, "
-        f"key clauses {status.key_clauses}, milvus {milvus}, consistent {'yes' if status.consistent else 'no'}"
-    )
+def _print(lines: list[str]) -> None:
+    for line in lines:
+        print(line)
 
 
 def _milvus_down(settings: Settings) -> str:
@@ -123,40 +127,34 @@ async def _run(args: argparse.Namespace, service: KnowledgeService, settings: Se
         return EXIT_OK
     if cmd == "build":
         r = await service.build_docs()
-        print(f"build: inserted {r.inserted}, duplicates skipped {r.duplicates}")
+        _print(build_lines(r))
         return EXIT_OK
     if cmd == "vectorize":
-        r = await service.vectorize(args.limit)
-        print(f"vectorize: processed {r.processed}, remaining {r.remaining}")
+        _print(vectorize_lines(await service.vectorize(args.limit)))
         return EXIT_OK
     if cmd == "status":
         status = await service.status()
-        _print_status(status)
+        _print(status_lines(status))
         if status.milvus_count is None:
             print(_milvus_down(settings))
             return EXIT_UNAVAILABLE
         return EXIT_OK
     if cmd == "seed-history":
-        print(f"seed-history: inserted {await service.seed_history()} conversations")
+        _print(seed_history_lines(await service.seed_history()))
         return EXIT_OK
     if cmd == "mine":
         if args.seed:
-            print(f"seed-history: inserted {await service.seed_history()} conversations")
+            _print(seed_history_lines(await service.seed_history()))
         extracted, deduped = await service.mine()
-        print(
-            f"extract: batches {extracted.batches}, conversations {extracted.conversations}, "
-            f"pairs {extracted.pairs}, failed batches {extracted.failed_batches}"
-        )
-        print(f"dedupe: kept {deduped.kept}, discarded {deduped.discarded}, inserted {deduped.inserted}")
-        r = await service.vectorize()
-        print(f"vectorize: processed {r.processed}, remaining {r.remaining}")
+        _print(mine_lines(extracted, deduped))
+        _print(vectorize_lines(await service.vectorize()))
         return EXIT_OK
     if cmd == "rebuild":
         if not args.yes:
             print("rebuild drops the Milvus collection and every knowledge chunk; re-run with --yes to confirm.")
             return EXIT_USAGE
         summary = await service.rebuild()
-        print("rebuild: " + ", ".join(f"{k} {v}" for k, v in summary.items()))
+        _print(rebuild_lines(summary))
         return EXIT_OK
     raise AssertionError(f"unhandled command {cmd}")
 
