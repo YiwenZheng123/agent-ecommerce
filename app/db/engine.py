@@ -26,7 +26,7 @@ def split_sql_statements(path: Path) -> list[str]:
     """Split a SQL file into statements (statements end with `;` at end of line)."""
     statements: list[str] = []
     buffer: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         buffer.append(line)
         if line.rstrip().endswith(";"):
             statements.append("\n".join(buffer).strip().removesuffix(";").strip())

@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql db-up db-reset kb-init-db kb-model eval eval-extract eval-prompt eval-tool demo
+.PHONY: help dev run test test-mysql db-up db-reset kb-init-db kb-model eval eval-extract eval-prompt eval-tool eval-kb-mining demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -18,6 +18,7 @@ help:
 	@echo make eval-extract  - run the extraction eval only
 	@echo make eval-prompt   - run the prompt behavior eval only
 	@echo make eval-tool     - run the tool-selection eval only
+	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make demo          - run the acceptance curl calls (server must be running)
 
 dev:
@@ -49,6 +50,9 @@ eval-prompt:
 
 eval-tool:
 	uv run python -m evals.run_tool_eval
+
+eval-kb-mining:
+	uv run python -m evals.run_kb_mining_eval
 
 demo:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1
