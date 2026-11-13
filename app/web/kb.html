@@ -462,7 +462,10 @@
   $("manualAddBtn").addEventListener("click", () => run($("manualAddBtn"), $("manualMsg"), async () => {
     const r = await api("POST", "/api/kb/manual", { ...manualPayload(), vectorize: $("manualVectorize").checked });
     showLog($("manualLog"), r.log);
-    setMsg($("manualMsg"), r.inserted ? "Added." : "Nothing new: every chunk is already in the knowledge base.", r.inserted ? "ok" : "");
+    const wanted = $("manualVectorize").checked;
+    if (!r.inserted) setMsg($("manualMsg"), "Nothing new: every chunk is already in the knowledge base.");
+    else if (wanted && !r.vectorized) setMsg($("manualMsg"), r.log[r.log.length - 1], "error");
+    else setMsg($("manualMsg"), wanted ? "Added and vectorized." : "Added as pending.", "ok");
     loadStatus();
   }));
 

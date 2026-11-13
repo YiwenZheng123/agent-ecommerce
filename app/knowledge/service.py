@@ -42,6 +42,15 @@ class KbBusyError(Exception):
     """Another long knowledge-base task is running in this process."""
 
 
+class MaterialError(ValueError):
+    """A material file cannot be read or chunked (missing/unknown type header, not UTF-8, ...)."""
+
+    def __init__(self, path: str, reason: str) -> None:
+        super().__init__(f"Material {path} is invalid: {reason}")
+        self.path = path
+        self.reason = reason
+
+
 def _is_table(answer: str) -> bool:
     return answer.lstrip().startswith("|")
 
@@ -103,9 +112,19 @@ class KnowledgeService:
     def _relative(self, path: Path) -> str:
         return path.relative_to(self._docs_dir).as_posix()
 
-    def _drafts_for(self, path: Path) -> list[ChunkDraft]:
-        content_type, body = read_material(path)
-        return self._chunk(body, content_type, self._relative(path))
+    def _drafts_for(self, path: Path, source: str | None = None) -> list[ChunkDraft]:
+        rel = self._relative(path)
+        try:
+            content_type, body = read_material(path)
+            return self._chunk(body, content_type, source or rel)
+        except UnicodeDecodeError:
+            raise MaterialError(rel, "not valid UTF-8 text") from None
+        except ValueError as exc:
+            raise MaterialError(rel, str(exc).removeprefix(f"{path}: ")) from exc
+
+    def material_paths(self) -> list[str]:
+        """The top-level material files (relative paths), without reading or chunking them."""
+        return [self._relative(p) for p in self._material_paths()]
 
     def _resolve(self, rel: str) -> Path:
         root = self._docs_dir.resolve()
@@ -117,8 +136,8 @@ class KnowledgeService:
     def list_materials(self) -> list[MaterialInfo]:
         infos = []
         for path in self._material_paths():
+            drafts = self._drafts_for(path)  # validates the file first (MaterialError)
             text = path.read_text(encoding="utf-8-sig")
-            drafts = self._drafts_for(path)
             infos.append(
                 MaterialInfo(
                     path=self._relative(path),
@@ -133,13 +152,12 @@ class KnowledgeService:
         return infos
 
     def preview_file(self, path: str) -> list[ChunkDraft]:
-        resolved = self._resolve(path)
-        content_type, body = read_material(resolved)
-        return self._chunk(body, content_type, path)
+        return self._drafts_for(self._resolve(path), source=path)
 
     async def preview_text(self, text: str, content_type: str) -> list[tuple[ChunkDraft, bool]]:
         self._check_type(content_type)
-        drafts = self._chunk(text, content_type, "preview")
+        # Chunking is CPU work: keep it off the event loop.
+        drafts = await asyncio.to_thread(self._chunk, text, content_type, "preview")
         async with self._session_factory() as session:
             seen = await existing_fingerprints(session)
         return [(d, fingerprint(d.questions, d.answer) in seen) for d in drafts]
@@ -151,11 +169,15 @@ class KnowledgeService:
 
     # --- build / manual --------------------------------------------------
 
-    async def _build_docs(self) -> IngestResult:
+    def _all_drafts(self) -> list[ChunkDraft]:
         drafts: list[ChunkDraft] = []
         for path in [*self._material_paths(), *self._manual_paths()]:
             drafts.extend(self._drafts_for(path))
-        return await ingest_drafts(self._session_factory, drafts)
+        return drafts
+
+    async def _build_docs(self) -> IngestResult:
+        # File reads and chunking are blocking: keep them off the event loop.
+        return await ingest_drafts(self._session_factory, await asyncio.to_thread(self._all_drafts))
 
     async def build_docs(self) -> IngestResult:
         async with self._exclusive():
@@ -178,7 +200,8 @@ class KnowledgeService:
             path = self._new_manual_path(content_type)
             path.write_text(f"<!-- content_type: {content_type} -->\n{text.strip()}\n", encoding="utf-8")
             try:
-                result = await ingest_drafts(self._session_factory, self._drafts_for(path))
+                drafts = await asyncio.to_thread(self._drafts_for, path)
+                result = await ingest_drafts(self._session_factory, drafts)
             except BaseException:
                 path.unlink(missing_ok=True)
                 raise
@@ -295,12 +318,14 @@ class KnowledgeService:
         The staging tables are left alone.
         """
         async with self._exclusive():
+            # Read and chunk every material before dropping anything: an invalid file aborts with nothing lost.
+            drafts = await asyncio.to_thread(self._all_drafts)
             await asyncio.to_thread(self._store.drop)
             async with self._session_factory() as session, session.begin():
                 # prev/next are self-referencing FKs: clear them first so the bulk delete never trips them.
                 await session.execute(update(KnowledgeChunk).values(prev_chunk_id=None, next_chunk_id=None))
                 await session.execute(delete(KnowledgeChunk))
-            docs = await self._build_docs()
+            docs = await ingest_drafts(self._session_factory, drafts)
             mined = await mining.repromote_kept(self._session_factory)
             vectorized = await self._vectorize()
             return {

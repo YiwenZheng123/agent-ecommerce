@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.core.config import Settings
 from app.db.models import Conversation, KnowledgeChunk, Message
 from app.knowledge.mining import MinedPair, Transcript
-from app.knowledge.service import KbBusyError, KnowledgeService, MaterialInfo
+from app.knowledge.service import KbBusyError, KnowledgeService, MaterialError, MaterialInfo
 from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore
 
 FAQ = """<!-- content_type: faq -->
@@ -258,3 +258,15 @@ async def test_concurrent_long_task_raises_busy(session_factory, tmp_path):
         store.release.set()
         await running
     await svc.build_docs()  # the lock is free again
+
+
+def test_invalid_material_raises_material_error(session_factory, tmp_path):
+    write_materials(tmp_path)
+    (tmp_path / "broken.md").write_text("# No header\n\nText.\n", encoding="utf-8")
+    svc = make_service(session_factory, tmp_path)
+    assert svc.material_paths() == ["broken.md", "faq.md", "policy.md"]  # cheap: no chunking
+    for call in (svc.list_materials, lambda: svc.preview_file("broken.md")):
+        with pytest.raises(MaterialError) as info:
+            call()
+        assert str(info.value) == "Material broken.md is invalid: first line must be '<!-- content_type: <type> -->'"
+        assert isinstance(info.value, ValueError)

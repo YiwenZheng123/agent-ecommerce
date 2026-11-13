@@ -1,6 +1,7 @@
 """Knowledge-base admin API behind the /kb page. Long tasks run synchronously and return a `log`
 of summary lines produced by the same functions as the CLI output."""
 
+import asyncio
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -13,9 +14,10 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.api.deps import get_knowledge_service
 from app.knowledge import summary
-from app.knowledge.service import KbBusyError, KnowledgeService
+from app.knowledge.service import KbBusyError, KnowledgeService, MaterialError
 from app.knowledge.types import ChunkDraft
 from app.knowledge.vector_store import KnowledgeUnavailableError
+from app.knowledge.vectorize import VectorizeResult
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,9 @@ ContentType = Literal["faq", "policy", "manual", "spec"]
 BUSY_DETAIL = "Another knowledge-base job is running."
 UNAVAILABLE_DETAIL = "Milvus is not reachable."
 MYSQL_DETAIL = "MySQL is not reachable."
+LLM_DETAIL = "The language model request failed."
+# The infrastructure errors `_errors()` maps; anything else escaping mining is treated as an LLM failure.
+_MAPPED = (KbBusyError, KnowledgeUnavailableError, MaterialError, OperationalError, InterfaceError)
 
 
 class VectorizeRequest(BaseModel):
@@ -57,6 +62,8 @@ def _errors() -> Iterator[None]:
         yield
     except KbBusyError:
         raise HTTPException(409, BUSY_DETAIL) from None
+    except MaterialError as exc:
+        raise HTTPException(422, str(exc)) from None
     except KnowledgeUnavailableError as exc:
         logger.warning("Knowledge store unavailable: %s", exc)
         raise HTTPException(503, UNAVAILABLE_DETAIL) from None
@@ -69,6 +76,17 @@ def _chunk(d: ChunkDraft) -> dict:
     return {**asdict(d), "is_table": d.answer.lstrip().startswith("|")}
 
 
+async def _vectorize_after(service: KnowledgeService) -> tuple[VectorizeResult | None, str | None]:
+    """Follow-up vectorize after a write that already succeeded: a failure becomes a note, not an error."""
+    try:
+        return await service.vectorize(), None
+    except KnowledgeUnavailableError as exc:
+        logger.warning("Follow-up vectorize skipped, store unavailable: %s", exc)
+        return None, "Milvus is not reachable; run Vectorize pending once it is back."
+    except KbBusyError:
+        return None, "another knowledge-base job is running; run Vectorize pending when it has finished."
+
+
 @router.get("/status")
 async def status(service: Service) -> dict:
     with _errors():
@@ -79,14 +97,19 @@ async def status(service: Service) -> dict:
 
 @router.get("/materials")
 async def materials(service: Service) -> list[dict]:
-    return [asdict(m) for m in service.list_materials()]
+    with _errors():
+        infos = await asyncio.to_thread(service.list_materials)
+    return [asdict(m) for m in infos]
 
 
 @router.get("/materials/preview")
 async def material_preview(service: Service, path: Annotated[str, Query(min_length=1)]) -> list[dict]:
-    if path not in {m.path for m in service.list_materials()}:
+    # Only exact top-level material names are accepted: no traversal, no manual entries.
+    if path not in await asyncio.to_thread(service.material_paths):
         raise HTTPException(404, "Unknown knowledge material.")
-    return [_chunk(d) for d in service.preview_file(path)]
+    with _errors():
+        drafts = await asyncio.to_thread(service.preview_file, path)
+    return [_chunk(d) for d in drafts]
 
 
 @router.post("/build")
@@ -113,11 +136,26 @@ async def preview(service: Service, request: PreviewRequest) -> list[dict]:
 @router.post("/manual")
 async def manual(service: Service, request: ManualRequest) -> dict:
     with _errors():
-        r = await service.add_manual(request.text, request.content_type, vectorize=request.vectorize)
-        log = summary.manual_lines(r)
-        if request.vectorize and r.inserted:
-            log += summary.status_lines(await service.status())
-    return {"inserted": r.inserted, "duplicates": r.duplicates, "chunk_ids": r.chunk_ids, "log": log}
+        # Vectorize as a separate step: once the rows are saved, a Milvus outage must not turn into an error
+        # (the chunks stay pending, and a retry would only report them as duplicates).
+        r = await service.add_manual(request.text, request.content_type, vectorize=False)
+    log = summary.manual_lines(r)
+    vectorized = False
+    if request.vectorize and r.inserted:
+        with _errors():  # MySQL errors still map to 503
+            result, note = await _vectorize_after(service)
+        if result is not None:
+            vectorized = True
+            log += summary.vectorize_lines(result)
+        else:
+            log.append(f"Saved {r.inserted} chunk(s) as pending — {note}")
+    return {
+        "inserted": r.inserted,
+        "duplicates": r.duplicates,
+        "chunk_ids": r.chunk_ids,
+        "vectorized": vectorized,
+        "log": log,
+    }
 
 
 @router.post("/seed-history")
@@ -130,13 +168,22 @@ async def seed_history(service: Service) -> dict:
 @router.post("/mine")
 async def mine(service: Service) -> dict:
     with _errors():
-        extracted, deduped = await service.mine()
-        vectorized = await service.vectorize()
+        try:
+            extracted, deduped = await service.mine()
+        except _MAPPED:
+            raise
+        except Exception as exc:
+            logger.exception("Conversation mining failed")
+            raise HTTPException(502, LLM_DETAIL) from exc
+    log = summary.mine_lines(extracted, deduped)
+    with _errors():  # MySQL errors still map to 503
+        vectorized, note = await _vectorize_after(service)
+    log += summary.vectorize_lines(vectorized) if vectorized else [f"vectorize: skipped — {note}"]
     return {
         "extract": asdict(extracted),
         "dedupe": asdict(deduped),
-        "vectorize": asdict(vectorized),
-        "log": summary.mine_lines(extracted, deduped) + summary.vectorize_lines(vectorized),
+        "vectorize": asdict(vectorized) if vectorized else None,
+        "log": log,
     }
 
 

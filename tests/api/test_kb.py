@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_knowledge_service
 from app.core.config import Settings
 from app.knowledge.ingest import IngestResult
+from app.knowledge.mining import MinedPair, Transcript
 from app.knowledge.service import KnowledgeService
 from app.knowledge.summary import build_lines, vectorize_lines
 from app.knowledge.vectorize import VectorizeResult
@@ -37,6 +38,28 @@ We offer gift wrapping for a small fee on every order.
 
 Shipping is free over $50, otherwise $5.99 per order.
 """
+
+VOUCHER_Q = "Can I pay with a voucher code?"
+VOUCHER_A = "Yes, enter the voucher at checkout."
+
+# One seed conversation in the format of data/kb/history_seed.sql.
+HISTORY_SEED = f"""INSERT INTO conversations (id, user_id, status) VALUES (900001, 'seed-history-01', 'closed');
+INSERT INTO messages (conversation_id, role, content) VALUES (900001, 'user', '{VOUCHER_Q}');
+INSERT INTO messages (conversation_id, role, content) VALUES (900001, 'assistant', '{VOUCHER_A}');
+"""
+
+
+class VoucherExtractor:
+    """Fake LLM extractor: one voucher Q&A pair per conversation."""
+
+    async def __call__(self, transcripts: list[Transcript]) -> list[MinedPair]:
+        return [
+            MinedPair(
+                question=VOUCHER_Q, answer=VOUCHER_A, category="payment", source_conversation_id=t.conversation_id
+            )
+            for t in transcripts
+        ]
+
 
 BUSY = {"detail": "Another knowledge-base job is running."}
 DOWN = {"detail": "Milvus is not reachable."}
@@ -70,6 +93,7 @@ def kb(monkeypatch, tmp_path, session_factory):
     (docs / "faq.md").write_text(FAQ, encoding="utf-8")
     manual = docs / "manual"
     manual.mkdir()
+    (docs / "history_seed.sql").write_text(HISTORY_SEED, encoding="utf-8")
     (manual / "old.md").write_text("<!-- content_type: manual -->\n# Old\n\nOld manual entry.\n", encoding="utf-8")
     store = FakeVectorStore()
     service = KnowledgeService(
@@ -77,7 +101,7 @@ def kb(monkeypatch, tmp_path, session_factory):
         FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES),
         store,
         Settings(llm_api_key="sk-test", kb_docs_dir=str(docs), _env_file=None),
-        extractor=None,
+        extractor=VoucherExtractor(),
     )
     app = create_app()
     app.dependency_overrides[get_knowledge_service] = lambda: service
@@ -183,23 +207,139 @@ def test_busy_returns_409(kb):
         ("/api/kb/build", None),
         ("/api/kb/vectorize", {"limit": None}),
         ("/api/kb/manual", {"text": MANUAL_TEXT, "content_type": "manual", "vectorize": False}),
+        ("/api/kb/manual", {"text": MANUAL_TEXT, "content_type": "manual", "vectorize": True}),
         ("/api/kb/seed-history", None),
+        ("/api/kb/mine", None),
         ("/api/kb/rebuild", {"confirm": "REBUILD"}),
     ]
     for path, payload in calls:
         r = kb.client.post(path, json=payload)
         assert (r.status_code, r.json()) == (409, BUSY), path
-    assert kb.client.get("/api/kb/status").status_code == 200  # read-only calls are not blocked
+    assert list((kb.docs / "manual").iterdir()) == [kb.docs / "manual" / "old.md"]  # busy: nothing written
+    # Read-only calls are not blocked.
+    assert kb.client.get("/api/kb/status").status_code == 200
+    assert kb.client.post("/api/kb/preview", json={"text": MANUAL_TEXT, "content_type": "manual"}).status_code == 200
+    assert kb.client.get("/api/kb/materials/preview", params={"path": "faq.md"}).status_code == 200
 
 
 def test_store_down_returns_503(kb):
     kb.client.post("/api/kb/build")
     kb.store.fail = True
-    for path, payload in (("/api/kb/vectorize", {"limit": None}), ("/api/kb/search", {"query": "postage", "top_k": 5})):
+    calls = (
+        ("/api/kb/vectorize", {"limit": None}),
+        ("/api/kb/search", {"query": "postage", "top_k": 5}),
+        ("/api/kb/rebuild", {"confirm": "REBUILD"}),
+    )
+    for path, payload in calls:
         r = kb.client.post(path, json=payload)
         assert (r.status_code, r.json()) == (503, DOWN), path
     status = kb.client.get("/api/kb/status").json()
     assert status["milvus_count"] is None and status["consistent"] is False
+
+
+def test_manual_with_store_down_keeps_pending_chunks(kb):
+    kb.store.fail = True
+    r = kb.client.post("/api/kb/manual", json={"text": MANUAL_TEXT, "content_type": "manual", "vectorize": True})
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["inserted"], body["duplicates"], body["vectorized"]) == (2, 0, False)
+    assert body["log"] == [
+        "manual: inserted 2, duplicates skipped 0",
+        "Saved 2 chunk(s) as pending — Milvus is not reachable; run Vectorize pending once it is back.",
+    ]
+    assert len(list((kb.docs / "manual").glob("*-manual.md"))) == 1  # the entry is kept for rebuilds
+    status = kb.client.get("/api/kb/status").json()
+    assert (status["total"], status["pending"]) == (2, 2)
+
+    kb.store.fail = False
+    done = kb.client.post("/api/kb/vectorize", json={"limit": None}).json()
+    assert (done["processed"], done["remaining"]) == (2, 0)
+
+
+def test_manual_vectorizes_when_asked(kb):
+    body = kb.client.post(
+        "/api/kb/manual", json={"text": MANUAL_TEXT, "content_type": "manual", "vectorize": True}
+    ).json()
+    assert body["vectorized"] is True
+    assert body["log"] == ["manual: inserted 2, duplicates skipped 0", "vectorize: processed 2, remaining 0"]
+    plain = kb.client.post(
+        "/api/kb/manual", json={"text": "# Other\n\nAnother entry.", "content_type": "manual", "vectorize": False}
+    ).json()
+    assert plain["vectorized"] is False and plain["log"] == ["manual: inserted 1, duplicates skipped 0"]
+
+
+def test_invalid_material_returns_422(kb):
+    (kb.docs / "broken.md").write_text("# No type header\n\nSome text.\n", encoding="utf-8")
+    r = kb.client.get("/api/kb/materials/preview", params={"path": "broken.md"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == (
+        "Material broken.md is invalid: first line must be '<!-- content_type: <type> -->'"
+    )
+    listing = kb.client.get("/api/kb/materials")
+    assert listing.status_code == 422 and listing.json()["detail"].startswith("Material broken.md is invalid")
+    assert kb.client.post("/api/kb/build").status_code == 422
+
+    (kb.docs / "broken.md").write_bytes(b"<!-- content_type: faq -->\n# Bad\n\n\xff\xfe text\n")
+    r = kb.client.get("/api/kb/materials/preview", params={"path": "broken.md"})
+    assert (r.status_code, r.json()["detail"]) == (422, "Material broken.md is invalid: not valid UTF-8 text")
+
+
+def test_seed_history_and_mine(kb):
+    seeded = kb.client.post("/api/kb/seed-history")
+    assert seeded.status_code == 200
+    assert seeded.json() == {"inserted": 1, "log": ["seed-history: inserted 1 conversations"]}
+    assert kb.client.post("/api/kb/seed-history").json()["inserted"] == 0  # idempotent
+
+    mined = kb.client.post("/api/kb/mine")
+    assert mined.status_code == 200
+    body = mined.json()
+    assert body["log"] == [
+        "extract: batches 1, conversations 1, pairs 1, failed batches 0",
+        "dedupe: kept 1, discarded 0, inserted 1",
+        "vectorize: processed 1, remaining 0",
+    ]
+    assert body["vectorize"] == {"processed": 1, "remaining": 0}
+
+    status = kb.client.get("/api/kb/status").json()
+    assert status["mining_status"] == {
+        "extracted": 0,
+        "kept": 1,
+        "discarded": 0,
+        "batches": 1,
+        "mined_conversations": 1,
+        "empty_conversations": 0,
+    }
+    assert (status["total"], status["done"], status["consistent"]) == (1, 1, True)
+    rows = kb.client.get("/api/kb/staging", params={"limit": 10}).json()
+    assert [(r["question"], r["answer"], r["category"], r["status"]) for r in rows] == [
+        (VOUCHER_Q, VOUCHER_A, "payment", "kept")
+    ]
+
+
+def test_mine_keeps_log_when_vectorize_fails(kb):
+    kb.client.post("/api/kb/seed-history")
+    kb.store.fail = True
+    r = kb.client.post("/api/kb/mine")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["vectorize"] is None
+    assert body["log"] == [
+        "extract: batches 1, conversations 1, pairs 1, failed batches 0",
+        "dedupe: kept 1, discarded 0, inserted 1",
+        "vectorize: skipped — Milvus is not reachable; run Vectorize pending once it is back.",
+    ]
+    assert kb.client.get("/api/kb/status").json()["pending"] == 1
+
+
+def test_mine_llm_failure_returns_502(kb, monkeypatch):
+    from app.knowledge import mining
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("upstream exploded")
+
+    monkeypatch.setattr(mining, "extract_pending_conversations", boom)
+    r = kb.client.post("/api/kb/mine")
+    assert (r.status_code, r.json()) == (502, {"detail": "The language model request failed."})
 
 
 def test_rebuild_requires_confirm(kb):
@@ -214,7 +354,7 @@ def test_rebuild_requires_confirm(kb):
     assert body["log"] == ["rebuild: docs_inserted 3, mined_inserted 0, vectorized 3, remaining 0"]
 
 
-def test_staging_and_mining_endpoints(kb):
+def test_staging_limit_validation(kb):
     assert kb.client.get("/api/kb/staging", params={"limit": 10}).json() == []
     assert kb.client.get("/api/kb/staging", params={"limit": 0}).status_code == 422
 
