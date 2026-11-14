@@ -1,8 +1,9 @@
 # Chapter 3 acceptance demo output (2026-11-13). Real stack: Docker MySQL 3307 + Milvus 19531, BGE-M3 on GPU, real LLM.
 # Acceptance 1 = A1a-A1c (chat SSE + /api/kb/search). Acceptance 2 = A2-1..A2-16 (rebuild / interrupt / vectorize / consistency).
 # Note on A2-3, A2-11, A2-13: a full rebuild takes only a few seconds on the GPU, so a hand-timed Ctrl+C is not reliable.
-# .scratch/slow_cli.py (not committed) runs the REAL CLI with each embedding batch slowed to ~1.5s (KB_VECTORIZE_BATCH=2)
+# scripts/kb_interrupt_demo.py (committed) runs the REAL CLI with each embedding batch slowed to ~1.5s (KB_VECTORIZE_BATCH=2)
 # and raises SIGINT in the process after N seconds - the same signal Ctrl+C delivers. Everything else is the shipped code.
+# A real console Ctrl+C delivered through `uv run` was not exercised; the in-process SIGINT path was.
 
 === A1a) Chinese question 邮费是多少: expect a query_faq tool frame, answer with 4.99 USD and free over 50 USD ===
 event: conversation
@@ -313,7 +314,7 @@ total 60, pending 0, done 60, key clauses 31, milvus 60, consistent yes
 
 
 === A2-3) rebuild interrupted with Ctrl+C (SIGINT 25s in; embedding slowed to ~1.5s/batch so the window is reliable) ===
-$ uv run python .scratch/slow_cli.py 25 rebuild --yes
+$ KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 25 rebuild --yes
 ^C interrupted
 [exit 130]
 
@@ -353,7 +354,7 @@ total 60, pending 0, done 60, key clauses 31, milvus 60, consistent yes
 
 
 === A2-11) Ctrl+C variant, setup: rebuild interrupted early (leaves most chunks pending) ===
-$ uv run python .scratch/slow_cli.py 22 rebuild --yes
+$ KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 22 rebuild --yes
 ^C interrupted
 [exit 130]
 
@@ -364,7 +365,7 @@ total 60, pending 56, done 4, key clauses 31, milvus 4, consistent no
 [exit 0]
 
 === A2-13) Ctrl+C during make kb-vectorize (SIGINT 20s in; same slowed embedding) ===
-$ uv run python .scratch/slow_cli.py 20 vectorize
+$ KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 20 vectorize
 ^C interrupted
 [exit 130]
 

@@ -150,6 +150,10 @@ With MySQL up (`make db-up`) and the server running on port 8000, from the repo 
 powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
 ```
 
+The script ends with a chapter 3 section (needs the KB built and vectorized, and BGE-M3 on the GPU): the Chinese postage question (`scripts/payloads/chat_postage_zh.json`), `How much is postage?` again, `POST /api/kb/search` (`scripts/payloads/kb_search_postage.json`) and `GET /api/kb/status`. Note that the headline `postage` query scores 0.491 against the `KB_MIN_SCORE` floor of 0.45, so it passes with little margin.
+
+To reproduce an interrupted vectorize without hand-timing Ctrl+C, see `scripts/kb_interrupt_demo.py` (slows embedding and sends SIGINT in-process; run with `KB_VECTORIZE_BATCH=2 PYTHONPATH=.`).
+
 It prints the raw SSE for the three acceptance phrases (uses `curl.exe`, not the PowerShell `curl` alias), then runs the extraction call:
 
 ```powershell

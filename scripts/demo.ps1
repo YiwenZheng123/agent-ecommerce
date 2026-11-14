@@ -11,7 +11,7 @@ Write-Host "=== 2) Policy question: expect a query_faq tool frame that hits ('re
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_faq.json"
 Write-Host ""
 
-Write-Host "=== 3) Postage question: FAQ keyword miss (known limitation, motivates ch03 retrieval) ==="
+Write-Host "=== 3) Postage question (keyword miss in ch02; answered from the ch03 knowledge base now) ==="
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage.json"
 Write-Host ""
 
