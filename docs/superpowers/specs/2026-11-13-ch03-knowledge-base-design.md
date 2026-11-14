@@ -246,7 +246,7 @@ drop Milvus 集合 → 清空 `knowledge_chunks` → 重新 ingest 全部文档�
 | `KB_MIN_SCORE` | 0.45 | 在线检索分数下限 |
 | `KB_VECTORIZE_BATCH` | 32 | 向量化批大小 |
 | `KB_MINE_BATCH_SIZE` | 10 | 每批会话数 |
-| `KB_DEDUP_THRESHOLD` | 0.88 | 挖掘去重相似度阈值 |
+| `KB_DEDUP_THRESHOLD` | 0.89 | 挖掘去重相似度阈值（Task 12 由 0.88 校准为 0.89） |
 
 ## 12. 部署
 
