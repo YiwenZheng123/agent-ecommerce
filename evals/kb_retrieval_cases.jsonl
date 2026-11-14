@@ -1,33 +1,43 @@
-{"query": "postage", "expect_section": "What are the delivery charges"}
-{"query": "shipping fee", "expect_section": "What are the delivery charges"}
-{"query": "shipping cost", "expect_section": "What are the delivery charges"}
-{"query": "carriage fee", "expect_section": "What are the delivery charges"}
-{"query": "delivery fee", "expect_section": "What are the delivery charges"}
-{"query": "postage cost", "expect_section": "What are the delivery charges"}
-{"query": "shipping charges", "expect_section": "What are the delivery charges"}
-{"query": "free shipping", "expect_section": "What are the delivery charges|Regional delivery fees"}
-{"query": "return policy", "expect_section": "What is your return policy|Return window|Handling returns"}
-{"query": "send it back", "expect_section": "What is your return policy|Return window|How to start a return|deadline for sending an item back"}
-{"query": "return deadline", "expect_section": "What is your return policy|Return window|deadline for sending an item back"}
-{"query": "money back", "expect_section": "How long does a refund take|Refund timing"}
-{"query": "refund time", "expect_section": "How long does a refund take|Refund timing"}
-{"query": "broken on arrival", "expect_section": "Damaged or wrong items"}
-{"query": "wrong item", "expect_section": "Damaged or wrong items"}
-{"query": "swap size", "expect_section": "Can I exchange an item|Policy > Exchanges|swap a shirt"}
-{"query": "accidental damage", "expect_section": "What warranty do your products have|Warranty claims|headphone I dropped"}
-{"query": "warranty period", "expect_section": "What warranty do your products have|Warranty claims|Warranty summary"}
-{"query": "payment methods", "expect_section": "Which payment methods"}
-{"query": "PayPal", "expect_section": "Which payment methods"}
-{"query": "receipt", "expect_section": "Can I get an invoice|bill for my company"}
-{"query": "cancel order", "expect_section": "How do I cancel my order|Order changes and cancellations"}
-{"query": "change address", "expect_section": "How do I change my order|Order changes and cancellations"}
-{"query": "delivery time", "expect_section": "How long does delivery take|Regional delivery fees and times"}
-{"query": "ship abroad", "expect_section": "Do you deliver internationally|Regional delivery fees and times|Do you ship abroad"}
-{"query": "tracking number", "expect_section": "Tracking an order"}
-{"query": "lost parcel", "expect_section": "Delayed or lost parcels"}
-{"query": "gift card expiry", "expect_section": "How do gift cards work"}
-{"query": "final sale", "expect_section": "Items that cannot be returned"}
-{"query": "power bank capacity", "expect_section": "Portable Power Bank"}
+{"query": "postage", "expect_section": "What are the delivery charges", "kind": "verbatim"}
+{"query": "shipping fee", "expect_section": "What are the delivery charges", "kind": "rephrased"}
+{"query": "shipping cost", "expect_section": "What are the delivery charges", "kind": "verbatim"}
+{"query": "carriage fee", "expect_section": "What are the delivery charges", "kind": "rephrased"}
+{"query": "delivery fee", "expect_section": "What are the delivery charges", "kind": "rephrased"}
+{"query": "postage cost", "expect_section": "What are the delivery charges", "kind": "verbatim"}
+{"query": "shipping charges", "expect_section": "What are the delivery charges", "kind": "verbatim"}
+{"query": "free shipping", "expect_section": "What are the delivery charges|Regional delivery fees", "kind": "rephrased"}
+{"query": "return policy", "expect_section": "What is your return policy|Return window|Handling returns", "kind": "verbatim"}
+{"query": "send it back", "expect_section": "What is your return policy|Return window|How to start a return|deadline for sending an item back", "kind": "verbatim"}
+{"query": "return deadline", "expect_section": "What is your return policy|Return window|deadline for sending an item back", "kind": "verbatim"}
+{"query": "money back", "expect_section": "How long does a refund take|Refund timing", "kind": "verbatim"}
+{"query": "refund time", "expect_section": "How long does a refund take|Refund timing", "kind": "verbatim"}
+{"query": "broken on arrival", "expect_section": "Damaged or wrong items", "kind": "rephrased"}
+{"query": "wrong item", "expect_section": "Damaged or wrong items", "kind": "verbatim"}
+{"query": "swap size", "expect_section": "Can I exchange an item|Policy > Exchanges|swap a shirt", "kind": "verbatim"}
+{"query": "accidental damage", "expect_section": "What warranty do your products have|Warranty claims|headphone I dropped", "kind": "verbatim"}
+{"query": "warranty period", "expect_section": "What warranty do your products have|Warranty claims|Warranty summary", "kind": "rephrased"}
+{"query": "payment methods", "expect_section": "Which payment methods", "kind": "verbatim"}
+{"query": "PayPal", "expect_section": "Which payment methods", "kind": "verbatim"}
+{"query": "receipt", "expect_section": "Can I get an invoice|bill for my company", "kind": "verbatim"}
+{"query": "cancel order", "expect_section": "How do I cancel my order|Order changes and cancellations", "kind": "verbatim"}
+{"query": "change address", "expect_section": "How do I change my order|Order changes and cancellations", "kind": "verbatim"}
+{"query": "delivery time", "expect_section": "How long does delivery take|Regional delivery fees and times", "kind": "verbatim"}
+{"query": "ship abroad", "expect_section": "Do you deliver internationally|Regional delivery fees and times|Do you ship abroad", "kind": "verbatim"}
+{"query": "tracking number", "expect_section": "Tracking an order", "kind": "rephrased"}
+{"query": "lost parcel", "expect_section": "Delayed or lost parcels", "kind": "verbatim"}
+{"query": "gift card expiry", "expect_section": "How do gift cards work", "kind": "verbatim"}
+{"query": "final sale", "expect_section": "Items that cannot be returned", "kind": "rephrased"}
+{"query": "power bank capacity", "expect_section": "Portable Power Bank", "kind": "rephrased"}
+{"query": "package never arrived", "expect_section": "Delayed or lost parcels", "kind": "rephrased"}
+{"query": "too small", "expect_section": "Can I exchange an item|Policy > Exchanges", "kind": "rephrased"}
+{"query": "billing document", "expect_section": "Can I get an invoice", "kind": "rephrased"}
+{"query": "smashed in transit", "expect_section": "Damaged or wrong items", "kind": "rephrased"}
+{"query": "reimbursement", "expect_section": "How long does a refund take|Refund timing", "kind": "rephrased"}
+{"query": "overseas shipping", "expect_section": "Do you deliver internationally", "kind": "rephrased"}
+{"query": "undo purchase", "expect_section": "How do I cancel my order|Order changes and cancellations", "kind": "rephrased"}
+{"query": "faulty headphones", "expect_section": "What warranty do your products have|Warranty claims", "kind": "rephrased"}
+{"query": "shipment status", "expect_section": "Tracking an order", "kind": "rephrased"}
+{"query": "voucher validity", "expect_section": "How do gift cards work", "kind": "rephrased"}
 {"query": "stock price", "expect_section": null}
 {"query": "weather forecast", "expect_section": null}
 {"query": "football results", "expect_section": null}

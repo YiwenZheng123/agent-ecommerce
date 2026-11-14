@@ -22,10 +22,10 @@ help:
 	@echo make kb-rebuild    - drop Milvus and knowledge_chunks and rebuild everything (keeps staging)
 	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
-	@echo make eval-prompt   - run the prompt behavior eval only
+	@echo make eval-prompt   - run the prompt behavior eval only (query_faq is real: needs MySQL, Milvus, GPU)
 	@echo make eval-tool     - run the tool-selection eval only
 	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
-	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls) and the dedup probe
+	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
 
@@ -64,7 +64,6 @@ eval-kb:
 
 eval-kb-mining:
 	uv run python -m evals.run_kb_mining_eval
-	uv run python -m evals.run_kb_dedup_probe
 
 eval-kb-dedup:
 	uv run python -m evals.run_kb_dedup_probe

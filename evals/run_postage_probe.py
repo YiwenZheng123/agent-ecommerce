@@ -12,7 +12,7 @@ from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.retriever import KnowledgeRetriever
 from app.knowledge.vector_store import MilvusVectorStore
 from app.services.chat_service import TextDelta
-from evals.harness import build_eval_stack
+from evals.harness import build_eval_stack, require_knowledge
 
 QUESTION = "How much is postage?"
 RUNS = 5
@@ -23,15 +23,16 @@ async def main() -> int:
     settings = get_settings()
     print(f"model: {settings.llm_model}  question: {QUESTION!r}  runs: {RUNS}")
     # Retrieval needs the `done` knowledge rows, so use the real MySQL instead of the harness SQLite.
-    engine = create_engine_from_url(settings.database_url)
-    session_factory = make_session_factory(engine)
-    embedder = BgeM3Embedder(settings.embedding_model_dir, settings.embedding_device, settings.hf_home)
     store = MilvusVectorStore(
         settings.milvus_uri,
         settings.milvus_collection,
         BgeM3Embedder.dim,
         timeout=settings.tool_timeout_seconds,
     )
+    require_knowledge(store, settings)
+    engine = create_engine_from_url(settings.database_url)
+    session_factory = make_session_factory(engine)
+    embedder = BgeM3Embedder(settings.embedding_model_dir, settings.embedding_device, settings.hf_home)
     knowledge = KnowledgeRetriever(
         session_factory, embedder, store, top_k=settings.kb_top_k, min_score=settings.kb_min_score
     )
