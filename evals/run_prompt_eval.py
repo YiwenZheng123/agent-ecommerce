@@ -1,5 +1,6 @@
 """Prompt eval: runs the real model (full stream_turn, with tools) over evals/prompt_cases.jsonl
-for manual judging."""
+for manual judging. Chat data lives in a fresh in-memory SQLite per case; `query_faq` uses the real
+retriever (Docker MySQL + Milvus + GPU), so a built and vectorized KB is required."""
 
 import asyncio
 import json
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from app.core.config import get_settings
 from app.services.chat_service import TextDelta
-from evals.harness import build_eval_service
+from evals.harness import build_eval_service, build_real_knowledge
 
 CASES = Path(__file__).parent / "prompt_cases.jsonl"
 
@@ -19,8 +20,16 @@ async def main() -> None:
     print(f"model: {settings.llm_model}")
     lines = CASES.read_text(encoding="utf-8").splitlines()
     cases = [json.loads(line) for line in lines if line.strip()]
+    knowledge, engine = build_real_knowledge(settings)
+    try:
+        await _run(settings, cases, knowledge)
+    finally:
+        await engine.dispose()
+
+
+async def _run(settings, cases: list[dict], knowledge) -> None:
     for c in cases:
-        service, conversations = await build_eval_service(settings)  # fresh DB per case
+        service, conversations = await build_eval_service(settings, knowledge)  # fresh DB per case
         conversation_id = await conversations.create("eval-user")
         print(f"\n=== {c['id']} ===")
         for turn in c["turns"]:

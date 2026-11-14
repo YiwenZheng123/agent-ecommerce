@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.llm import get_chat_model
@@ -49,7 +49,29 @@ async def build_eval_stack(
     return service, ConversationRepository(session_factory), messages
 
 
-async def build_eval_service(settings: Settings) -> tuple[ChatService, ConversationRepository]:
-    """Build a ChatService on a fresh in-memory database (no Docker needed)."""
-    service, conversations, _ = await build_eval_stack(settings)
+async def build_eval_service(
+    settings: Settings, knowledge: KnowledgeRetriever | None = None
+) -> tuple[ChatService, ConversationRepository]:
+    """Build a ChatService on a fresh in-memory database (no Docker needed unless `knowledge` is real)."""
+    service, conversations, _ = await build_eval_stack(settings, knowledge=knowledge)
     return service, conversations
+
+
+def build_real_knowledge(settings: Settings) -> tuple[KnowledgeRetriever, AsyncEngine]:
+    """The production retriever: BGE-M3 on the GPU + Milvus + the `done` rows of the Docker MySQL.
+
+    The retriever has its own MySQL session factory, so the chat data can stay in the harness SQLite.
+    The caller disposes of the returned engine.
+    """
+    from app.knowledge.embedder import BgeM3Embedder
+    from app.knowledge.vector_store import MilvusVectorStore
+
+    engine = create_engine_from_url(settings.database_url)
+    embedder = BgeM3Embedder(settings.embedding_model_dir, settings.embedding_device, settings.hf_home)
+    store = MilvusVectorStore(
+        settings.milvus_uri, settings.milvus_collection, BgeM3Embedder.dim, timeout=settings.tool_timeout_seconds
+    )
+    knowledge = KnowledgeRetriever(
+        make_session_factory(engine), embedder, store, top_k=settings.kb_top_k, min_score=settings.kb_min_score
+    )
+    return knowledge, engine

@@ -1,0 +1,36 @@
+{"query": "postage", "expect_section": "What are the delivery charges"}
+{"query": "shipping fee", "expect_section": "What are the delivery charges"}
+{"query": "shipping cost", "expect_section": "What are the delivery charges"}
+{"query": "carriage fee", "expect_section": "What are the delivery charges"}
+{"query": "delivery fee", "expect_section": "What are the delivery charges"}
+{"query": "postage cost", "expect_section": "What are the delivery charges"}
+{"query": "shipping charges", "expect_section": "What are the delivery charges"}
+{"query": "free shipping", "expect_section": "What are the delivery charges|Regional delivery fees"}
+{"query": "return policy", "expect_section": "What is your return policy|Return window|Handling returns"}
+{"query": "send it back", "expect_section": "What is your return policy|Return window|How to start a return|deadline for sending an item back"}
+{"query": "return deadline", "expect_section": "What is your return policy|Return window|deadline for sending an item back"}
+{"query": "money back", "expect_section": "How long does a refund take|Refund timing"}
+{"query": "refund time", "expect_section": "How long does a refund take|Refund timing"}
+{"query": "broken on arrival", "expect_section": "Damaged or wrong items"}
+{"query": "wrong item", "expect_section": "Damaged or wrong items"}
+{"query": "swap size", "expect_section": "Can I exchange an item|Policy > Exchanges|swap a shirt"}
+{"query": "accidental damage", "expect_section": "What warranty do your products have|Warranty claims|headphone I dropped"}
+{"query": "warranty period", "expect_section": "What warranty do your products have|Warranty claims|Warranty summary"}
+{"query": "payment methods", "expect_section": "Which payment methods"}
+{"query": "PayPal", "expect_section": "Which payment methods"}
+{"query": "receipt", "expect_section": "Can I get an invoice|bill for my company"}
+{"query": "cancel order", "expect_section": "How do I cancel my order|Order changes and cancellations"}
+{"query": "change address", "expect_section": "How do I change my order|Order changes and cancellations"}
+{"query": "delivery time", "expect_section": "How long does delivery take|Regional delivery fees and times"}
+{"query": "ship abroad", "expect_section": "Do you deliver internationally|Regional delivery fees and times|Do you ship abroad"}
+{"query": "tracking number", "expect_section": "Tracking an order"}
+{"query": "lost parcel", "expect_section": "Delayed or lost parcels"}
+{"query": "gift card expiry", "expect_section": "How do gift cards work"}
+{"query": "final sale", "expect_section": "Items that cannot be returned"}
+{"query": "power bank capacity", "expect_section": "Portable Power Bank"}
+{"query": "stock price", "expect_section": null}
+{"query": "weather forecast", "expect_section": null}
+{"query": "football results", "expect_section": null}
+{"query": "pizza recipe", "expect_section": null}
+{"query": "price match", "expect_section": null}
+{"query": "store pickup", "expect_section": null}

@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     kb_min_score: float = Field(default=0.45, ge=0, le=1)
     kb_vectorize_batch: int = Field(default=32, gt=0)
     kb_mine_batch_size: int = Field(default=10, gt=0)
-    kb_dedup_threshold: float = Field(default=0.88, ge=0, le=1)
+    kb_dedup_threshold: float = Field(default=0.89, ge=0, le=1)
     kb_preload: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

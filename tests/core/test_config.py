@@ -118,7 +118,7 @@ def test_kb_defaults():
     assert s.kb_min_score == 0.45
     assert s.kb_vectorize_batch == 32
     assert s.kb_mine_batch_size == 10
-    assert s.kb_dedup_threshold == 0.88
+    assert s.kb_dedup_threshold == 0.89
     assert s.kb_preload is True
 
 

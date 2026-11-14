@@ -1,5 +1,19 @@
 -- ch03 seed history conversations for conversation mining (cli seed-history).
 -- Explicit conversation ids 900001-900030 keep them clear of real conversations. English only.
+-- Dedup groups (read by evals/run_kb_dedup_probe.py): the conversations of one group ask the same question
+-- in different words, so their mined pairs should merge into one knowledge item. `known` lists section_path
+-- fragments of the document chunks that already answer it (all ten topics are already in the KB).
+-- 900013-900024 (order lookups, chitchat, unanswered questions) should yield no pairs and are in no group.
+-- dedup-group delivery-charges: 900001 900002 900003 | known: What are the delivery charges; Regional delivery fees and times
+-- dedup-group return-window: 900004 900005 900006 | known: What is your return policy; Return window; Handling returns
+-- dedup-group refund-timing: 900007 900008 900009 | known: How long does a refund take; Refund timing and method
+-- dedup-group invoice: 900010 900011 900012 | known: Can I get an invoice
+-- dedup-group payment-methods: 900025 | known: Which payment methods
+-- dedup-group exchanges: 900026 | known: Can I exchange an item; Policy > Exchanges
+-- dedup-group warranty: 900027 | known: What warranty do your products have; Warranty claims
+-- dedup-group gift-cards: 900028 | known: How do gift cards work
+-- dedup-group international-delivery: 900029 | known: Do you deliver internationally
+-- dedup-group cancel-order: 900030 | known: How do I cancel my order; Order changes and cancellations
 INSERT INTO conversations (id, user_id, status, created_at, updated_at) VALUES (900001, 'seed-history-01', '已结束', '2026-10-01 15:00:00', '2026-10-01 15:00:00');
 INSERT INTO messages (conversation_id, role, content, tool_calls, tool_call_id, created_at) VALUES (900001, 'user', 'Hi, how much is postage?', NULL, NULL, '2026-10-01 15:01:00');
 INSERT INTO messages (conversation_id, role, content, tool_calls, tool_call_id, created_at) VALUES (900001, 'assistant', 'Standard delivery costs 4.99 USD. Orders over 50 USD qualify for free standard delivery.', NULL, NULL, '2026-10-01 15:02:00');
