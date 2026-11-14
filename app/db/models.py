@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -67,3 +67,72 @@ class Ticket(Base):
         default="待处理",
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+# Index names carry a table prefix where the DDL name would clash with another table's index in SQLite
+# (index names are database-global there). The MySQL tables come from db/init/03_knowledge.sql, which keeps
+# the original names; the ORM only creates these tables on SQLite.
+class KnowledgeChunk(Base):
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        Index("idx_kc_category", "category"),
+        Index("idx_kc_vectorize_status", "vectorize_status"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(String(255))
+    questions: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    section_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    is_key_clause: Mapped[bool] = mapped_column(Boolean, server_default=text("0"), default=False)
+    prev_chunk_id: Mapped[int | None] = mapped_column(
+        FK_TYPE, ForeignKey("knowledge_chunks.id", name="fk_chunks_prev", ondelete="SET NULL"), nullable=True
+    )
+    next_chunk_id: Mapped[int | None] = mapped_column(
+        FK_TYPE, ForeignKey("knowledge_chunks.id", name="fk_chunks_next", ondelete="SET NULL"), nullable=True
+    )
+    vector_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    vectorize_status: Mapped[str] = mapped_column(
+        Enum("pending", "done", native_enum=True, name="vectorize_status"),
+        server_default="pending",
+        default="pending",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class QaExtractionStaging(Base):
+    __tablename__ = "qa_extraction_staging"
+    __table_args__ = (
+        Index("idx_staging_batch_no", "batch_no"),
+        Index("idx_staging_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
+    batch_no: Mapped[str] = mapped_column(String(64))
+    source_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(
+        Enum("extracted", "kept", "discarded", native_enum=True, name="staging_status"),
+        server_default="extracted",
+        default="extracted",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class QaMinedConversation(Base):
+    __tablename__ = "qa_mined_conversations"
+    __table_args__ = (Index("idx_mined_batch_no", "batch_no"),)
+
+    conversation_id: Mapped[int] = mapped_column(
+        FK_TYPE,
+        ForeignKey("conversations.id", name="fk_mined_conversation", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    batch_no: Mapped[str] = mapped_column(String(64))
+    pair_count: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    mined_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

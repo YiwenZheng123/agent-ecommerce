@@ -1,16 +1,17 @@
-# E-Commerce Customer-Service Chat Backend (Chapter 2: Function Calling)
+# E-Commerce Customer-Service Chat Backend (Chapter 3: Knowledge Base / RAG)
 
 A FastAPI + LangChain + SQLAlchemy (async) backend for an English-language e-commerce support agent.
 It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), stores
 conversations in MySQL, lets the model call tools (orders, logistics, products, FAQ, tickets) in a
 single tool round per turn, streams replies and tool progress over SSE, and can extract a structured
-after-sales ticket from free text.
+after-sales ticket from free text. Chapter 3 adds a knowledge base: policy documents and mined
+conversation Q&A are chunked, embedded with BGE-M3 into Milvus, and `query_faq` now retrieves from it.
 
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/health` | Liveness check. |
+| GET | `/health` | Liveness check: `{"status": "ok", "knowledge": ...}`. `status` is always `"ok"`; `knowledge` is `ok` (Milvus reachable and holds vectors), `empty` (reachable but no vectors: run the chapter 3 setup steps), `unavailable` (Milvus down) or `not_loaded` (the store was not created in this process, e.g. `KB_PRELOAD=false`). |
 | POST | `/api/chat/stream` | Body `{"conversation_id": null or int, "user_id": "...", "message": "..."}`. `conversation_id: null` starts a new conversation; an unknown or foreign conversation returns 404 before streaming. SSE frames: `event: conversation` `{"conversation_id"}` first, then any of `data: {"delta"}` (text) and `event: tool` `{"call_id", "name", "status": "running" or "done", "ok"}`, and finally `event: done` `{"conversation_id"}`. On upstream failure an `event: error` `{"error"}` is sent instead of `done` and the turn is not saved. |
 | POST | `/api/extract` | Body `{"text": "..."}`. Returns an `AfterSalesTicket` JSON: `order_id`, `request_type`, `expected_solution`, `reason`, `missing_fields`. |
 
@@ -21,16 +22,16 @@ after-sales ticket from free text.
 | `query_order` | Look up an order by order ID or phone number. |
 | `query_logistics` | Shipping status and tracking events for an order. |
 | `query_product` | Search products by keyword and/or category (max `TOOL_MAX_RESULTS` rows, then `truncated`). |
-| `query_faq` | Keyword search over store policies (returns, refunds, payment, delivery charges). |
+| `query_faq` | Semantic search over the knowledge base (same `keyword` input and output contract as chapter 2; the keyword is turned into a vector query). |
 | `create_ticket` | Open a support ticket (`after_sales`, `complaint` or `inquiry`); only when the customer explicitly asks. |
 
-Orders, logistics and products are deterministic mock data; FAQ entries and tickets live in MySQL.
+Orders, logistics and products are deterministic mock data; tickets live in MySQL. FAQ answers come from the knowledge base (MySQL `knowledge_chunks` + Milvus), not from the chapter 2 MySQL `faq` table.
 Handy inputs for trying them out:
 
 - Orders `1001`-`1020`; the phone number is `"1380000"` + the order ID (order 1001 is `13800001001`). Order 1001 is always in transit.
 - Order lookups are scoped to the requesting `user_id`. Orders `1001`-`1010` are shared demo orders that every user owns; `1011`-`1020` belong to `customer-a` (odd IDs) and `customer-b` (even IDs). Asking for someone else's order, by order ID or phone, gets the same `found: false` reply as an unknown order, so order IDs cannot be probed. Try `"user_id": "customer-a"` with order 1011.
 - `electronics` has 14 products, so `Show me your electronics` shows the more-than-10 truncation.
-- FAQ: `What is your return policy?` hits; `How much is postage?` misses on purpose (the delivery-charges FAQ avoids the words "shipping" and "postage"), which motivates retrieval in the next chapter.
+- FAQ: `What is your return policy?` and `How much is postage?` both hit through the knowledge base (in chapter 2 the postage question missed on purpose; retrieval fixes it). Chinese questions work too: the model extracts an English keyword first (`邮费是多少` -> `postage`).
 
 ## Setup
 
@@ -41,6 +42,94 @@ Copy-Item .env.example .env
 make db-up    # start the Docker MySQL (schema and seed data are loaded from db/init)
 # the container publishes host port 3307 (not 3306), so it does not clash with a local MySQL on 3306
 ```
+
+## Chapter 3 setup (knowledge base)
+
+Caches and temporary files stay off the C: drive: the uv cache (`F:/caches/uv`, `[tool.uv] cache-dir` in
+`pyproject.toml`), the Hugging Face cache (`HF_HOME=F:/caches/huggingface`), the BGE-M3 model (`F:/models/bge-m3`) and
+pytest's `tmp_path` (`--basetemp=.scratch/pytest` in the pytest `addopts`). Other tools still use `%TEMP%`, so set it for
+the session before running `uv` / `pytest`: `$env:TEMP='F:\caches\tmp'; $env:TMP='F:\caches\tmp'`.
+
+1. Start Docker Desktop first.
+2. `make db-up` starts MySQL and Milvus Standalone (with its etcd and MinIO) and waits until both are healthy.
+   Milvus is published on host port 19531 (gRPC/HTTP) and 9092 (health), so it does not clash with other Milvus instances on 19530/9091.
+3. Download the BGE-M3 model into `F:/models/bge-m3` with `make kb-model`.
+4. Check Milvus: `uv run python -c "from pymilvus import MilvusClient; print(MilvusClient(uri='http://127.0.0.1:19531').list_collections())"`
+5. `make kb-init-db` creates the knowledge tables. Required when upgrading a chapter 2 database: `db/init` only runs on a
+   fresh MySQL volume. Until it has run, `/api/kb/*` answers 503 "Knowledge tables are missing" and the CLI exits with code 5.
+6. `make kb-build` chunks `data/kb` into `knowledge_chunks` (pending).
+7. `make kb-vectorize` embeds the pending chunks into Milvus. Until then `query_faq` finds nothing: `/health` reports
+   `"knowledge": "empty"` and the server logs a warning at startup.
+
+The new `.env` variables (`MILVUS_URI`, `KB_*`, `EMBEDDING_*`) are documented in `.env.example`.
+
+## Chapter 3: knowledge base
+
+### Architecture
+
+```mermaid
+flowchart LR
+  M[data/kb/*.md + manual entries] --> C[chunker<br/>heading sections, tables atomic]
+  H[conversations] --> MN[mining<br/>LLM extract, privacy guard, dedup]
+  MN --> C
+  C -->|pending| MY[(MySQL knowledge_chunks<br/>source of truth)]
+  MY -->|vectorize: batch of 32| E[BGE-M3 on GPU]
+  E --> MV[(Milvus collection knowledge<br/>id + 1024-d vector, COSINE HNSW)]
+  MY -->|status done| MY
+  Q[query_faq / POST /api/kb/search] --> E
+  E -->|top_k, KB_MIN_SCORE floor| MV
+  MV -->|chunk ids| MY
+  MY -->|question, answer, category| Q
+```
+
+MySQL is the source of truth (`pending` -> `done`, `vector_id = str(id)`); Milvus only stores the chunk id and the vector.
+Vectorizing is idempotent by primary key and resumable: interrupt it at any point (Ctrl+C, crash) and run it again, it
+only embeds what is still `pending`. `status` reconciles the two stores (`consistent` means pending 0 and done == Milvus count).
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `make kb-init-db` | Create the knowledge tables on the running MySQL (skips existing ones). |
+| `make kb-model` | Download BGE-M3 into `F:/models/bge-m3`. |
+| `make kb-preview` | Dry run: list materials with chunk counts (no database). |
+| `make kb-build` | Add new chunks from `data/kb` materials and manual entries to `knowledge_chunks` as `pending`. It only adds: after editing or removing a material it reports "N chunk(s) no longer match any material"; run `make kb-rebuild` to remove them. |
+| `make kb-vectorize` | Embed pending chunks into Milvus (`--limit N` on the CLI stops after N chunks to simulate an interruption). |
+| `make kb-status` | MySQL / Milvus reconciliation (`total, pending, done, key clauses, milvus, consistent`). When nothing is pending but `done` differs from the Milvus count, it suggests `make kb-rebuild` (vectorizing cannot fix that). |
+| `make kb-mine` | Seed history once, mine conversations (real LLM calls), dedupe, promote, vectorize. |
+| `make kb-rebuild` | Drop Milvus and `knowledge_chunks`, rebuild everything (staging tables are kept, kept mined rows are re-promoted). |
+| `make eval-kb` | Retrieval eval (Recall@k, MRR) and `KB_MIN_SCORE` sweep. |
+| `make eval-kb-mining` / `make eval-kb-dedup` | Mining prompt eval / dedup threshold probe. |
+| `make eval-tool` / `make eval-prompt` | Tool-selection and prompt-behavior evals (the prompt eval now exercises the real `query_faq`). |
+
+The CLI is `uv run python -m app.knowledge.cli {preview [--show FILE]|build|vectorize [--limit N]|status|seed-history|mine [--seed]|rebuild --yes}`.
+Exit codes: 0 ok, 1 unexpected error or MySQL down, 2 usage error (including `preview --show` of a missing or invalid file),
+3 another knowledge-base task is running, 4 Milvus unreachable, 5 knowledge tables missing (run `make kb-init-db`).
+Tests: `uv run pytest` (unit), `make test-kb-real` = `uv run pytest -m "mysql or milvus or gpu"` (needs Docker and the GPU;
+the real-backend pipeline test uses a throwaway MySQL schema and a temporary Milvus collection, never the dev data).
+
+### The `/kb` admin page
+
+Open <http://127.0.0.1:8000/kb> (server must be running). Sections: Overview (counts and the consistency badge),
+Source materials (chunk counts, preview, **Add new chunks** — only adds; it reports chunks of edited or removed files, which **Rebuild everything** removes), Manual entry (paste a Markdown entry, preview its chunks, add it),
+Conversation mining (seed history, run mining, show staging rows), Vectorization (**Vectorize pending** with an optional limit,
+**Rebuild everything**), and a search box for self-testing retrieval (the same call as `POST /api/kb/search {"query", "top_k"}`).
+The page is driven by `/api/kb/*` (`status`, `materials`, `build`, `vectorize`, `manual`, `seed-history`, `mine`, `staging`, `search`, `rebuild`).
+
+Acceptance (see `dev-notes/ch03-demo-output.txt`): asking `邮费是多少` or `How much is postage?` triggers `query_faq` and the answer
+states 4.99 USD with free delivery over 50 USD; `POST /api/kb/search {"query": "postage"}` returns the delivery-charges chunk first.
+After an interrupted rebuild or vectorize, `make kb-status` shows `pending > 0, consistent no`; one **Vectorize pending** click
+(or `make kb-vectorize`) brings it back to `pending 0, consistent yes`.
+
+### Known limitations
+
+- New messages in a conversation that was already mined are not re-mined; each conversation is mined once.
+- `/kb` and `/api/kb/*` have no authentication (admin tooling for local use; do not expose the port).
+- Retrieval is dense-only (single route: BGE-M3 dense vectors, no sparse/BM25 or reranker).
+- The mining privacy guard is a strict heuristic: it errs on the side of discarding Q&A that look like they contain personal data.
+- The `KB_MIN_SCORE=0.45` floor is a trade-off: a few off-topic queries still pass (`store pickup`, `weather forecast`, `price match` in the eval) and 2 of 40 rephrased in-KB queries are dropped (`too small`, `smashed in transit`). The eval sweep recommends 0.48 for stricter blocking at the same in-KB recall.
+- Mining assumes a single runner: a second `mine` is rejected as busy within one process (the API server or one CLI run). The lock is per process, so don't run CLI and API mining at the same time.
+- Conversations of the eval harness (`user_id` `eval-user`) are never mined.
 
 ## Run
 
@@ -57,8 +146,9 @@ make db-up       # start the Docker MySQL and wait until healthy
 make dev         # server with auto-reload
 make test        # unit tests (in-memory SQLite, no upstream calls)
 make test-mysql  # tests that need the Docker MySQL
+make test-kb-real # tests that need Docker MySQL, Milvus or the GPU
 make eval        # tool, extraction and prompt evals (real upstream, costs API calls)
-make demo        # acceptance calls (server must be running)
+make demo        # acceptance calls, ch02 and ch03 (server must be running)
 make help        # list all targets
 ```
 
@@ -72,6 +162,14 @@ With MySQL up (`make db-up`) and the server running on port 8000, from the repo 
 powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
 ```
 
+The script ends with a chapter 3 section (needs the KB built and vectorized, and BGE-M3 on the GPU): the Chinese postage question (`scripts/payloads/chat_postage_zh.json`), `How much is postage?` again, `POST /api/kb/search` (`scripts/payloads/kb_search_postage.json`) and `GET /api/kb/status`. Note that the headline `postage` query scores 0.491 against the `KB_MIN_SCORE` floor of 0.45, so it passes with little margin.
+
+To reproduce an interrupted vectorize without hand-timing Ctrl+C, see `scripts/kb_interrupt_demo.py` (slows embedding and sends SIGINT in-process). In PowerShell, from the repo root:
+
+```powershell
+$env:KB_VECTORIZE_BATCH='2'; $env:PYTHONPATH='.'; uv run python scripts/kb_interrupt_demo.py 20 vectorize
+```
+
 It prints the raw SSE for the three acceptance phrases (uses `curl.exe`, not the PowerShell `curl` alias), then runs the extraction call:
 
 ```powershell
@@ -81,7 +179,7 @@ curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: a
 # 2) "What is your return policy?" -> query_faq hits the "return" FAQ
 curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_faq.json"
 
-# 3) "How much is postage?" -> the FAQ keyword search misses (or the model asks a clarifying question first)
+# 3) "How much is postage?" -> answered from the knowledge base (4.99 USD, free over 50 USD)
 curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage.json"
 
 # 4) Structured extraction: order_id == "ORD-20261105-7781", request_type == "reissue"
@@ -93,6 +191,8 @@ curl.exe -s -X POST http://127.0.0.1:8000/api/extract -H "Content-Type: applicat
 ```powershell
 uv run pytest                              # unit tests (no real upstream calls)
 uv run pytest -m mysql                     # tests that need the Docker MySQL (make db-up)
+uv run pytest -m milvus                    # tests that need the Docker Milvus (make db-up)
+uv run pytest -m gpu                       # tests that need the local BGE-M3 on CUDA
 uv run python -m evals.run_tool_eval       # tool selection (first call only); exit 1 below 0.9 accuracy
 uv run python -m evals.run_extract_eval    # extraction eval, calls the real upstream
 uv run python -m evals.run_prompt_eval     # prompt behavior eval (full turns with tools), judged manually

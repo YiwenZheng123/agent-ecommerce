@@ -1,12 +1,15 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.deps import get_engine
-from app.api.routes import chat, extract, health
+from app.api.deps import get_embedder, get_engine, get_vector_store
+from app.api.routes import chat, extract, health, kb
+from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -14,7 +17,18 @@ WEB_DIR = Path(__file__).parent / "web"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if get_settings().kb_preload:
+        # Load BGE-M3 up front; a missing/broken model fails startup (fail fast).
+        await asyncio.to_thread(get_embedder)
+        # Creating the store does not connect: a down Milvus never blocks startup.
+        store = get_vector_store()
+        # Warn about an empty knowledge base in the background, so a down Milvus never delays startup.
+        check = asyncio.create_task(warn_if_knowledge_empty(store))
+    else:
+        check = None
     yield
+    if check is not None and not check.done():
+        check.cancel()
     if get_engine.cache_info().currsize:
         await get_engine().dispose()
 
@@ -25,6 +39,12 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(chat.router)
     app.include_router(extract.router)
+    app.include_router(kb.router)
+
+    @app.get("/kb", include_in_schema=False)
+    async def kb_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "kb.html", media_type="text/html")
+
     # Chat UI at "/". Mounted last so the API routes above take precedence.
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app

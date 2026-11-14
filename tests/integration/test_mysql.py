@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import func, select, text
@@ -7,6 +9,7 @@ from app.db.models import Faq
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.repositories.tickets import TicketRepository
+from tests.integration.conftest import DEFAULT_DATABASE_URL
 
 pytestmark = pytest.mark.mysql
 
@@ -82,3 +85,18 @@ async def test_message_round_trip_mysql(mysql_session_factory, created_conversat
     assert history[1].tool_calls[0]["args"] == {"order_id": "1001"}
     assert history[2].tool_call_id == "call_1"
     assert history[3].content == "It is in transit."
+
+
+async def test_kb_init_db_idempotent(mysql_engine):
+    from scripts.kb_init_db import main as kb_init_db
+
+    url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
+    await kb_init_db(url)
+    second = await kb_init_db(url)
+    assert second["created"] == []
+    assert sorted(second["skipped"]) == ["knowledge_chunks", "qa_extraction_staging", "qa_mined_conversations"]
+    async with mysql_engine.connect() as conn:
+        tables = {row[0] for row in await conn.execute(text("SHOW TABLES"))}
+        assert {"knowledge_chunks", "qa_extraction_staging", "qa_mined_conversations"} <= tables
+        ddl = (await conn.execute(text("SHOW CREATE TABLE knowledge_chunks"))).one()[1]
+    assert "fk_chunks_prev" in ddl

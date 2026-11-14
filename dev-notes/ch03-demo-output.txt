@@ -1,0 +1,479 @@
+# Chapter 3 acceptance demo output (2026-11-13). Real stack: Docker MySQL 3307 + Milvus 19531, BGE-M3 on GPU, real LLM.
+# Acceptance 1 = A1a-A1c (chat SSE + /api/kb/search). Acceptance 2 = A2-1..A2-16 (rebuild / interrupt / vectorize / consistency).
+# Note on A2-3, A2-11, A2-13: a full rebuild takes only a few seconds on the GPU, so a hand-timed Ctrl+C is not reliable.
+# scripts/kb_interrupt_demo.py (committed) runs the REAL CLI with each embedding batch slowed to ~1.5s (KB_VECTORIZE_BATCH=2)
+# and raises SIGINT in the process after N seconds - the same signal Ctrl+C delivers. Everything else is the shipped code.
+# A real console Ctrl+C delivered through `uv run` was not exercised; the in-process SIGINT path was.
+
+=== A1a) Chinese question 邮费是多少: expect a query_faq tool frame, answer with 4.99 USD and free over 50 USD ===
+event: conversation
+data: {"conversation_id": 900039}
+
+event: tool
+data: {"call_id": "call_00_JB5kfpcRpD7ZVljtLUjO8342", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_JB5kfpcRpD7ZVljtLUjO8342", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " is"}
+
+data: {"delta": " "}
+
+data: {"delta": "4"}
+
+data: {"delta": "."}
+
+data: {"delta": "99"}
+
+data: {"delta": " USD"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " orders"}
+
+data: {"delta": " over"}
+
+data: {"delta": " "}
+
+data: {"delta": "50"}
+
+data: {"delta": " USD"}
+
+data: {"delta": " qualify"}
+
+data: {"delta": " for"}
+
+data: {"delta": " free"}
+
+data: {"delta": " standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": "."}
+
+data: {"delta": " International"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " charges"}
+
+data: {"delta": " are"}
+
+data: {"delta": " shown"}
+
+data: {"delta": " at"}
+
+data: {"delta": " checkout"}
+
+data: {"delta": "."}
+
+data: {"delta": " Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " with"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 900039}
+
+
+=== A1b) How much is postage? ===
+event: conversation
+data: {"conversation_id": 900040}
+
+event: tool
+data: {"call_id": "call_00_jc1YjgmOe87nRXeRcYsw5760", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_jc1YjgmOe87nRXeRcYsw5760", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " is"}
+
+data: {"delta": " "}
+
+data: {"delta": "4"}
+
+data: {"delta": "."}
+
+data: {"delta": "99"}
+
+data: {"delta": " USD"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " orders"}
+
+data: {"delta": " over"}
+
+data: {"delta": " "}
+
+data: {"delta": "50"}
+
+data: {"delta": " USD"}
+
+data: {"delta": " qualify"}
+
+data: {"delta": " for"}
+
+data: {"delta": " free"}
+
+data: {"delta": " standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": "."}
+
+data: {"delta": " Domestic"}
+
+data: {"delta": " standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " takes"}
+
+data: {"delta": " "}
+
+data: {"delta": "3"}
+
+data: {"delta": "\u2013"}
+
+data: {"delta": "5"}
+
+data: {"delta": " business"}
+
+data: {"delta": " days"}
+
+data: {"delta": ";"}
+
+data: {"delta": " international"}
+
+data: {"delta": " orders"}
+
+data: {"delta": " take"}
+
+data: {"delta": " "}
+
+data: {"delta": "7"}
+
+data: {"delta": "\u2013"}
+
+data: {"delta": "14"}
+
+data: {"delta": " business"}
+
+data: {"delta": " days"}
+
+data: {"delta": ","}
+
+data: {"delta": " with"}
+
+data: {"delta": " the"}
+
+data: {"delta": " charge"}
+
+data: {"delta": " shown"}
+
+data: {"delta": " at"}
+
+data: {"delta": " checkout"}
+
+data: {"delta": ".\n\n"}
+
+data: {"delta": "Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " help"}
+
+data: {"delta": " with"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": ","}
+
+data: {"delta": " such"}
+
+data: {"delta": " as"}
+
+data: {"delta": " an"}
+
+data: {"delta": " order"}
+
+data: {"delta": " or"}
+
+data: {"delta": " a"}
+
+data: {"delta": " specific"}
+
+data: {"delta": " product"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 900040}
+
+
+=== A1c) POST /api/kb/search postage top_k=5 ===
+[
+  {
+    "id": 147,
+    "category": "Shopping FAQ > Delivery",
+    "questions": "What are the delivery charges?\nHow much is postage?\nHow much does shipping cost?",
+    "answer": "Standard delivery costs 4.99 USD. Orders over 50 USD qualify for free standard delivery.",
+    "section_path": "Shopping FAQ > Delivery > What are the delivery charges?",
+    "content_type": "faq",
+    "is_key_clause": true,
+    "score": 0.49082234501838684
+  },
+  {
+    "id": 132,
+    "category": "Acme Store After-Sales Service Manual",
+    "questions": "Delayed or lost parcels",
+    "answer": "If a parcel has not arrived after the maximum delivery time for its region, ask the customer to wait one more business day and then open a carrier investigation. The investigation takes up to 5 business days. If the parcel is confirmed lost, offer the customer a free replacement or a full refund including the delivery charge. Never ask the customer to pay again for a replacement.",
+    "section_path": "Acme Store After-Sales Service Manual > Delayed or lost parcels",
+    "content_type": "manual",
+    "is_key_clause": true,
+    "score": 0.4756297767162323
+  },
+  {
+    "id": 168,
+    "category": "Acme Store Returns and Refunds Policy",
+    "questions": "How to start a return",
+    "answer": "Once the parcel reaches our warehouse the team inspects it, usually within two business days, and you receive an email confirming whether the return was accepted. If anything is missing from the parcel, we will contact you before making a decision.",
+    "section_path": "Acme Store Returns and Refunds Policy > How to start a return",
+    "content_type": "policy",
+    "is_key_clause": true,
+    "score": 0.4668535888195038
+  },
+  {
+    "id": 126,
+    "category": "Acme Store After-Sales Service Manual",
+    "questions": "Regional delivery fees and times",
+    "answer": "| Region | Destination | Standard delivery time |\n|---|---|---|\n| United States | Northeast | 3-5 business days |\n| United States | Southeast | 3-5 business days |\n| United States | Midwest | 3-5 business days |\n| United States | Southwest | 3-5 business days |\n| United States | West Coast | 3-5 business days |\n| United States | Alaska and Hawaii | 3-5 business days |",
+    "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times",
+    "content_type": "manual",
+    "is_key_clause": true,
+    "score": 0.46640118956565857
+  },
+  {
+    "id": 175,
+    "category": "Acme Store Returns and Refunds Policy",
+    "questions": "Damaged or wrong items",
+    "answer": "If your order arrives damaged, defective or is not what you ordered, contact support within 7 days of delivery with your order number and photos of the item and the packaging. We will either send a replacement at no cost or refund the item in full, including the original delivery charges. You do not need to pay for the return shipping in these cases.",
+    "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items",
+    "content_type": "policy",
+    "is_key_clause": true,
+    "score": 0.4591578543186188
+  }
+]
+
+##################### Acceptance 2 #####################
+
+
+=== A2-1) make kb-rebuild (full rebuild: drops Milvus + knowledge_chunks, re-ingests, vectorizes everything) ===
+$ make kb-rebuild
+uv run python -m app.knowledge.cli rebuild --yes
+rebuild: docs_inserted 53, mined_inserted 7, vectorized 60, remaining 0
+[exit 0]
+
+=== A2-2) make kb-status after a complete rebuild ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 0, done 60, key clauses 31, milvus 60, consistent yes
+[exit 0]
+
+
+=== A2-3) rebuild interrupted with Ctrl+C (SIGINT 25s in; embedding slowed to ~1.5s/batch so the window is reliable) ===
+$ KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 25 rebuild --yes
+^C interrupted
+[exit 130]
+
+=== A2-4) make kb-status (expect pending > 0, consistent no) ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 50, done 10, key clauses 31, milvus 10, consistent no
+[exit 0]
+
+=== A2-5) uv run python -m app.knowledge.cli vectorize --limit 10 (simulated interruption: stops after 10 chunks) ===
+$ uv run python -m app.knowledge.cli vectorize --limit 10
+vectorize: processed 10, remaining 40
+[exit 0]
+
+=== A2-6) make kb-status (still pending > 0, consistent no) ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 40, done 20, key clauses 31, milvus 20, consistent no
+[exit 0]
+
+=== A2-7) GET /api/kb/status ===
+$ curl -s http://127.0.0.1:8000/api/kb/status
+{"total":60,"pending":40,"done":20,"key_clauses":31,"milvus_count":20,"consistent":false,"mining_status":{"extracted":0,"kept":7,"discarded":17,"batches":5,"mined_conversations":41,"empty_conversations":17}}
+
+=== A2-8) POST /api/kb/vectorize (the Vectorize pending button) ===
+$ curl -s -X POST http://127.0.0.1:8000/api/kb/vectorize -H 'Content-Type: application/json' -d '{"limit": null}'
+{"processed":40,"remaining":0,"log":["vectorize: processed 40, remaining 0"]}
+
+=== A2-9) GET /api/kb/status ===
+$ curl -s http://127.0.0.1:8000/api/kb/status
+{"total":60,"pending":0,"done":60,"key_clauses":31,"milvus_count":60,"consistent":true,"mining_status":{"extracted":0,"kept":7,"discarded":17,"batches":5,"mined_conversations":41,"empty_conversations":17}}
+
+=== A2-10) make kb-status ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 0, done 60, key clauses 31, milvus 60, consistent yes
+
+
+=== A2-11) Ctrl+C variant, setup: rebuild interrupted early (leaves most chunks pending) ===
+$ KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 22 rebuild --yes
+^C interrupted
+[exit 130]
+
+=== A2-12) make kb-status ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 56, done 4, key clauses 31, milvus 4, consistent no
+[exit 0]
+
+=== A2-13) Ctrl+C during make kb-vectorize (SIGINT 20s in; same slowed embedding) ===
+$ KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 20 vectorize
+^C interrupted
+[exit 130]
+
+=== A2-14) make kb-status (pending > 0 after the interrupt) ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 50, done 10, key clauses 31, milvus 10, consistent no
+[exit 0]
+
+=== A2-15) make kb-vectorize (normal speed, re-run completes the remainder) ===
+$ make kb-vectorize
+uv run python -m app.knowledge.cli vectorize
+pre tokenize:   0%|          | 0/1 [00:00<?, ?it/s]pre tokenize: 100%|██████████| 1/1 [00:00<00:00, 399.99it/s]
+Inference Embeddings:   0%|          | 0/1 [00:00<?, ?it/s]Inference Embeddings: 100%|██████████| 1/1 [00:00<00:00, 34.48it/s]
+vectorize: processed 50, remaining 0
+[exit 0]
+
+=== A2-16) make kb-status (pending 0, consistent yes) ===
+$ make kb-status
+uv run python -m app.knowledge.cli status
+total 60, pending 0, done 60, key clauses 31, milvus 60, consistent yes
+[exit 0]
+
+
+##################### Step 4: full test run and retrieval eval #####################
+$ uv run pytest
+295 passed, 9 deselected in 8.61s
+$ uv run pytest -m "mysql or milvus or gpu"
+9 passed, 295 deselected in 26.35s
+$ make eval-kb
+uv run python -m evals.run_kb_eval
+KB: done 60, pending 0, milvus 60, consistent yes; KB_CHUNK_MAX_CHARS=400
+
+query                 kind       rank   top1    hit  top-1 chunk
+postage               verbatim      1  0.491  0.491  Shopping FAQ > Delivery > What are the delivery charges?
+shipping fee          rephrased     1  0.675  0.675  Shopping FAQ > Delivery > What are the delivery charges?
+shipping cost         verbatim      1  0.670  0.670  Shopping FAQ > Delivery > What are the delivery charges?
+carriage fee          rephrased     1  0.522  0.522  Shopping FAQ > Delivery > What are the delivery charges?
+delivery fee          rephrased     1  0.704  0.704  Shopping FAQ > Delivery > What are the delivery charges?
+postage cost          verbatim      1  0.657  0.657  Shopping FAQ > Delivery > What are the delivery charges?
+shipping charges      verbatim      1  0.674  0.674  Shopping FAQ > Delivery > What are the delivery charges?
+free shipping         rephrased     1  0.580  0.580  Shopping FAQ > Delivery > What are the delivery charges?
+return policy         verbatim      2  0.666  0.640  Acme Store Returns and Refunds Policy > Scope of this policy
+send it back          verbatim      1  0.591  0.591  Acme Store Returns and Refunds Policy > How to start a return
+return deadline       verbatim      1  0.675  0.675  What's the deadline for sending an item back?
+money back            verbatim      1  0.604  0.604  Shopping FAQ > Refunds > How long does a refund take?
+refund time           verbatim      1  0.728  0.728  Shopping FAQ > Refunds > How long does a refund take?
+broken on arrival     rephrased     2  0.491  0.482  Acme Store After-Sales Service Manual > Delayed or lost parcels
+wrong item            verbatim      1  0.508  0.508  Acme Store Returns and Refunds Policy > Damaged or wrong items
+swap size             verbatim      1  0.536  0.536  Can I swap a shirt for a different size?
+accidental damage     verbatim      1  0.544  0.544  Shopping FAQ > Warranty > What warranty do your products have?
+warranty period       rephrased     1  0.681  0.681  Acme Store After-Sales Service Manual > Warranty claims
+payment methods       verbatim      1  0.715  0.715  Shopping FAQ > Payment > Which payment methods do you accept?
+PayPal                verbatim      1  0.578  0.578  Shopping FAQ > Payment > Which payment methods do you accept?
+receipt               verbatim      1  0.662  0.662  Shopping FAQ > Invoice > Can I get an invoice for my purchase?
+cancel order          verbatim      1  0.708  0.708  Shopping FAQ > Orders > How do I cancel my order?
+change address        verbatim      1  0.588  0.588  Shopping FAQ > Orders > How do I change my order after placing it?
+delivery time         verbatim      1  0.694  0.694  Shopping FAQ > Delivery > How long does delivery take?
+ship abroad           verbatim      1  0.579  0.579  Do you ship abroad?
+tracking number       rephrased     1  0.654  0.654  Acme Store After-Sales Service Manual > Tracking an order
+lost parcel           verbatim      1  0.640  0.640  Acme Store After-Sales Service Manual > Delayed or lost parcels
+gift card expiry      verbatim      1  0.744  0.744  Shopping FAQ > Gift Cards > How do gift cards work?
+final sale            rephrased     1  0.538  0.538  Acme Store Returns and Refunds Policy > Items that cannot be returned
+power bank capacity   rephrased     1  0.656  0.656  Acme Store Product Specifications > Portable Power Bank 20000mAh
+package never arrived rephrased     1  0.605  0.605  Acme Store After-Sales Service Manual > Delayed or lost parcels
+too small             rephrased     4  0.427  0.402  Acme Store Product Specifications > Bluetooth Speaker Mini
+billing document      rephrased     2  0.587  0.511  I need a bill for my company expenses, how do I get one?
+smashed in transit    rephrased     1  0.370  0.370  Acme Store Returns and Refunds Policy > Damaged or wrong items
+reimbursement         rephrased     1  0.529  0.529  Shopping FAQ > Refunds > How long does a refund take?
+overseas shipping     rephrased     2  0.637  0.595  Do you ship abroad?
+undo purchase         rephrased     1  0.566  0.566  Shopping FAQ > Orders > How do I cancel my order?
+faulty headphones     rephrased     4  0.581  0.505  Does the warranty cover a headphone I dropped?
+shipment status       rephrased     2  0.622  0.617  Do you ship abroad?
+voucher validity      rephrased     1  0.550  0.550  Shopping FAQ > Gift Cards > How do gift cards work?
+
+out-of-KB queries:
+stock price                            0.428         Acme Store After-Sales Service Manual > Regional delivery fees and ...
+weather forecast                       0.463         Acme Store After-Sales Service Manual > Regional delivery fees and ...
+football results                       0.348         Acme Store After-Sales Service Manual > Regional delivery fees and ...
+pizza recipe                           0.350         Shopping FAQ > Payment > Which payment methods do you accept?
+price match                            0.458         Acme Store Returns and Refunds Policy > Exchanges
+store pickup                           0.537         Acme Store Returns and Refunds Policy > How to start a return
+
+in-KB cases: 40  out-of-KB cases: 6  top_k: 5
+overall   n=40  Recall@1: 0.825  Recall@5: 1.000  MRR: 0.900
+verbatim  n=21  Recall@1: 0.952  Recall@5: 1.000  MRR: 0.976
+rephrased n=19  Recall@1: 0.684  Recall@5: 1.000  MRR: 0.816
+Recall@5 after KB_MIN_SCORE=0.45: 0.950 (38/40; below the floor: too small, smashed in transit)
+postage class in top 3: 7/7  ranks: postage=1, shipping fee=1, shipping cost=1, carriage fee=1, delivery fee=1, postage cost=1, shipping charges=1
+
+threshold  in-KB top-1 kept  correct hit kept  out-of-KB blocked  out-of-KB still passing / in-KB top-1 lost
+     0.30            100.0%            100.0%               0.0%  pass: store pickup 0.537, weather forecast 0.463, price match 0.458, stock price 0.428, pizza recipe 0.350, football results 0.348
+     0.35            100.0%            100.0%              33.3%  pass: store pickup 0.537, weather forecast 0.463, price match 0.458, stock price 0.428
+     0.40             97.5%             97.5%              33.3%  pass: store pickup 0.537, weather forecast 0.463, price match 0.458, stock price 0.428 | lost: smashed in transit 0.370
+     0.42             97.5%             95.0%              33.3%  pass: store pickup 0.537, weather forecast 0.463, price match 0.458, stock price 0.428 | lost: smashed in transit 0.370
+     0.44             95.0%             95.0%              50.0%  pass: store pickup 0.537, weather forecast 0.463, price match 0.458 | lost: smashed in transit 0.370, too small 0.427
+     0.45             95.0%             95.0%              50.0%  pass: store pickup 0.537, weather forecast 0.463, price match 0.458 | lost: smashed in transit 0.370, too small 0.427
+     0.46             95.0%             95.0%              66.7%  pass: store pickup 0.537, weather forecast 0.463 | lost: smashed in transit 0.370, too small 0.427
+     0.48             95.0%             95.0%              83.3%  pass: store pickup 0.537 | lost: smashed in transit 0.370, too small 0.427
+     0.50             90.0%             90.0%              83.3%  pass: store pickup 0.537 | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491
+     0.52             87.5%             82.5%              83.3%  pass: store pickup 0.537 | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508
+     0.54             77.5%             72.5%             100.0%  pass: - | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508, carriage fee 0.522, reimbursement 0.529, swap size 0.536, final sale 0.538
+     0.55             72.5%             67.5%             100.0%  pass: - | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508, carriage fee 0.522, reimbursement 0.529, swap size 0.536, final sale 0.538, accidental damage 0.544, voucher validity 0.550
+     0.56             72.5%             67.5%             100.0%  pass: - | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508, carriage fee 0.522, reimbursement 0.529, swap size 0.536, final sale 0.538, accidental damage 0.544, voucher validity 0.550
+     0.60             52.5%             50.0%             100.0%  pass: - | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508, carriage fee 0.522, reimbursement 0.529, swap size 0.536, final sale 0.538, accidental damage 0.544, voucher validity 0.550, undo purchase 0.566, PayPal 0.578, ship abroad 0.579, free shipping 0.580, faulty headphones 0.581, billing document 0.587, change address 0.588, send it back 0.591
+     0.65             40.0%             37.5%             100.0%  pass: - | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508, carriage fee 0.522, reimbursement 0.529, swap size 0.536, final sale 0.538, accidental damage 0.544, voucher validity 0.550, undo purchase 0.566, PayPal 0.578, ship abroad 0.579, free shipping 0.580, faulty headphones 0.581, billing document 0.587, change address 0.588, send it back 0.591, money back 0.604, package never arrived 0.605, shipment status 0.622, overseas shipping 0.637, lost parcel 0.640
+     0.70             12.5%             12.5%             100.0%  pass: - | lost: smashed in transit 0.370, too small 0.427, broken on arrival 0.491, postage 0.491, wrong item 0.508, carriage fee 0.522, reimbursement 0.529, swap size 0.536, final sale 0.538, accidental damage 0.544, voucher validity 0.550, undo purchase 0.566, PayPal 0.578, ship abroad 0.579, free shipping 0.580, faulty headphones 0.581, billing document 0.587, change address 0.588, send it back 0.591, money back 0.604, package never arrived 0.605, shipment status 0.622, overseas shipping 0.637, lost parcel 0.640, tracking number 0.654, power bank capacity 0.656, postage cost 0.657, receipt 0.662, return policy 0.666, shipping cost 0.670, shipping charges 0.674, shipping fee 0.675, return deadline 0.675, warranty period 0.681, delivery time 0.694
+
+recommended KB_MIN_SCORE: 0.48 (top-1 kept 95.0%, out-of-KB blocked 83.3%)
+lowest in-KB top-1: 0.370  highest out-of-KB top-1: 0.537  current KB_MIN_SCORE: 0.45
+RESULT: PASS (targets: Recall@5 >= 90%, postage class all in top 3)

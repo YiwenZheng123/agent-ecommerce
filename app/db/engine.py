@@ -22,18 +22,23 @@ def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
-async def load_sql_file(conn: AsyncConnection, path: Path) -> None:
-    """Run a SQL file statement by statement (statements end with `;` at end of line)."""
+def split_sql_statements(path: Path) -> list[str]:
+    """Split a SQL file into statements (statements end with `;` at end of line)."""
     statements: list[str] = []
     buffer: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         buffer.append(line)
         if line.rstrip().endswith(";"):
             statements.append("\n".join(buffer).strip().removesuffix(";").strip())
             buffer = []
     if "".join(buffer).strip():
         statements.append("\n".join(buffer).strip())
-    for stmt in statements:
+    return statements
+
+
+async def load_sql_file(conn: AsyncConnection, path: Path) -> None:
+    """Run a SQL file statement by statement, skipping `SET NAMES`."""
+    for stmt in split_sql_statements(path):
         if not stmt or stmt.upper().startswith("SET NAMES"):
             continue
         await conn.execute(text(stmt))

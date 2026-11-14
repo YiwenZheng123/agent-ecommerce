@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge Base Admin</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-2: #f1f3f6;
+    --border: #e3e6eb;
+    --text: #1d2330;
+    --muted: #6a7282;
+    --accent: #2f6fed;
+    --accent-ink: #ffffff;
+    --danger: #c8372d;
+    --danger-bg: #fdecea;
+    --warn: #9a6400;
+    --warn-bg: #fff4dc;
+    --ok: #1d7a4a;
+    --ok-bg: #e5f5ec;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1218;
+      --surface: #171b23;
+      --surface-2: #1f2430;
+      --border: #2a303c;
+      --text: #e6e9ef;
+      --muted: #9098a8;
+      --accent: #5b8cff;
+      --danger: #ff7b70;
+      --danger-bg: #3a1f1d;
+      --warn: #f3c15b;
+      --warn-bg: #3a2f17;
+      --ok: #6fd69d;
+      --ok-bg: #173225;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  button, textarea, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--accent); }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .avatar {
+    width: 36px; height: 36px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-ink);
+    font-weight: 600; flex: none;
+  }
+  .title { font-weight: 600; }
+  .subtitle { font-size: 12.5px; color: var(--muted); }
+  .spacer { flex: 1; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 16px 18px; min-width: 0;
+  }
+  section h2 { font-size: 16px; margin: 0 0 4px; }
+  section .desc { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--surface);
+    padding: 7px 12px; border-radius: 10px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.05); }
+  .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  .btn.danger:hover { background: var(--danger-bg); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.small { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .msg { font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+  .msg.error { color: var(--danger); background: var(--danger-bg); padding: 3px 9px; border-radius: 8px; }
+  .msg.ok { color: var(--ok); }
+  .log {
+    margin: 10px 0 0; padding: 8px 10px; border-radius: 10px;
+    background: var(--surface-2); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .log:empty { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+  .stat { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; line-height: 1; white-space: nowrap;
+    padding: 4px 8px; border-radius: 999px;
+    background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); border-color: transparent; }
+  .badge.bad { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
+  .badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--surface-2); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.wrap { min-width: 220px; }
+  .chunks { display: grid; gap: 8px; margin-top: 10px; }
+  .chunk { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .chunk.dup { border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+  .chunk .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+  .chunk .q { font-weight: 600; margin: 6px 0 4px; overflow-wrap: anywhere; }
+  .chunk .a { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+  .chunk .a.table { font: 12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-x: auto; white-space: pre; }
+  label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=number], select, textarea {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 7px 10px; outline: 0; min-width: 0;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { width: 100%; min-height: 170px; resize: vertical; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  .row .grow { flex: 1 1 220px; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--surface);
+    border-radius: 999px; padding: 5px 12px; font-size: 13px;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .empty { color: var(--muted); font-size: 13.5px; margin: 10px 0 0; }
+  .grid-2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  @media (max-width: 600px) {
+    header { padding: 10px 12px; }
+    main { padding: 12px; gap: 12px; }
+    section { padding: 14px; }
+    .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="avatar" aria-hidden="true">K</div>
+  <div>
+    <div class="title">Knowledge Base</div>
+    <div class="subtitle">Materials, manual entries, mining, vectors and retrieval</div>
+  </div>
+  <div class="spacer"></div>
+  <a class="btn" href="/">Chat</a>
+</header>
+
+<main>
+  <!-- 1. Overview -->
+  <section id="overview">
+    <h2>Overview</h2>
+    <p class="desc">MySQL is the source of truth; Milvus holds one vector per done chunk.</p>
+    <div class="stats">
+      <div class="stat"><div class="label">Chunks (MySQL)</div><div class="value" data-stat="total">–</div></div>
+      <div class="stat"><div class="label">Pending</div><div class="value" data-stat="pending">–</div></div>
+      <div class="stat"><div class="label">Done</div><div class="value" data-stat="done">–</div></div>
+      <div class="stat"><div class="label">Milvus vectors</div><div class="value" data-stat="milvus_count">–</div></div>
+      <div class="stat"><div class="label">Key clauses</div><div class="value" data-stat="key_clauses">–</div></div>
+      <div class="stat"><div class="label">MySQL / Milvus</div><div class="value"><span class="badge" id="consistency">–</span></div></div>
+    </div>
+    <div class="actions">
+      <button class="btn small" id="refreshStatus">Refresh</button>
+      <span class="msg" id="statusMsg"></span>
+    </div>
+  </section>
+
+  <!-- 2. Materials -->
+  <section id="materials">
+    <h2>Source materials</h2>
+    <p class="desc">Markdown files under data/kb. Preview is a dry run: nothing is written to MySQL or Milvus. <strong>Add new chunks</strong> only adds what is not stored yet; after editing or removing a file, run <strong>Rebuild everything</strong> to drop its old chunks.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>File</th><th>Type</th><th>Chars</th><th>Lines</th><th>Chunks</th><th>Key clauses</th><th>Table split</th><th></th></tr></thead>
+        <tbody id="materialRows"><tr><td colspan="8" class="msg">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <div id="materialPreview"></div>
+    <div class="actions">
+      <button class="btn primary" id="buildBtn" title="Only adds chunks that are not stored yet. Chunks of edited or removed files stay until Rebuild everything.">Add new chunks (chunk → pending)</button>
+      <span class="msg" id="buildMsg"></span>
+    </div>
+    <pre class="log" id="buildLog"></pre>
+  </section>
+
+  <!-- 3. Manual entry -->
+  <section id="manual">
+    <h2>Manual entry</h2>
+    <p class="desc">Paste Markdown with headings. Preview marks key clauses, table chunks and chunks already in the knowledge base.</p>
+    <div class="row">
+      <label class="field">Content type
+        <select id="manualType">
+          <option value="faq">faq</option>
+          <option value="policy">policy</option>
+          <option value="manual" selected>manual</option>
+          <option value="spec">spec</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="manualVectorize" checked> Vectorize after adding</label>
+    </div>
+    <label class="field" style="margin-top:10px">Markdown
+      <textarea id="manualText" placeholder="# Section title&#10;&#10;Section text…"></textarea>
+    </label>
+    <div class="actions">
+      <button class="btn" id="manualPreviewBtn">Preview chunks</button>
+      <button class="btn primary" id="manualAddBtn">Add to knowledge base</button>
+      <span class="msg" id="manualMsg"></span>
+    </div>
+    <pre class="log" id="manualLog"></pre>
+    <div class="chunks" id="manualChunks"></div>
+  </section>
+
+  <div class="grid-2">
+    <!-- 4. Conversation mining -->
+    <section id="mining">
+      <h2>Conversation mining</h2>
+      <p class="desc">Q&amp;A pairs extracted from past conversations, deduplicated and promoted.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">Extracted</div><div class="value" data-mine="extracted">–</div></div>
+        <div class="stat"><div class="label">Kept</div><div class="value" data-mine="kept">–</div></div>
+        <div class="stat"><div class="label">Discarded</div><div class="value" data-mine="discarded">–</div></div>
+        <div class="stat"><div class="label">Batches</div><div class="value" data-mine="batches">–</div></div>
+        <div class="stat"><div class="label">Mined conversations</div><div class="value" data-mine="mined_conversations">–</div></div>
+        <div class="stat"><div class="label">No usable Q&amp;A</div><div class="value" data-mine="empty_conversations">–</div></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="seedBtn">Seed history</button>
+        <button class="btn primary" id="mineBtn">Run mining</button>
+        <button class="btn" id="stagingBtn">Show staging rows</button>
+        <span class="msg" id="mineMsg"></span>
+      </div>
+      <pre class="log" id="mineLog"></pre>
+    </section>
+
+    <!-- 5. Vectorization -->
+    <section id="vectors">
+      <h2>Vectorization &amp; dual write</h2>
+      <p class="desc">Embed pending chunks into Milvus. A limit stops early to simulate an interruption.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">Pending</div><div class="value" data-stat="pending">–</div></div>
+        <div class="stat"><div class="label">Done</div><div class="value" data-stat="done">–</div></div>
+        <div class="stat"><div class="label">Milvus vectors</div><div class="value" data-stat="milvus_count">–</div></div>
+      </div>
+      <div class="actions">
+        <label class="field">Limit (optional)
+          <input type="number" id="vecLimit" min="1" placeholder="all" style="width:110px">
+        </label>
+        <button class="btn primary" id="vecBtn">Vectorize pending</button>
+        <button class="btn danger" id="rebuildBtn">Rebuild everything</button>
+      </div>
+      <div class="actions" style="margin-top:6px"><span class="msg" id="vecMsg"></span></div>
+      <pre class="log" id="vecLog"></pre>
+    </section>
+  </div>
+
+  <section id="staging" hidden>
+    <h2>Staging rows</h2>
+    <p class="desc">Newest first, up to 200.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Batch</th><th>Status</th><th>Category</th><th>Question</th><th>Answer</th><th>Source</th></tr></thead>
+        <tbody id="stagingRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 6. Retrieval self-test -->
+  <section id="search">
+    <h2>Retrieval self-test</h2>
+    <p class="desc">Shows every hit with its similarity score, before the online score threshold is applied.</p>
+    <div class="row">
+      <label class="field grow">Question
+        <input type="text" id="searchQuery" maxlength="200" placeholder="e.g. how much is postage?">
+      </label>
+      <label class="field">Top-K
+        <input type="number" id="searchTopK" min="1" max="20" value="5" style="width:80px">
+      </label>
+      <button class="btn primary" id="searchBtn">Search</button>
+    </div>
+    <div class="chips" id="searchPresets">
+      <button class="chip" type="button">postage</button>
+      <button class="chip" type="button">shipping cost</button>
+      <button class="chip" type="button">refund time</button>
+      <button class="chip" type="button">warranty</button>
+    </div>
+    <div class="actions" style="margin-top:8px"><span class="msg" id="searchMsg"></span></div>
+    <div class="chunks" id="searchHits"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else node.setAttribute(k, v);
+    }
+    for (const c of [].concat(children)) if (c != null) node.append(c);
+    return node;
+  }
+
+  function errorText(status, body) {
+    const d = body && body.detail;
+    if (Array.isArray(d)) {
+      return d.map((e) => `${(e.loc || []).filter((p) => p !== "body").join(".") || "request"}: ${e.msg}`).join("; ");
+    }
+    if (typeof d === "string") return d;
+    return `Request failed (HTTP ${status}).`;
+  }
+
+  async function api(method, path, body) {
+    let res;
+    try {
+      res = await fetch(path, {
+        method,
+        headers: body === undefined ? {} : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new Error("Cannot reach the server.");
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* non-JSON error page */ }
+    if (!res.ok) throw new Error(errorText(res.status, data));
+    return data;
+  }
+
+  function setMsg(node, text, kind = "") {
+    node.textContent = text;
+    node.className = "msg" + (kind ? " " + kind : "");
+  }
+
+  // Runs one request for a button: disables it with "Running…", reports errors next to it.
+  async function run(btn, msgNode, fn, { busyLabel = "Running…" } = {}) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+    setMsg(msgNode, "");
+    try {
+      return await fn();
+    } catch (err) {
+      setMsg(msgNode, err.message, "error");
+      return undefined;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  // --- overview / mining / vector counts ---------------------------------
+  async function loadStatus() {
+    try {
+      const s = await api("GET", "/api/kb/status");
+      document.querySelectorAll("[data-stat]").forEach((n) => {
+        const v = s[n.dataset.stat];
+        n.textContent = v === null ? "unreachable" : v;
+      });
+      document.querySelectorAll("[data-mine]").forEach((n) => { n.textContent = s.mining_status[n.dataset.mine]; });
+      const badge = $("consistency");
+      badge.textContent = s.consistent ? "Consistent" : "Inconsistent";
+      badge.className = "badge " + (s.consistent ? "ok" : "bad");
+      if (s.milvus_count === null) setMsg($("statusMsg"), "Milvus is not reachable.", "error");
+      else if (s.pending === 0 && s.done !== s.milvus_count)
+        setMsg($("statusMsg"), "Nothing is pending but Done and Milvus vectors differ: Vectorize pending cannot fix this — run Rebuild everything.", "error");
+      else setMsg($("statusMsg"), "");
+    } catch (err) {
+      setMsg($("statusMsg"), err.message, "error");
+    }
+  }
+  $("refreshStatus").addEventListener("click", () => run($("refreshStatus"), $("statusMsg"), loadStatus, { busyLabel: "Refreshing…" }));
+
+  // --- chunk cards --------------------------------------------------------
+  function chunkCard(c, extra = []) {
+    const badges = [el("span", { class: "badge accent", text: c.category })];
+    if (c.is_key_clause) badges.push(el("span", { class: "badge warn", text: "Key clause" }));
+    if (c.is_table) badges.push(el("span", { class: "badge", text: "Table" }));
+    if (c.duplicate) badges.push(el("span", { class: "badge bad", text: "Duplicate" }));
+    badges.push(...extra);
+    const meta = [c.section_path, c.content_type].filter(Boolean).join(" · ");
+    if (meta) badges.push(el("span", { text: meta }));
+    return el("div", { class: "chunk" + (c.duplicate ? " dup" : "") }, [
+      el("div", { class: "head" }, badges),
+      el("div", { class: "q", text: c.questions.split("\n").join(" | ") }),
+      el("div", { class: "a" + (c.is_table ? " table" : ""), text: c.answer }),
+    ]);
+  }
+
+  // --- materials ----------------------------------------------------------
+  async function loadMaterials() {
+    const tbody = $("materialRows");
+    try {
+      const rows = await api("GET", "/api/kb/materials");
+      tbody.replaceChildren();
+      if (!rows.length) tbody.append(el("tr", {}, el("td", { colspan: "8", class: "msg", text: "No materials found." })));
+      for (const m of rows) {
+        const btn = el("button", { class: "btn small", text: "Preview" });
+        const msg = el("span", { class: "msg" });
+        btn.addEventListener("click", () => run(btn, msg, () => previewMaterial(m.path), { busyLabel: "Loading…" }));
+        tbody.append(el("tr", {}, [
+          el("td", { text: m.path }),
+          el("td", { text: m.content_type }),
+          el("td", { class: "num", text: m.chars }),
+          el("td", { class: "num", text: m.lines }),
+          el("td", { class: "num", text: m.chunks }),
+          el("td", { class: "num", text: m.key_clauses }),
+          el("td", { text: m.table_split ? "yes" : "no" }),
+          el("td", {}, [btn, " ", msg]),
+        ]));
+      }
+    } catch (err) {
+      tbody.replaceChildren(el("tr", {}, el("td", { colspan: "8", class: "msg error", text: err.message })));
+    }
+  }
+
+  async function previewMaterial(path) {
+    const chunks = await api("GET", "/api/kb/materials/preview?path=" + encodeURIComponent(path));
+    const close = el("button", { class: "btn small", text: "Close" });
+    close.addEventListener("click", () => $("materialPreview").replaceChildren());
+    $("materialPreview").replaceChildren(
+      el("div", { class: "actions" }, [el("strong", { text: `${path}: ${chunks.length} chunks` }), close]),
+      el("div", { class: "chunks" }, chunks.map((c, i) => chunkCard(c, [el("span", { class: "badge", text: `#${i + 1}` })]))),
+    );
+  }
+
+  function showLog(node, lines) { node.textContent = (lines || []).join("\n"); }
+
+  $("buildBtn").addEventListener("click", () => run($("buildBtn"), $("buildMsg"), async () => {
+    const r = await api("POST", "/api/kb/build");
+    showLog($("buildLog"), r.log);
+    if (r.stale) setMsg($("buildMsg"), `${r.stale} chunk(s) no longer match any material — run Rebuild everything to remove them.`, "error");
+    else setMsg($("buildMsg"), "Done.", "ok");
+    loadStatus();
+  }));
+
+  // --- manual entry -------------------------------------------------------
+  function manualPayload() {
+    return { text: $("manualText").value, content_type: $("manualType").value };
+  }
+
+  $("manualPreviewBtn").addEventListener("click", () => run($("manualPreviewBtn"), $("manualMsg"), async () => {
+    const chunks = await api("POST", "/api/kb/preview", manualPayload());
+    const dups = chunks.filter((c) => c.duplicate).length;
+    setMsg($("manualMsg"), `${chunks.length} chunks, ${dups} already in the knowledge base.`);
+    showLog($("manualLog"), []);
+    $("manualChunks").replaceChildren(...chunks.map((c, i) => chunkCard(c, [el("span", { class: "badge", text: `#${i + 1}` })])));
+  }, { busyLabel: "Previewing…" }));
+
+  $("manualAddBtn").addEventListener("click", () => run($("manualAddBtn"), $("manualMsg"), async () => {
+    const r = await api("POST", "/api/kb/manual", { ...manualPayload(), vectorize: $("manualVectorize").checked });
+    showLog($("manualLog"), r.log);
+    const wanted = $("manualVectorize").checked;
+    if (!r.inserted) setMsg($("manualMsg"), "Nothing new: every chunk is already in the knowledge base.");
+    else if (wanted && !r.vectorized) setMsg($("manualMsg"), r.log[r.log.length - 1], "error");
+    else setMsg($("manualMsg"), wanted ? "Added and vectorized." : "Added as pending.", "ok");
+    loadStatus();
+  }));
+
+  // --- mining -------------------------------------------------------------
+  $("seedBtn").addEventListener("click", () => run($("seedBtn"), $("mineMsg"), async () => {
+    const r = await api("POST", "/api/kb/seed-history");
+    showLog($("mineLog"), r.log);
+    loadStatus();
+  }));
+
+  $("mineBtn").addEventListener("click", () => run($("mineBtn"), $("mineMsg"), async () => {
+    const r = await api("POST", "/api/kb/mine");
+    showLog($("mineLog"), r.log);
+    loadStatus();
+    if (!$("staging").hidden) loadStaging();
+  }));
+
+  async function loadStaging() {
+    const rows = await api("GET", "/api/kb/staging?limit=200");
+    const tbody = $("stagingRows");
+    tbody.replaceChildren();
+    if (!rows.length) tbody.append(el("tr", {}, el("td", { colspan: "7", class: "msg", text: "The staging table is empty." })));
+    for (const r of rows) {
+      const cls = r.status === "kept" ? "ok" : r.status === "discarded" ? "bad" : "";
+      tbody.append(el("tr", {}, [
+        el("td", { class: "num", text: r.id }),
+        el("td", { class: "num", text: r.batch_no }),
+        el("td", {}, el("span", { class: "badge " + cls, text: r.status })),
+        el("td", { text: r.category }),
+        el("td", { class: "wrap", text: r.question }),
+        el("td", { class: "wrap", text: r.answer }),
+        el("td", { text: r.source_ref || "" }),
+      ]));
+    }
+    $("staging").hidden = false;
+  }
+  $("stagingBtn").addEventListener("click", () => run($("stagingBtn"), $("mineMsg"), loadStaging, { busyLabel: "Loading…" }));
+
+  // --- vectorize / rebuild --------------------------------------------------
+  $("vecBtn").addEventListener("click", () => run($("vecBtn"), $("vecMsg"), async () => {
+    const raw = $("vecLimit").value.trim();
+    const r = await api("POST", "/api/kb/vectorize", { limit: raw ? Number(raw) : null });
+    showLog($("vecLog"), r.log);
+    loadStatus();
+  }));
+
+  $("rebuildBtn").addEventListener("click", () => {
+    const ok = confirm("Rebuild drops the Milvus collection and every knowledge chunk, then rebuilds from the materials, manual entries and kept mined pairs. Continue?");
+    if (!ok) return;
+    run($("rebuildBtn"), $("vecMsg"), async () => {
+      const r = await api("POST", "/api/kb/rebuild", { confirm: "REBUILD" });
+      showLog($("vecLog"), r.log);
+      loadStatus();
+    });
+  });
+
+  // --- search ---------------------------------------------------------------
+  async function search() {
+    const hits = await api("POST", "/api/kb/search", {
+      query: $("searchQuery").value.trim(),
+      top_k: Number($("searchTopK").value) || 5,
+    });
+    setMsg($("searchMsg"), hits.length ? `${hits.length} hits` : "No hits.");
+    $("searchHits").replaceChildren(...hits.map((h) => chunkCard(
+      { ...h, is_table: h.answer.trimStart().startsWith("|") },
+      [el("span", { class: "badge", text: `id ${h.id}` }), el("span", { class: "badge ok", text: `score ${h.score.toFixed(3)}` })],
+    )));
+  }
+  $("searchBtn").addEventListener("click", () => run($("searchBtn"), $("searchMsg"), search, { busyLabel: "Searching…" }));
+  $("searchQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") $("searchBtn").click(); });
+  $("searchPresets").addEventListener("click", (e) => {
+    if (e.target.matches(".chip")) {
+      $("searchQuery").value = e.target.textContent;
+      $("searchBtn").click();
+    }
+  });
+
+  loadStatus();
+  loadMaterials();
+})();
+</script>
+</body>
+</html>

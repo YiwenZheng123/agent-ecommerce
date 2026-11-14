@@ -122,6 +122,29 @@ async def test_transient_db_error_exhausted():
     assert state["calls"] == 2
 
 
+async def test_knowledge_unavailable_is_retried_then_unavailable():
+    from app.knowledge.vector_store import KnowledgeUnavailableError
+
+    calls = {"n": 0}
+
+    @tool(args_schema=EchoArgs)
+    async def kb_down(x: str, context: Any = None) -> dict:
+        """KB down."""
+        calls["n"] += 1
+        raise KnowledgeUnavailableError("milvus is down")
+
+    reg = ToolRegistry(timeout_seconds=1, max_retries=1, backoff_seconds=0)
+    reg.register(kb_down)
+    result = await reg.execute(call("kb_down"), make_ctx())
+    assert result.ok is False
+    assert json.loads(result.content)["error"] == "The lookup service is temporarily unavailable."
+    assert calls["n"] == 2
+
+
+def test_tool_context_knowledge_defaults_to_none():
+    assert make_ctx().knowledge is None
+
+
 async def test_unexpected_error_is_generic_and_not_logged_verbatim(caplog):
     reg, _ = make_registry()
     with caplog.at_level(logging.ERROR):

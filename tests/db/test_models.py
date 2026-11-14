@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.enums import ConversationStatus, TicketStatus, TicketType
-from app.db.models import Conversation, Faq, Message
+from app.db.models import Conversation, Faq, KnowledgeChunk, Message, QaExtractionStaging, QaMinedConversation
 
 
 @pytest.mark.parametrize("enum_cls", [ConversationStatus, TicketType, TicketStatus])
@@ -47,3 +47,46 @@ async def test_seed_sql_loads_on_sqlite(seeded_session_factory):
     for r in rows:
         text = (r.question + r.answer).lower()
         assert "shipping" not in text and "postage" not in text
+
+
+async def test_knowledge_tables_create_on_sqlite(session_factory):
+    async with session_factory() as session:
+        session.add(KnowledgeChunk(category="a", questions="q", answer="x"))
+        await session.commit()
+    async with session_factory() as session:
+        chunk = (await session.execute(select(KnowledgeChunk))).scalar_one()
+        assert chunk.vectorize_status == "pending"
+        assert chunk.is_key_clause is False
+        assert chunk.vector_id is None
+
+
+async def test_chunk_pointers_self_reference(session_factory):
+    async with session_factory() as session:
+        first = KnowledgeChunk(category="a", questions="q1", answer="x1")
+        second = KnowledgeChunk(category="a", questions="q2", answer="x2")
+        session.add_all([first, second])
+        await session.flush()
+        first.next_chunk_id = second.id
+        second.prev_chunk_id = first.id
+        await session.commit()
+        first_id, second_id = first.id, second.id
+    async with session_factory() as session:
+        first = await session.get(KnowledgeChunk, first_id)
+        second = await session.get(KnowledgeChunk, second_id)
+        assert first.next_chunk_id == second_id
+        assert second.prev_chunk_id == first_id
+
+
+async def test_staging_and_mined_tables(session_factory):
+    async with session_factory() as session:
+        conv = Conversation(user_id="u1")
+        session.add(conv)
+        await session.flush()
+        session.add(QaExtractionStaging(batch_no="b", question="q", answer="a", category="returns"))
+        session.add(QaMinedConversation(conversation_id=conv.id, batch_no="b", pair_count=0))
+        await session.commit()
+    async with session_factory() as session:
+        staged = (await session.execute(select(QaExtractionStaging))).scalar_one()
+        assert staged.status == "extracted"
+        mined = (await session.execute(select(QaMinedConversation))).scalar_one()
+        assert mined.pair_count == 0

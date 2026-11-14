@@ -15,6 +15,7 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.prompts import ChatPromptTemplate
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.knowledge.retriever import KnowledgeRetriever
 from app.memory.trimming import TokenCounter, trim_history
 from app.repositories.messages import MessageRepository
 from app.tools.registry import ToolContext, ToolRegistry, ToolResult
@@ -65,6 +66,7 @@ class ChatService:
         max_results: int,
         max_calls_per_turn: int,
         token_counter: TokenCounter = count_tokens_approximately,
+        knowledge: KnowledgeRetriever | None = None,
     ) -> None:
         self._model = model
         self._registry = registry
@@ -75,6 +77,7 @@ class ChatService:
         self._max_results = max_results
         self._max_calls = max_calls_per_turn
         self._token_counter = token_counter
+        self._knowledge = knowledge
 
     async def stream_turn(
         self, conversation_id: int, message: str, *, user_id: str
@@ -153,7 +156,9 @@ class ChatService:
             else:
                 result = await self._registry.execute(
                     {"id": call["id"], "name": call["name"], "args": call["args"], "type": "tool_call"},
-                    ToolContext(conversation_id, self._session_factory, self._max_results, user_id),
+                    ToolContext(
+                        conversation_id, self._session_factory, self._max_results, user_id, self._knowledge
+                    ),
                 )
             tool_messages.append(result.to_message())
             yield ToolStatus(call["id"], call["name"], "done", result.ok)

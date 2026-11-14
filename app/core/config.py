@@ -25,6 +25,21 @@ class Settings(BaseSettings):
     tool_max_retries: int = Field(default=2, ge=0)
     tool_max_results: int = Field(default=10, ge=1)
     tool_max_calls_per_turn: int = Field(default=3, ge=1)
+    milvus_uri: str = "http://127.0.0.1:19531"
+    milvus_collection: str = "knowledge"
+    embedding_model_name: str = "BAAI/bge-m3"
+    embedding_model_dir: str = "F:/models/bge-m3"
+    embedding_device: str = "cuda"
+    hf_home: str = "F:/caches/huggingface"
+    kb_docs_dir: str = "data/kb"
+    kb_chunk_max_chars: int = Field(default=400, gt=0)
+    kb_chunk_overlap_chars: int = Field(default=80, ge=0)
+    kb_top_k: int = Field(default=5, gt=0)
+    kb_min_score: float = Field(default=0.45, ge=0, le=1)
+    kb_vectorize_batch: int = Field(default=32, gt=0)
+    kb_mine_batch_size: int = Field(default=10, gt=0)
+    kb_dedup_threshold: float = Field(default=0.89, ge=0, le=1)
+    kb_preload: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

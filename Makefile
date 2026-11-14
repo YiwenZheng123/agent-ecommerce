@@ -3,19 +3,31 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql db-up db-reset eval eval-extract eval-prompt eval-tool demo
+.PHONY: help dev run test test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-kb-dedup demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
 	@echo make run           - start the server without auto-reload
 	@echo make test          - run the unit test suite
 	@echo make test-mysql    - run the tests that need the Docker MySQL
-	@echo make db-up         - start the Docker MySQL and wait until it is healthy
-	@echo make db-reset      - wipe the MySQL volume and start a fresh database
+	@echo make test-kb-real  - run the tests that need Docker MySQL, Milvus or the GPU (real knowledge-base backends)
+	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
+	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
+	@echo make kb-init-db    - create the ch03 knowledge tables on the running MySQL (skips existing ones)
+	@echo make kb-model      - download the BGE-M3 model into F:/models/bge-m3
+	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
+	@echo make kb-build      - add new chunks from data/kb materials and manual entries as pending (only adds: edited or removed sources need kb-rebuild)
+	@echo make kb-vectorize  - embed pending chunks into Milvus (GPU)
+	@echo make kb-status     - show MySQL / Milvus reconciliation
+	@echo make kb-mine       - seed history once, mine conversations, dedupe, promote, vectorize (costs API calls)
+	@echo make kb-rebuild    - drop Milvus and knowledge_chunks and rebuild everything (keeps staging)
 	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
-	@echo make eval-prompt   - run the prompt behavior eval only
+	@echo make eval-prompt   - run the prompt behavior eval only (query_faq is real: needs MySQL, Milvus, GPU)
 	@echo make eval-tool     - run the tool-selection eval only
+	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
+	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
+	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
 
 dev:
@@ -27,15 +39,18 @@ run:
 test:
 	uv run pytest
 
+test-kb-real:
+	uv run pytest -m "mysql or milvus or gpu"
+
 test-mysql:
 	uv run pytest -m mysql
 
 db-up:
-	docker compose up -d --wait mysql
+	docker compose up -d --wait mysql milvus
 
 db-reset:
 	docker compose down -v
-	docker compose up -d --wait mysql
+	docker compose up -d --wait mysql milvus
 
 eval: eval-tool eval-extract eval-prompt
 
@@ -48,5 +63,38 @@ eval-prompt:
 eval-tool:
 	uv run python -m evals.run_tool_eval
 
+eval-kb:
+	uv run python -m evals.run_kb_eval
+
+eval-kb-mining:
+	uv run python -m evals.run_kb_mining_eval
+
+eval-kb-dedup:
+	uv run python -m evals.run_kb_dedup_probe
+
 demo:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1
+
+kb-init-db:
+	uv run python scripts/kb_init_db.py
+
+kb-model:
+	uv run python scripts/download_model.py
+
+kb-preview:
+	uv run python -m app.knowledge.cli preview
+
+kb-build:
+	uv run python -m app.knowledge.cli build
+
+kb-vectorize:
+	uv run python -m app.knowledge.cli vectorize
+
+kb-status:
+	uv run python -m app.knowledge.cli status
+
+kb-mine:
+	uv run python -m app.knowledge.cli mine --seed
+
+kb-rebuild:
+	uv run python -m app.knowledge.cli rebuild --yes
