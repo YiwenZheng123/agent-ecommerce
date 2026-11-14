@@ -96,3 +96,60 @@ def test_cli_preview_needs_no_backends(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(embedder_mod.BgeM3Embedder, "__init__", boom)
     assert cli.main(["preview"], settings=settings_for(tmp_path)) == 0
     assert "faq.md" in capsys.readouterr().out
+
+
+async def test_cli_preview_show_missing_or_invalid_file_is_a_usage_error(session_factory, tmp_path, capsys):
+    write_materials(tmp_path)
+    (tmp_path / "broken.md").write_text("# No header\n\nText.\n", encoding="utf-8")
+    settings = settings_for(tmp_path)
+    factory = factory_for(session_factory, FakeVectorStore(), settings)
+    assert await run_cli(["preview", "--show", "nope.md"], factory, settings) == 2
+    out = capsys.readouterr().out
+    assert out.strip() == "not a knowledge material: nope.md"
+    assert await run_cli(["preview", "--show", "broken.md"], factory, settings) == 2
+    out = capsys.readouterr().out
+    assert out.strip().splitlines() == [
+        "Material broken.md is invalid: first line must be '<!-- content_type: <type> -->'"
+    ]
+
+
+async def test_cli_missing_tables_exit_code(session_factory, tmp_path, capsys):
+    from sqlalchemy.exc import ProgrammingError
+
+    settings = settings_for(tmp_path)
+
+    class NoTables(KnowledgeService):
+        async def status(self):
+            raise ProgrammingError("SELECT", {}, Exception("(1146, \"Table 'knowledge_chunks' doesn't exist\")"))
+
+    def factory(_settings, _command):
+        return NoTables(session_factory, FakeEmbedder(), FakeVectorStore(), settings, extractor=None)
+
+    assert await run_cli(["status"], factory, settings) == cli.EXIT_NO_TABLES == 5
+    assert capsys.readouterr().out.strip() == "Knowledge tables are missing — run `make kb-init-db`."
+
+
+async def test_cli_build_reports_stale_chunks(session_factory, tmp_path, capsys):
+    write_materials(tmp_path)
+    settings = settings_for(tmp_path)
+    factory = factory_for(session_factory, FakeVectorStore(), settings)
+    assert await run_cli(["build"], factory, settings) == 0
+    faq = tmp_path / "faq.md"
+    faq.write_text(faq.read_text(encoding="utf-8").replace("4.99 USD", "5.49 USD"), encoding="utf-8")
+    capsys.readouterr()
+    assert await run_cli(["build"], factory, settings) == 0
+    out = capsys.readouterr().out
+    assert "1 chunk(s) no longer match any material — run Rebuild everything to remove them" in out
+
+
+async def test_cli_status_suggests_rebuild_when_counts_drift(session_factory, tmp_path, capsys):
+    write_materials(tmp_path)
+    settings = settings_for(tmp_path)
+    store = FakeVectorStore()
+    factory = factory_for(session_factory, store, settings)
+    assert await run_cli(["build"], factory, settings) == 0
+    assert await run_cli(["vectorize"], factory, settings) == 0
+    store.vectors.popitem()  # done rows without a vector, nothing pending to vectorize
+    capsys.readouterr()
+    assert await run_cli(["status"], factory, settings) == 0
+    assert "Rebuild everything" in capsys.readouterr().out

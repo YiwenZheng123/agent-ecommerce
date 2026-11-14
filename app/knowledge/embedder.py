@@ -1,6 +1,7 @@
 """Text embedding: the Embedder protocol and the in-process BGE-M3 implementation."""
 
 import os
+import threading
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +33,9 @@ class BgeM3Embedder:
 
         self._batch_size = batch_size
         self._max_length = max_length
+        # One model shared by request handlers, /api/kb tasks and mining, all calling encode() from worker
+        # threads (asyncio.to_thread): serialise the calls rather than run concurrent GPU passes on one model.
+        self._lock = threading.Lock()
         self._model = BGEM3FlagModel(
             model_dir, use_fp16=True, devices=[device if device != "cuda" else "cuda:0"]
         )
@@ -39,5 +43,6 @@ class BgeM3Embedder:
     def encode(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        out = self._model.encode(texts, batch_size=self._batch_size, max_length=self._max_length)
+        with self._lock:
+            out = self._model.encode(texts, batch_size=self._batch_size, max_length=self._max_length)
         return [[float(x) for x in vec] for vec in out["dense_vecs"]]

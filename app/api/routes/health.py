@@ -4,21 +4,39 @@ import logging
 from fastapi import APIRouter
 
 from app.api.deps import get_vector_store
+from app.knowledge.vector_store import VectorStore
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+EMPTY_WARNING = (
+    "The knowledge base is empty (no vectors in Milvus): query_faq will find nothing. "
+    "Run `make kb-init-db`, `make kb-build` and `make kb-vectorize`."
+)
+
+
 async def _knowledge_status() -> str:
+    """not_loaded (store never created in this process), unavailable, empty (reachable, 0 vectors) or ok."""
     if get_vector_store.cache_info().currsize == 0:
         return "not_loaded"
     try:
         # Sync Milvus call (bounded by the store's timeout): keep it off the event loop.
-        await asyncio.to_thread(get_vector_store().count)
+        count = await asyncio.to_thread(get_vector_store().count)
     except Exception as exc:  # KnowledgeUnavailableError in practice; /health must never fail
         logger.warning("Knowledge store unavailable: %s", type(exc).__name__)
         return "unavailable"
-    return "ok"
+    return "ok" if count else "empty"
+
+
+async def warn_if_knowledge_empty(store: VectorStore) -> None:
+    """Startup check: log a warning when the store is reachable but holds no vectors. Never raises."""
+    try:
+        count = await asyncio.to_thread(store.count)
+    except Exception:  # unreachable: /health and query_faq already report that
+        return
+    if count == 0:
+        logger.warning(EMPTY_WARNING)
 
 
 @router.get("/health")

@@ -182,7 +182,7 @@
   <!-- 2. Materials -->
   <section id="materials">
     <h2>Source materials</h2>
-    <p class="desc">Markdown files under data/kb. Preview is a dry run: nothing is written to MySQL or Milvus.</p>
+    <p class="desc">Markdown files under data/kb. Preview is a dry run: nothing is written to MySQL or Milvus. <strong>Add new chunks</strong> only adds what is not stored yet; after editing or removing a file, run <strong>Rebuild everything</strong> to drop its old chunks.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>File</th><th>Type</th><th>Chars</th><th>Lines</th><th>Chunks</th><th>Key clauses</th><th>Table split</th><th></th></tr></thead>
@@ -191,7 +191,7 @@
     </div>
     <div id="materialPreview"></div>
     <div class="actions">
-      <button class="btn primary" id="buildBtn">Rebuild chunks (chunk → pending)</button>
+      <button class="btn primary" id="buildBtn" title="Only adds chunks that are not stored yet. Chunks of edited or removed files stay until Rebuild everything.">Add new chunks (chunk → pending)</button>
       <span class="msg" id="buildMsg"></span>
     </div>
     <pre class="log" id="buildLog"></pre>
@@ -377,7 +377,10 @@
       const badge = $("consistency");
       badge.textContent = s.consistent ? "Consistent" : "Inconsistent";
       badge.className = "badge " + (s.consistent ? "ok" : "bad");
-      setMsg($("statusMsg"), s.milvus_count === null ? "Milvus is not reachable." : "", s.milvus_count === null ? "error" : "");
+      if (s.milvus_count === null) setMsg($("statusMsg"), "Milvus is not reachable.", "error");
+      else if (s.pending === 0 && s.done !== s.milvus_count)
+        setMsg($("statusMsg"), "Nothing is pending but Done and Milvus vectors differ: Vectorize pending cannot fix this — run Rebuild everything.", "error");
+      else setMsg($("statusMsg"), "");
     } catch (err) {
       setMsg($("statusMsg"), err.message, "error");
     }
@@ -442,7 +445,8 @@
   $("buildBtn").addEventListener("click", () => run($("buildBtn"), $("buildMsg"), async () => {
     const r = await api("POST", "/api/kb/build");
     showLog($("buildLog"), r.log);
-    setMsg($("buildMsg"), "Done.", "ok");
+    if (r.stale) setMsg($("buildMsg"), `${r.stale} chunk(s) no longer match any material — run Rebuild everything to remove them.`, "error");
+    else setMsg($("buildMsg"), "Done.", "ok");
     loadStatus();
   }));
 

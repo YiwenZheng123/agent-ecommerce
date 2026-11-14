@@ -15,6 +15,9 @@ class IngestResult:
     inserted: int
     duplicates: int
     chunk_ids: list[int]
+    # Build only: document chunks already in knowledge_chunks that match no current material / manual entry
+    # (an edited or removed source). Build only adds; Rebuild everything removes them.
+    stale: int = 0
 
 
 async def existing_fingerprints(session: AsyncSession) -> set[str]:

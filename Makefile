@@ -3,19 +3,20 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-kb-dedup demo
+.PHONY: help dev run test test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-kb-dedup demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
 	@echo make run           - start the server without auto-reload
 	@echo make test          - run the unit test suite
 	@echo make test-mysql    - run the tests that need the Docker MySQL
+	@echo make test-kb-real  - run the tests that need Docker MySQL, Milvus or the GPU (real knowledge-base backends)
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
 	@echo make kb-init-db    - create the ch03 knowledge tables on the running MySQL (skips existing ones)
 	@echo make kb-model      - download the BGE-M3 model into F:/models/bge-m3
 	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
-	@echo make kb-build      - chunk data/kb materials and manual entries into knowledge_chunks (pending)
+	@echo make kb-build      - add new chunks from data/kb materials and manual entries as pending (only adds: edited or removed sources need kb-rebuild)
 	@echo make kb-vectorize  - embed pending chunks into Milvus (GPU)
 	@echo make kb-status     - show MySQL / Milvus reconciliation
 	@echo make kb-mine       - seed history once, mine conversations, dedupe, promote, vectorize (costs API calls)
@@ -37,6 +38,9 @@ run:
 
 test:
 	uv run pytest
+
+test-kb-real:
+	uv run pytest -m "mysql or milvus or gpu"
 
 test-mysql:
 	uv run pytest -m mysql

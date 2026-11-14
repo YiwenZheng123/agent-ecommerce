@@ -5,10 +5,13 @@ A full rebuild takes only seconds on the GPU, so a hand-timed Ctrl+C is unreliab
 (the in-process equivalent of Ctrl+C). Everything else is the shipped code.
 
 Set KB_VECTORIZE_BATCH=2 so there are many small batches to interrupt between, and run from the repo root with
-PYTHONPATH=. so `app` is importable:
+PYTHONPATH=. so `app` is importable (PowerShell):
 
-    KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 25 rebuild --yes
-    KB_VECTORIZE_BATCH=2 PYTHONPATH=. uv run python scripts/kb_interrupt_demo.py 20 vectorize
+    $env:KB_VECTORIZE_BATCH='2'; $env:PYTHONPATH='.'; uv run python scripts/kb_interrupt_demo.py 25 rebuild --yes
+    $env:KB_VECTORIZE_BATCH='2'; $env:PYTHONPATH='.'; uv run python scripts/kb_interrupt_demo.py 20 vectorize
+
+(The variables stay set for the rest of that PowerShell session; `Remove-Item Env:KB_VECTORIZE_BATCH, Env:PYTHONPATH`
+clears them.)
 
 Arguments: SECONDS (delay before SIGINT; BGE-M3 load counts toward it) followed by the normal CLI arguments.
 Exit code 130 means it was interrupted. Afterwards `make kb-status` shows pending > 0 and `make kb-vectorize` completes it.
@@ -32,12 +35,18 @@ def main(argv: list[str]) -> int:
         return original(self, texts)
 
     cli._LazyEmbedder.encode = slow
-    threading.Timer(float(argv[0]), lambda: signal.raise_signal(signal.SIGINT)).start()
+    # Daemon + cancel in finally: if the CLI finishes before the delay, the timer neither fires a stray SIGINT
+    # nor keeps the process alive.
+    timer = threading.Timer(float(argv[0]), lambda: signal.raise_signal(signal.SIGINT))
+    timer.daemon = True
+    timer.start()
     try:
         return cli.main(argv[1:])
     except KeyboardInterrupt:
         print("^C interrupted")
         return 130
+    finally:
+        timer.cancel()
 
 
 if __name__ == "__main__":

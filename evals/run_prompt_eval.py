@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from app.core.config import get_settings
+from app.knowledge.mining import EVAL_USER_ID  # never mined: see pending_transcripts
 from app.services.chat_service import TextDelta
 from evals.harness import build_eval_service, build_real_knowledge
 
@@ -30,12 +31,12 @@ async def main() -> None:
 async def _run(settings, cases: list[dict], knowledge) -> None:
     for c in cases:
         service, conversations = await build_eval_service(settings, knowledge)  # fresh DB per case
-        conversation_id = await conversations.create("eval-user")
+        conversation_id = await conversations.create(EVAL_USER_ID)
         print(f"\n=== {c['id']} ===")
         for turn in c["turns"]:
             print(f"[customer] {turn}")
             reply = "".join(
-                [e.text async for e in service.stream_turn(conversation_id, turn, user_id="eval-user") if isinstance(e, TextDelta)]
+                [e.text async for e in service.stream_turn(conversation_id, turn, user_id=EVAL_USER_ID) if isinstance(e, TextDelta)]
             )
             print(f"[agent] {reply}")
         print(f"[check] {c['check']}")

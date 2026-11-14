@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select
 from app.db.models import Conversation, KnowledgeChunk, Message, QaExtractionStaging, QaMinedConversation
 from app.knowledge.ingest import ingest_drafts
 from app.knowledge.mining import (
+    EVAL_USER_ID,
     MinedPair,
     MinedPairs,
     Transcript,
@@ -228,6 +229,24 @@ async def test_tool_only_and_empty_conversations_skipped(session_factory):
     assert only.conversation_id == 4
     assert only.lines == [("user", "Status?"), ("assistant", "It has shipped.")]
     assert [m.conversation_id for m in await mined_rows(session_factory)] == [4]
+
+
+async def test_eval_harness_conversations_are_not_mined(session_factory):
+    await add_conversation(session_factory, 1, qa_lines("Do you ship abroad?", "Yes, to the EU and the UK."))
+    async with session_factory() as s, s.begin():
+        s.add(Conversation(id=2, user_id=EVAL_USER_ID, status="closed"))
+        await s.flush()
+        s.add_all(
+            [
+                Message(conversation_id=2, role="user", content="How much is postage?"),
+                Message(conversation_id=2, role="assistant", content="Standard delivery costs 4.99 USD."),
+            ]
+        )
+    extractor = FakeExtractor({})
+    res = await extract_pending_conversations(session_factory, extractor, batch_size=10, now=fixed_now)
+    assert res.conversations == 1
+    assert [t.conversation_id for t in extractor.calls[0]] == [1]
+    assert [m.conversation_id for m in await mined_rows(session_factory)] == [1]
 
 
 # --- dedupe & promote ---------------------------------------------------

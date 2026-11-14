@@ -1,5 +1,6 @@
 import asyncio
 import os
+import uuid
 
 import pytest
 import pytest_asyncio
@@ -32,6 +33,39 @@ async def mysql_engine():
 @pytest_asyncio.fixture
 async def mysql_session_factory(mysql_engine):
     return make_session_factory(mysql_engine)
+
+
+@pytest_asyncio.fixture
+async def throwaway_kb_session_factory(mysql_engine):
+    """A session factory on a fresh, temporary MySQL schema holding only `knowledge_chunks`; dropped at teardown.
+
+    Real-backend knowledge tests run vectorize over *every* pending row, so they must never see the dev
+    `customer_service.knowledge_chunks`. Creating a schema needs an account with CREATE privilege: the compose
+    root account by default, override with KB_TEST_ADMIN_DATABASE_URL.
+    """
+    from sqlalchemy.engine import make_url
+
+    from app.db.models import Base, KnowledgeChunk
+
+    base = make_url(os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL))
+    admin_url = os.environ.get(
+        "KB_TEST_ADMIN_DATABASE_URL",
+        base.set(username="root", password="root", database=None).render_as_string(hide_password=False),
+    )
+    schema = f"kb_test_{uuid.uuid4().hex[:12]}"
+    admin = create_engine_from_url(admin_url)
+    async with admin.begin() as conn:
+        await conn.exec_driver_sql(f"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4")
+    engine = create_engine_from_url(make_url(admin_url).set(database=schema).render_as_string(hide_password=False))
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda sync: Base.metadata.create_all(sync, tables=[KnowledgeChunk.__table__]))
+        yield make_session_factory(engine)
+    finally:
+        await engine.dispose()
+        async with admin.begin() as conn:
+            await conn.exec_driver_sql(f"DROP DATABASE IF EXISTS `{schema}`")
+        await admin.dispose()
 
 
 @pytest_asyncio.fixture

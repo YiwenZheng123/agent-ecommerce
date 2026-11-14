@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, ProgrammingError
 
 from app.api.deps import get_knowledge_service
 from app.knowledge import summary
@@ -30,8 +30,11 @@ BUSY_DETAIL = "Another knowledge-base job is running."
 UNAVAILABLE_DETAIL = "Milvus is not reachable."
 MYSQL_DETAIL = "MySQL is not reachable."
 LLM_DETAIL = "The language model request failed."
+NO_TABLES_DETAIL = "Knowledge tables are missing — run `make kb-init-db`."
 # The infrastructure errors `_errors()` maps; anything else escaping mining is treated as an LLM failure.
-_MAPPED = (KbBusyError, KnowledgeUnavailableError, MaterialError, OperationalError, InterfaceError)
+_MAPPED = (
+    KbBusyError, KnowledgeUnavailableError, MaterialError, OperationalError, InterfaceError, ProgrammingError
+)
 
 
 class VectorizeRequest(BaseModel):
@@ -70,6 +73,10 @@ def _errors() -> Iterator[None]:
     except (OperationalError, InterfaceError):
         logger.exception("MySQL unavailable during a knowledge-base request")
         raise HTTPException(503, MYSQL_DETAIL) from None
+    except ProgrammingError:
+        # MySQL 1146 in practice: a chapter 2 database upgraded without `make kb-init-db`.
+        logger.exception("Knowledge tables missing during a knowledge-base request")
+        raise HTTPException(503, NO_TABLES_DETAIL) from None
 
 
 def _chunk(d: ChunkDraft) -> dict:
@@ -116,7 +123,7 @@ async def material_preview(service: Service, path: Annotated[str, Query(min_leng
 async def build(service: Service) -> dict:
     with _errors():
         r = await service.build_docs()
-    return {"inserted": r.inserted, "duplicates": r.duplicates, "log": summary.build_lines(r)}
+    return {"inserted": r.inserted, "duplicates": r.duplicates, "stale": r.stale, "log": summary.build_lines(r)}
 
 
 @router.post("/vectorize")

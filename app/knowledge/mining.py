@@ -24,6 +24,10 @@ from app.prompts.mining import MINING_PROMPT
 logger = logging.getLogger(__name__)
 
 SEED_USER_PREFIX = "seed-history-"
+# Conversations created by the eval harness (evals/run_prompt_eval.py, run_postage_probe.py) are never mined:
+# their answers come from the knowledge base itself and would feed it back into itself.
+EVAL_USER_ID = "eval-user"
+MINED_CONTENT_TYPE = "mined"
 MAX_MERGED_QUESTIONS = 5
 
 
@@ -159,12 +163,14 @@ class ExtractResult:
 async def pending_transcripts(session) -> list[Transcript]:
     """Conversations not yet mined that have at least one user and one assistant text message."""
     mined = select(QaMinedConversation.conversation_id)
+    eval_runs = select(Conversation.id).where(Conversation.user_id == EVAL_USER_ID)
     rows = await session.execute(
         select(Message.conversation_id, Message.role, Message.content)
         .where(
             Message.role.in_(("user", "assistant")),
             Message.content.is_not(None),
             Message.conversation_id.not_in(mined),
+            Message.conversation_id.not_in(eval_runs),
         )
         .order_by(Message.conversation_id, Message.id)
     )
@@ -259,7 +265,7 @@ def _draft(row: QaExtractionStaging) -> ChunkDraft:
         questions=row.question,
         answer=row.answer,
         section_path=None,
-        content_type="mined",
+        content_type=MINED_CONTENT_TYPE,
         is_key_clause=is_key_clause(row.answer),
         group_key=f"mined#{row.id}",
     )

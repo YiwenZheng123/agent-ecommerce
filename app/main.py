@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.deps import get_embedder, get_engine, get_vector_store
 from app.api.routes import chat, extract, health, kb
+from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -20,8 +21,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Load BGE-M3 up front; a missing/broken model fails startup (fail fast).
         await asyncio.to_thread(get_embedder)
         # Creating the store does not connect: a down Milvus never blocks startup.
-        get_vector_store()
+        store = get_vector_store()
+        # Warn about an empty knowledge base in the background, so a down Milvus never delays startup.
+        check = asyncio.create_task(warn_if_knowledge_empty(store))
+    else:
+        check = None
     yield
+    if check is not None and not check.done():
+        check.cancel()
     if get_engine.cache_info().currsize:
         await get_engine().dispose()
 

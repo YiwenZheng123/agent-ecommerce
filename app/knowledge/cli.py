@@ -1,7 +1,8 @@
 """Knowledge-base command line: `python -m app.knowledge.cli <command>`.
 
-Exit codes: 0 success, 1 unexpected error / MySQL down, 2 usage error, 3 another task is running (KbBusyError),
-4 Milvus unreachable (KnowledgeUnavailableError).
+Exit codes: 0 success, 1 unexpected error / MySQL down, 2 usage error (incl. `preview --show` of a missing or
+invalid material), 3 another task is running (KbBusyError), 4 Milvus unreachable (KnowledgeUnavailableError),
+5 knowledge tables missing (run `make kb-init-db`).
 
 Real backends are created lazily: `preview` needs neither MySQL, Milvus, the GPU model nor an LLM key;
 the BGE-M3 model loads on the first encode and the LLM extractor only exists for `mine`.
@@ -12,7 +13,7 @@ import asyncio
 import sys
 from collections.abc import Callable
 
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, ProgrammingError
 
 from app.core.config import Settings, get_settings
 from app.knowledge.service import KbBusyError, KnowledgeService
@@ -28,7 +29,8 @@ from app.knowledge.vector_store import KnowledgeUnavailableError
 
 ServiceFactory = Callable[[Settings, str], KnowledgeService]
 
-EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_BUSY, EXIT_UNAVAILABLE = 0, 1, 2, 3, 4
+EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_BUSY, EXIT_UNAVAILABLE, EXIT_NO_TABLES = 0, 1, 2, 3, 4, 5
+NO_TABLES_MESSAGE = "Knowledge tables are missing — run `make kb-init-db`."
 
 
 class _LazyEmbedder:
@@ -88,7 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     preview = sub.add_parser("preview", help="list the materials and their chunk counts (dry run)")
     preview.add_argument("--show", metavar="FILE", help="print every chunk of one material, e.g. product-faq.md")
-    sub.add_parser("build", help="chunk all materials (and data/kb/manual) into knowledge_chunks as pending")
+    sub.add_parser(
+        "build",
+        help="add new chunks from all materials (and data/kb/manual) to knowledge_chunks as pending; only adds, "
+        "and reports chunks of edited or removed sources (rebuild removes them)",
+    )
     vec = sub.add_parser("vectorize", help="embed pending chunks into Milvus")
     vec.add_argument("--limit", type=int, default=None, help="stop after N chunks (simulates an interruption)")
     sub.add_parser("status", help="MySQL / Milvus reconciliation")
@@ -113,7 +119,12 @@ async def _run(args: argparse.Namespace, service: KnowledgeService, settings: Se
     cmd = args.command
     if cmd == "preview":
         if args.show:
-            for i, d in enumerate(service.preview_file(args.show), start=1):
+            try:
+                drafts = service.preview_file(args.show)
+            except ValueError as exc:  # MaterialError is a ValueError too
+                print(str(exc))
+                return EXIT_USAGE
+            for i, d in enumerate(drafts, start=1):
                 flags = " [key clause]" if d.is_key_clause else ""
                 print(f"--- chunk {i}{flags} | {d.section_path} | category: {d.category}")
                 print(f"questions: {d.questions.replace(chr(10), ' | ')}")
@@ -183,6 +194,10 @@ async def amain(
     except (OperationalError, InterfaceError):
         print("MySQL is not reachable. Is Docker running? (`make db-up`)")
         return EXIT_ERROR
+    except ProgrammingError:
+        # In practice MySQL error 1146 (table doesn't exist): a chapter 2 database that never ran kb-init-db.
+        print(NO_TABLES_MESSAGE)
+        return EXIT_NO_TABLES
     finally:
         if default is not None:
             await default.close()

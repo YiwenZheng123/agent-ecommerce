@@ -15,7 +15,7 @@ from app.db.models import KnowledgeChunk, QaExtractionStaging, QaMinedConversati
 from app.knowledge import mining
 from app.knowledge.chunker import chunk_markdown
 from app.knowledge.embedder import Embedder
-from app.knowledge.ingest import IngestResult, existing_fingerprints, ingest_drafts
+from app.knowledge.ingest import IngestResult, existing_fingerprints, ingest_drafts, ingest_drafts_in_session
 from app.knowledge.materials import CONTENT_TYPES, read_material
 from app.knowledge.mining import DedupeResult, ExtractResult, Extractor
 from app.knowledge.retriever import KnowledgeRetriever, RetrievedChunk
@@ -177,7 +177,21 @@ class KnowledgeService:
 
     async def _build_docs(self) -> IngestResult:
         # File reads and chunking are blocking: keep them off the event loop.
-        return await ingest_drafts(self._session_factory, await asyncio.to_thread(self._all_drafts))
+        drafts = await asyncio.to_thread(self._all_drafts)
+        result = await ingest_drafts(self._session_factory, drafts)
+        result.stale = await self._count_stale(drafts)
+        return result
+
+    async def _count_stale(self, drafts: list[ChunkDraft]) -> int:
+        """Document chunks (anything not mined) whose fingerprint matches none of the current drafts."""
+        current = {fingerprint(d.questions, d.answer) for d in drafts}
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(KnowledgeChunk.questions, KnowledgeChunk.answer).where(
+                    KnowledgeChunk.content_type != mining.MINED_CONTENT_TYPE
+                )
+            )
+            return sum(fingerprint(q, a) not in current for q, a in rows.all())
 
     async def build_docs(self) -> IngestResult:
         async with self._exclusive():
@@ -199,11 +213,18 @@ class KnowledgeService:
         async with self._exclusive():
             path = self._new_manual_path(content_type)
             path.write_text(f"<!-- content_type: {content_type} -->\n{text.strip()}\n", encoding="utf-8")
+            committed = False
             try:
                 drafts = await asyncio.to_thread(self._drafts_for, path)
-                result = await ingest_drafts(self._session_factory, drafts)
+                async with self._session_factory() as session:
+                    async with session.begin():
+                        result = await ingest_drafts_in_session(session, drafts)
+                    committed = True  # the rows exist now: the file that backs them must stay
             except BaseException:
-                path.unlink(missing_ok=True)
+                # Only remove the file when nothing was committed. A cancellation or error after the commit
+                # (e.g. while closing the session) keeps it, so a later rebuild still has the entry.
+                if not committed:
+                    path.unlink(missing_ok=True)
                 raise
             if result.inserted == 0:
                 path.unlink(missing_ok=True)
@@ -320,11 +341,13 @@ class KnowledgeService:
         async with self._exclusive():
             # Read and chunk every material before dropping anything: an invalid file aborts with nothing lost.
             drafts = await asyncio.to_thread(self._all_drafts)
-            await asyncio.to_thread(self._store.drop)
+            # Empty MySQL inside an open transaction, drop Milvus, then commit: a MySQL failure rolls back before
+            # Milvus is touched, and a Milvus failure rolls MySQL back, so rows are never `done` without vectors.
             async with self._session_factory() as session, session.begin():
                 # prev/next are self-referencing FKs: clear them first so the bulk delete never trips them.
                 await session.execute(update(KnowledgeChunk).values(prev_chunk_id=None, next_chunk_id=None))
                 await session.execute(delete(KnowledgeChunk))
+                await asyncio.to_thread(self._store.drop)
             docs = await ingest_drafts(self._session_factory, drafts)
             mined = await mining.repromote_kept(self._session_factory)
             vectorized = await self._vectorize()

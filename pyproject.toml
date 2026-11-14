@@ -38,7 +38,8 @@ url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.pytest.ini_options]
-addopts = "-m \"not mysql and not milvus and not gpu\""
+# --basetemp keeps tmp_path under the repo (F:) instead of %TEMP% on C:, even when TEMP/TMP are not redirected.
+addopts = "-m \"not mysql and not milvus and not gpu\" --basetemp=.scratch/pytest"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]

@@ -270,3 +270,104 @@ def test_invalid_material_raises_material_error(session_factory, tmp_path):
             call()
         assert str(info.value) == "Material broken.md is invalid: first line must be '<!-- content_type: <type> -->'"
         assert isinstance(info.value, ValueError)
+
+
+# --- final-review fixes -------------------------------------------------
+
+
+async def test_build_reports_chunks_no_longer_matching_any_material(session_factory, tmp_path):
+    write_materials(tmp_path)
+    store = FakeVectorStore()
+    svc = make_service(session_factory, tmp_path, store=store, extractor=GiftExtractor())
+    first = await svc.build_docs()
+    assert first.stale == 0
+    # A mined chunk has no material behind it: it must never count as stale.
+    async with session_factory() as s, s.begin():
+        s.add(Conversation(id=1, user_id="u-1", status="closed"))
+        await s.flush()
+        s.add_all(
+            [
+                Message(conversation_id=1, role="user", content="Can I pay with a voucher code?"),
+                Message(conversation_id=1, role="assistant", content="Yes, enter the voucher at checkout."),
+            ]
+        )
+    await svc.mine()
+
+    # Edit one answer in faq.md: the old chunk stays in knowledge_chunks but matches nothing any more.
+    faq = tmp_path / "faq.md"
+    faq.write_text(faq.read_text(encoding="utf-8").replace("4.99 USD", "5.49 USD"), encoding="utf-8")
+    again = await svc.build_docs()
+    assert (again.inserted, again.stale) == (1, 1)
+
+    # Removing a manual entry makes its chunk stale too.
+    (tmp_path / "manual" / "old.md").unlink()
+    assert (await svc.build_docs()).stale == 2
+
+
+async def test_rebuild_mysql_failure_leaves_milvus_untouched(session_factory, engine, tmp_path):
+    from sqlalchemy import event
+
+    write_materials(tmp_path)
+    store = FakeVectorStore()
+    svc = make_service(session_factory, tmp_path, store=store)
+    await svc.build_docs()
+    await svc.vectorize()
+    vectors_before = dict(store.vectors)
+
+    def fail_delete(conn, cursor, statement, params, context, executemany):
+        if statement.lstrip().upper().startswith("DELETE FROM KNOWLEDGE_CHUNKS"):
+            raise RuntimeError("simulated MySQL failure")
+
+    event.listen(engine.sync_engine, "before_cursor_execute", fail_delete)
+    try:
+        with pytest.raises(RuntimeError):
+            await svc.rebuild()
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", fail_delete)
+    # MySQL rolled back (rows still done) and Milvus was never dropped: still consistent.
+    assert store.vectors == vectors_before
+    assert all(r.vectorize_status == "done" for r in await chunks(session_factory))
+    assert (await svc.status()).consistent
+
+
+async def test_add_manual_keeps_file_when_cancelled_after_commit(session_factory, tmp_path):
+    write_materials(tmp_path)
+
+    def cancelling_factory():
+        session = session_factory()
+        original_close = session.close
+
+        async def close():
+            await original_close()
+            raise asyncio.CancelledError
+
+        session.close = close
+        return session
+
+    svc = make_service(cancelling_factory, tmp_path)
+    with pytest.raises(asyncio.CancelledError):
+        await svc.add_manual(MANUAL_BODY, "manual", vectorize=False)
+    rows = await chunks(session_factory)
+    assert [r.answer for r in rows] == [MANUAL_BODY.split("\n\n", 1)[1].strip()]  # the insert committed
+    new = [p for p in (tmp_path / "manual").glob("*-manual.md")]
+    assert len(new) == 1  # so the file that backs the chunk must stay
+
+
+async def test_add_manual_removes_file_when_insert_fails(session_factory, engine, tmp_path):
+    from sqlalchemy import event
+
+    write_materials(tmp_path)
+    svc = make_service(session_factory, tmp_path)
+
+    def fail_insert(conn, cursor, statement, params, context, executemany):
+        if statement.lstrip().upper().startswith("INSERT INTO KNOWLEDGE_CHUNKS"):
+            raise RuntimeError("simulated insert failure")
+
+    event.listen(engine.sync_engine, "before_cursor_execute", fail_insert)
+    try:
+        with pytest.raises(RuntimeError):
+            await svc.add_manual(MANUAL_BODY, "manual", vectorize=False)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", fail_insert)
+    assert list((tmp_path / "manual").glob("*-manual.md")) == []
+    assert await chunks(session_factory) == []

@@ -365,3 +365,44 @@ def test_kb_page_served(kb):
     assert r.headers["content-type"].startswith("text/html")
     assert "Knowledge Base" in r.text
     assert kb.client.get("/").status_code == 200  # the chat page still works
+
+
+NO_TABLES = {"detail": "Knowledge tables are missing — run `make kb-init-db`."}
+
+
+def _missing_table(*_args, **_kwargs):
+    from sqlalchemy.exc import ProgrammingError
+
+    raise ProgrammingError("SELECT", {}, Exception("(1146, \"Table 'customer_service.knowledge_chunks' doesn't exist\")"))
+
+
+def test_missing_tables_return_503(kb, monkeypatch):
+    async def missing(*args, **kwargs):
+        _missing_table()
+
+    for name in ("status", "build_docs", "vectorize", "search"):
+        monkeypatch.setattr(kb.service, name, missing)
+    assert (lambda r: (r.status_code, r.json()))(kb.client.get("/api/kb/status")) == (503, NO_TABLES)
+    for path, payload in (
+        ("/api/kb/build", None),
+        ("/api/kb/vectorize", {"limit": None}),
+        ("/api/kb/search", {"query": "postage", "top_k": 5}),
+    ):
+        r = kb.client.post(path, json=payload)
+        assert (r.status_code, r.json()) == (503, NO_TABLES), path
+
+
+def test_build_reports_stale_chunks(kb):
+    assert kb.client.post("/api/kb/build").json()["stale"] == 0
+    faq = kb.docs / "faq.md"
+    faq.write_text(faq.read_text(encoding="utf-8").replace("4.99 USD", "5.49 USD"), encoding="utf-8")
+    body = kb.client.post("/api/kb/build").json()
+    assert (body["inserted"], body["stale"]) == (1, 1)
+    assert body["log"][-1] == "1 chunk(s) no longer match any material — run Rebuild everything to remove them"
+
+
+def test_kb_page_labels_build_as_additive(kb):
+    page = kb.client.get("/kb").text
+    assert "Add new chunks" in page
+    assert "Rebuild chunks" not in page
+    assert "Rebuild everything" in page

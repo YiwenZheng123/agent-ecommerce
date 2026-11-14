@@ -7,6 +7,7 @@ import sys
 from langchain_core.messages import AIMessage
 
 from app.core.config import get_settings
+from app.knowledge.mining import EVAL_USER_ID  # never mined: see pending_transcripts
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.retriever import KnowledgeRetriever
@@ -48,9 +49,9 @@ async def _probe(settings, knowledge: KnowledgeRetriever, session_factory) -> in
     )
     hits = calls = 0
     for i in range(1, RUNS + 1):
-        conversation_id = await conversations.create("eval-user")
+        conversation_id = await conversations.create(EVAL_USER_ID)
         reply = ""
-        async for event in service.stream_turn(conversation_id, QUESTION, user_id="eval-user"):
+        async for event in service.stream_turn(conversation_id, QUESTION, user_id=EVAL_USER_ID):
             if isinstance(event, TextDelta):
                 reply += event.text
         history = await messages.load_history(conversation_id)
