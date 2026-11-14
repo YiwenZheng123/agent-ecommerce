@@ -1,10 +1,11 @@
-# E-Commerce Customer-Service Chat Backend (Chapter 2: Function Calling)
+# E-Commerce Customer-Service Chat Backend (Chapter 3: Knowledge Base / RAG)
 
 A FastAPI + LangChain + SQLAlchemy (async) backend for an English-language e-commerce support agent.
 It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), stores
 conversations in MySQL, lets the model call tools (orders, logistics, products, FAQ, tickets) in a
 single tool round per turn, streams replies and tool progress over SSE, and can extract a structured
-after-sales ticket from free text.
+after-sales ticket from free text. Chapter 3 adds a knowledge base: policy documents and mined
+conversation Q&A are chunked, embedded with BGE-M3 into Milvus, and `query_faq` now retrieves from it.
 
 ## Endpoints
 
@@ -21,7 +22,7 @@ after-sales ticket from free text.
 | `query_order` | Look up an order by order ID or phone number. |
 | `query_logistics` | Shipping status and tracking events for an order. |
 | `query_product` | Search products by keyword and/or category (max `TOOL_MAX_RESULTS` rows, then `truncated`). |
-| `query_faq` | Keyword search over store policies (returns, refunds, payment, delivery charges). |
+| `query_faq` | Semantic search over the knowledge base (same `keyword` input and output contract as chapter 2; the keyword is turned into a vector query). |
 | `create_ticket` | Open a support ticket (`after_sales`, `complaint` or `inquiry`); only when the customer explicitly asks. |
 
 Orders, logistics and products are deterministic mock data; FAQ entries and tickets live in MySQL.
@@ -30,7 +31,7 @@ Handy inputs for trying them out:
 - Orders `1001`-`1020`; the phone number is `"1380000"` + the order ID (order 1001 is `13800001001`). Order 1001 is always in transit.
 - Order lookups are scoped to the requesting `user_id`. Orders `1001`-`1010` are shared demo orders that every user owns; `1011`-`1020` belong to `customer-a` (odd IDs) and `customer-b` (even IDs). Asking for someone else's order, by order ID or phone, gets the same `found: false` reply as an unknown order, so order IDs cannot be probed. Try `"user_id": "customer-a"` with order 1011.
 - `electronics` has 14 products, so `Show me your electronics` shows the more-than-10 truncation.
-- FAQ: `What is your return policy?` hits; `How much is postage?` misses on purpose (the delivery-charges FAQ avoids the words "shipping" and "postage"), which motivates retrieval in the next chapter.
+- FAQ: `What is your return policy?` and `How much is postage?` both hit through the knowledge base (in chapter 2 the postage question missed on purpose; retrieval fixes it). Chinese questions work too: the model extracts an English keyword first (`邮费是多少` -> `postage`).
 
 ## Setup
 
@@ -55,6 +56,70 @@ Everything heavy stays on the F: drive: the uv cache (`F:/caches/uv`), the Huggi
 
 The new `.env` variables (`MILVUS_URI`, `KB_*`, `EMBEDDING_*`) are documented in `.env.example`.
 
+## Chapter 3: knowledge base
+
+### Architecture
+
+```mermaid
+flowchart LR
+  M[data/kb/*.md + manual entries] --> C[chunker<br/>heading sections, tables atomic]
+  H[conversations] --> MN[mining<br/>LLM extract, privacy guard, dedup]
+  MN --> C
+  C -->|pending| MY[(MySQL knowledge_chunks<br/>source of truth)]
+  MY -->|vectorize: batch of 32| E[BGE-M3 on GPU]
+  E --> MV[(Milvus collection knowledge<br/>id + 1024-d vector, COSINE HNSW)]
+  MY -->|status done| MY
+  Q[query_faq / POST /api/kb/search] --> E
+  E -->|top_k, KB_MIN_SCORE floor| MV
+  MV -->|chunk ids| MY
+  MY -->|question, answer, category| Q
+```
+
+MySQL is the source of truth (`pending` -> `done`, `vector_id = str(id)`); Milvus only stores the chunk id and the vector.
+Vectorizing is idempotent by primary key and resumable: interrupt it at any point (Ctrl+C, crash) and run it again, it
+only embeds what is still `pending`. `status` reconciles the two stores (`consistent` means pending 0 and done == Milvus count).
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `make kb-init-db` | Create the knowledge tables on the running MySQL (skips existing ones). |
+| `make kb-model` | Download BGE-M3 into `F:/models/bge-m3`. |
+| `make kb-preview` | Dry run: list materials with chunk counts (no database). |
+| `make kb-build` | Chunk `data/kb` materials and manual entries into `knowledge_chunks` as `pending`. |
+| `make kb-vectorize` | Embed pending chunks into Milvus (`--limit N` on the CLI stops after N chunks to simulate an interruption). |
+| `make kb-status` | MySQL / Milvus reconciliation (`total, pending, done, key clauses, milvus, consistent`). |
+| `make kb-mine` | Seed history once, mine conversations (real LLM calls), dedupe, promote, vectorize. |
+| `make kb-rebuild` | Drop Milvus and `knowledge_chunks`, rebuild everything (staging tables are kept, kept mined rows are re-promoted). |
+| `make eval-kb` | Retrieval eval (Recall@k, MRR) and `KB_MIN_SCORE` sweep. |
+| `make eval-kb-mining` / `make eval-kb-dedup` | Mining prompt eval / dedup threshold probe. |
+| `make eval-tool` / `make eval-prompt` | Tool-selection and prompt-behavior evals (the prompt eval now exercises the real `query_faq`). |
+
+The CLI is `uv run python -m app.knowledge.cli {preview|build|vectorize [--limit N]|status|seed-history|mine [--seed]|rebuild --yes}`.
+Tests: `uv run pytest` (unit), `uv run pytest -m "mysql or milvus or gpu"` (needs Docker and the GPU).
+
+### The `/kb` admin page
+
+Open <http://127.0.0.1:8000/kb> (server must be running). Sections: Overview (counts and the consistency badge),
+Source materials (chunk counts, preview, **Rebuild chunks**), Manual entry (paste a Markdown entry, preview its chunks, add it),
+Conversation mining (seed history, run mining, show staging rows), Vectorization (**Vectorize pending** with an optional limit,
+**Rebuild everything**), and a search box for self-testing retrieval (the same call as `POST /api/kb/search {"query", "top_k"}`).
+The page is driven by `/api/kb/*` (`status`, `materials`, `build`, `vectorize`, `manual`, `seed-history`, `mine`, `staging`, `search`, `rebuild`).
+
+Acceptance (see `dev-notes/ch03-demo-output.txt`): asking `邮费是多少` or `How much is postage?` triggers `query_faq` and the answer
+states 4.99 USD with free delivery over 50 USD; `POST /api/kb/search {"query": "postage"}` returns the delivery-charges chunk first.
+After an interrupted rebuild or vectorize, `make kb-status` shows `pending > 0, consistent no`; one **Vectorize pending** click
+(or `make kb-vectorize`) brings it back to `pending 0, consistent yes`.
+
+### Known limitations
+
+- New messages in a conversation that was already mined are not re-mined; each conversation is mined once.
+- `/kb` and `/api/kb/*` have no authentication (admin tooling for local use; do not expose the port).
+- Retrieval is dense-only (single route: BGE-M3 dense vectors, no sparse/BM25 or reranker).
+- The mining privacy guard is a strict heuristic: it errs on the side of discarding Q&A that look like they contain personal data.
+- The `KB_MIN_SCORE=0.45` floor is a trade-off: a few off-topic queries still pass (`store pickup`, `weather forecast`, `price match` in the eval) and 2 of 40 rephrased in-KB queries are dropped (`too small`, `smashed in transit`). The eval sweep recommends 0.48 for stricter blocking at the same in-KB recall.
+- Mining assumes a single runner; concurrent `mine` runs are rejected (KB busy) rather than merged.
+
 ## Run
 
 ```powershell
@@ -71,7 +136,7 @@ make dev         # server with auto-reload
 make test        # unit tests (in-memory SQLite, no upstream calls)
 make test-mysql  # tests that need the Docker MySQL
 make eval        # tool, extraction and prompt evals (real upstream, costs API calls)
-make demo        # acceptance calls (server must be running)
+make demo        # acceptance calls, ch02 and ch03 (server must be running)
 make help        # list all targets
 ```
 
@@ -94,7 +159,7 @@ curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: a
 # 2) "What is your return policy?" -> query_faq hits the "return" FAQ
 curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_faq.json"
 
-# 3) "How much is postage?" -> the FAQ keyword search misses (or the model asks a clarifying question first)
+# 3) "How much is postage?" -> answered from the knowledge base (4.99 USD, free over 50 USD)
 curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage.json"
 
 # 4) Structured extraction: order_id == "ORD-20261105-7781", request_type == "reissue"
