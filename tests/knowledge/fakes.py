@@ -4,6 +4,7 @@ import hashlib
 import math
 import re
 
+from app.knowledge.reranker import RerankerUnavailableError
 from app.knowledge.vector_store import KnowledgeSchemaError, KnowledgeUnavailableError, VectorRow
 
 
@@ -25,6 +26,23 @@ class FakeEmbedder:
     def encode(self, texts: list[str]) -> list[list[float]]:
         self.calls.append(list(texts))
         return [self._encode_one(t) for t in texts]
+
+
+class FakeReranker:
+    """Score = fraction of the query's (lowercased) words that appear in the passage."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, passages: list[str]) -> list[float]:
+        if self.fail:
+            raise RerankerUnavailableError("fake reranker is down")
+        self.calls.append((query, list(passages)))
+        words = set(re.findall(r"[a-z0-9']+", query.lower()))
+        if not words:
+            return [0.0 for _ in passages]
+        return [len(words & set(re.findall(r"[a-z0-9']+", p.lower()))) / len(words) for p in passages]
 
 
 _EXPR_RE = re.compile(r'^product_category in \[("[a-z]+"(?:, "[a-z]+")*)\]$')

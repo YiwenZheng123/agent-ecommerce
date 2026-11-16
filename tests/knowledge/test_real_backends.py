@@ -154,3 +154,22 @@ def test_outdated_ch03_collection_raises_schema_error_and_is_kept(milvus_store):
     with pytest.raises(KnowledgeSchemaError):
         milvus_store.count()
     assert client.has_collection(milvus_store._collection)  # never auto-dropped
+
+
+@pytest.mark.gpu
+def test_bge_reranker_real_scores():
+    from app.knowledge.reranker import BgeReranker
+
+    s = get_settings()
+    reranker = BgeReranker(s.reranker_model_dir, s.embedding_device, s.hf_home)
+    delivery, payment = reranker.score(
+        "how much is the postage",
+        [
+            "Delivery charges depend on the destination and parcel weight.",
+            "We accept credit cards and PayPal as payment methods.",
+        ],
+    )
+    assert 0.0 <= payment <= 1.0
+    assert 0.0 <= delivery <= 1.0
+    assert delivery > payment
+    assert len(reranker.score("how much is the postage", ["Delivery is free over $50."])) == 1
