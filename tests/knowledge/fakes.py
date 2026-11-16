@@ -200,12 +200,40 @@ def kb_drafts():
     ]
 
 
-async def seed_kb(session_factory, embedder, store):
-    """Ingest kb_drafts() and vectorize them (all rows end up `done`)."""
+def kb_drafts_with_products():
+    """kb_drafts() plus an electronics chunk (the "K8" laptop battery one) and an apparel chunk."""
+    from app.knowledge.types import ChunkDraft
+
+    return kb_drafts() + [
+        ChunkDraft(
+            "warranty",
+            "How long is the warranty on laptops?\nWhat does the laptop battery warranty cover?",
+            "Laptops carry a one year warranty; the battery is covered for six months.",
+            "Warranty > Electronics",
+            "text",
+            True,
+            "faq#0:Electronics",
+            "electronics",
+        ),
+        ChunkDraft(
+            "exchanges",
+            "How do I exchange a jacket for another size?",
+            "Apparel can be exchanged for another size within 30 days if unworn.",
+            "Exchanges > Apparel",
+            "text",
+            False,
+            "faq#0:Apparel",
+            "apparel",
+        ),
+    ]
+
+
+async def seed_kb(session_factory, embedder, store, drafts=None):
+    """Ingest kb_drafts() (or `drafts`) and vectorize them (all rows end up `done`)."""
     from app.knowledge.ingest import ingest_drafts
     from app.knowledge.vectorize import vectorize_pending
 
-    result = await ingest_drafts(session_factory, kb_drafts())
+    result = await ingest_drafts(session_factory, kb_drafts() if drafts is None else drafts)
     await vectorize_pending(session_factory, embedder, store)
     return result.chunk_ids
 
@@ -219,4 +247,41 @@ def make_fake_retriever(session_factory, *, embedder=None, store=None, top_k=5, 
         store or FakeVectorStore(),
         top_k=top_k,
         min_score=min_score,
+    )
+
+
+def make_fake_pipeline(
+    session_factory,
+    *,
+    embedder=None,
+    store=None,
+    reranker=None,
+    rewriter=None,
+    synonyms=None,
+    dense_top_k=50,
+    sparse_top_k=50,
+    rrf_k=60,
+    fusion_top_k=50,
+    rerank_top_k=10,
+    min_rerank_score=0.0,
+):
+    from app.knowledge.pipeline import RetrievalPipeline
+    from app.knowledge.query import Synonyms
+
+    async def identity(question: str) -> str:
+        return question
+
+    return RetrievalPipeline(
+        session_factory,
+        embedder or FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES),
+        store or FakeVectorStore(),
+        reranker or FakeReranker(),
+        rewriter or identity,
+        synonyms or Synonyms([]),
+        dense_top_k=dense_top_k,
+        sparse_top_k=sparse_top_k,
+        rrf_k=rrf_k,
+        fusion_top_k=fusion_top_k,
+        rerank_top_k=rerank_top_k,
+        min_rerank_score=min_rerank_score,
     )
