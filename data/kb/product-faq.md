@@ -1,4 +1,5 @@
 <!-- content_type: faq -->
+<!-- product_category: general -->
 # Shopping FAQ
 
 ## Returns

@@ -1,4 +1,5 @@
 <!-- content_type: policy -->
+<!-- product_category: general -->
 # Acme Store Returns and Refunds Policy
 
 ## Scope of this policy

@@ -1,4 +1,5 @@
 <!-- content_type: manual -->
+<!-- product_category: general -->
 # Acme Store After-Sales Service Manual
 
 ## Purpose of this manual
