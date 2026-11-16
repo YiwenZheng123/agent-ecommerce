@@ -34,6 +34,17 @@ ENV_VARS = [
     "KB_MINE_BATCH_SIZE",
     "KB_DEDUP_THRESHOLD",
     "KB_PRELOAD",
+    "KB_DENSE_TOP_K",
+    "KB_SPARSE_TOP_K",
+    "KB_RRF_K",
+    "KB_FUSION_TOP_K",
+    "KB_RERANK_TOP_K",
+    "KB_RERANK_MIN_SCORE",
+    "RERANKER_MODEL_NAME",
+    "RERANKER_MODEL_DIR",
+    "KB_SYNONYMS_FILE",
+    "KB_TOOL_TIMEOUT_SECONDS",
+    "JUDGE_MODEL",
 ]
 
 
@@ -130,3 +141,29 @@ def test_kb_top_k_must_be_positive():
 def test_kb_min_score_range():
     with pytest.raises(ValidationError):
         Settings(llm_api_key="k", kb_min_score=1.5, _env_file=None)
+
+
+def test_ch04_defaults():
+    s = Settings(llm_api_key="k", _env_file=None)
+    assert s.kb_dense_top_k == 50
+    assert s.kb_sparse_top_k == 50
+    assert s.kb_rrf_k == 60
+    assert s.kb_fusion_top_k == 50
+    assert s.kb_rerank_top_k == 10
+    assert s.kb_rerank_min_score == 0.3
+    assert s.reranker_model_name == "BAAI/bge-reranker-v2-m3"
+    assert s.reranker_model_dir == "F:/models/bge-reranker-v2-m3"
+    assert s.kb_synonyms_file == "data/kb/synonyms.json"
+    assert s.kb_tool_timeout_seconds == 20
+    assert s.judge_model is None
+
+
+def test_ch04_bounds(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("KB_RERANK_MIN_SCORE", "1.5")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+    monkeypatch.delenv("KB_RERANK_MIN_SCORE")
+    monkeypatch.setenv("KB_RERANK_TOP_K", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

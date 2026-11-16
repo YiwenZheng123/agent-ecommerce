@@ -40,6 +40,17 @@ class Settings(BaseSettings):
     kb_mine_batch_size: int = Field(default=10, gt=0)
     kb_dedup_threshold: float = Field(default=0.89, ge=0, le=1)
     kb_preload: bool = True
+    kb_dense_top_k: int = Field(default=50, gt=0)
+    kb_sparse_top_k: int = Field(default=50, gt=0)
+    kb_rrf_k: int = Field(default=60, gt=0)
+    kb_fusion_top_k: int = Field(default=50, gt=0)
+    kb_rerank_top_k: int = Field(default=10, gt=0)
+    kb_rerank_min_score: float = Field(default=0.3, ge=0, le=1)
+    reranker_model_name: str = "BAAI/bge-reranker-v2-m3"
+    reranker_model_dir: str = "F:/models/bge-reranker-v2-m3"
+    kb_synonyms_file: str = "data/kb/synonyms.json"
+    kb_tool_timeout_seconds: float = Field(default=20, gt=0)
+    judge_model: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
