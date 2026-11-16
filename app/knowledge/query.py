@@ -1,0 +1,89 @@
+"""Query understanding: synonym expansion (BM25 side), category filter expression, LLM rewriter."""
+
+import json
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+
+from langchain_core.language_models import BaseChatModel
+from pydantic import BaseModel
+
+from app.knowledge.types import PRODUCT_CATEGORIES
+from app.prompts.rewrite import REWRITE_PROMPT
+
+logger = logging.getLogger(__name__)
+
+MAX_REWRITE_CHARS = 300
+_WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _tokens(text: str) -> list[str]:
+    return _WORD_RE.findall(text.lower())
+
+
+def _contains(tokens: list[str], phrase: tuple[str, ...]) -> bool:
+    n = len(phrase)
+    return any(tuple(tokens[i : i + n]) == phrase for i in range(len(tokens) - n + 1))
+
+
+class Synonyms:
+    def __init__(self, groups: list[list[str]]):
+        self._groups = [[(variant, tuple(_tokens(variant))) for variant in group] for group in groups]
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Synonyms":
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+            return cls([list(group) for group in data["groups"]])
+        except FileNotFoundError:
+            logger.warning("synonym file %s not found; synonym expansion is disabled", path)
+            return cls([])
+
+    def expand(self, text: str) -> str:
+        tokens = _tokens(text)
+        extra: list[str] = []
+        for group in self._groups:
+            hit = {variant for variant, phrase in group if phrase and _contains(tokens, phrase)}
+            if not hit:
+                continue
+            extra.extend(v for v, _ in group if v not in hit and v not in extra)
+        return f"{text} {' '.join(extra)}" if extra else text
+
+
+def category_filter(product_category: str | None) -> str | None:
+    """Milvus filter expression; only whitelisted category names are ever interpolated."""
+    if product_category is None:
+        return None
+    if product_category not in PRODUCT_CATEGORIES:
+        raise ValueError(f"unknown product category: {product_category!r}")
+    if product_category == "general":
+        return 'product_category in ["general"]'
+    return f'product_category in ["{product_category}", "general"]'
+
+
+class RewriteResult(BaseModel):
+    standard_question: str
+
+
+Rewriter = Callable[[str], Awaitable[str]]
+
+
+def build_rewriter(model: BaseChatModel, method: str) -> Rewriter:
+    chain = REWRITE_PROMPT | model.with_structured_output(RewriteResult, method=method)
+
+    async def rewrite(question: str) -> str:
+        try:
+            result = await chain.ainvoke({"question": question})
+            if not isinstance(result, RewriteResult):
+                raise TypeError(f"rewrite returned {type(result).__name__}, expected RewriteResult")
+        except Exception:
+            logger.warning("query rewrite failed; using the original question", exc_info=True)
+            return question
+        standard = result.standard_question.strip()
+        if not standard or len(standard) > MAX_REWRITE_CHARS:
+            logger.warning("query rewrite returned an unusable result (%d chars); using the original", len(standard))
+            return question
+        return standard
+
+    return rewrite

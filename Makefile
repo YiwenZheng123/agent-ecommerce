@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-kb-dedup demo
+.PHONY: help dev run test test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-kb-dedup demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -27,6 +27,7 @@ help:
 	@echo make eval-tool     - run the tool-selection eval only
 	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
+	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
 
@@ -71,6 +72,9 @@ eval-kb-mining:
 
 eval-kb-dedup:
 	uv run python -m evals.run_kb_dedup_probe
+
+eval-rewrite:
+	uv run python -m evals.run_rewrite_eval
 
 demo:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1
