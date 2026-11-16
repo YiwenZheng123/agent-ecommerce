@@ -138,7 +138,7 @@ class RetrievalPipeline:
         elif strategy == "bm25":
             hits = await asyncio.to_thread(self._store.search_bm25, bm25_query, self._fusion_top_k, expr)
         elif strategy == "hybrid":
-            hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._rerank_top_k)
+            hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._fusion_top_k)
         else:
             hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._fusion_top_k)
 

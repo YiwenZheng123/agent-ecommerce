@@ -71,8 +71,10 @@ async def test_low_confidence_when_top_below_threshold(session_factory):
 
 async def test_gate_off_returns_sufficient(session_factory):
     pipeline, *_ = await build(session_factory, min_rerank_score=0.99)
-    result = await pipeline.run("laptop battery warranty", gate=False)
-    assert result.status == "sufficient" and result.items
+    query = "laptop battery warranty zebra"  # fake reranker: 0.75, below the 0.99 threshold
+    assert (await pipeline.run(query)).status == "low_confidence"
+    result = await pipeline.run(query, gate=False)
+    assert result.status == "sufficient" and result.items and result.top_score < 0.99
 
 
 async def test_empty_result_is_low_confidence(session_factory):
@@ -96,7 +98,7 @@ async def test_strategies_differ_only_in_retrieval(session_factory):
     assert {r.standard_question for r in results.values()} == {"laptop battery warranty"}
     assert len({r.bm25_query for r in results.values()}) == 1
     assert [name for name, _ in store.calls] == ["dense", "bm25", "hybrid", "hybrid"]
-    assert len(emb.calls) == 3  # dense, hybrid, hybrid_rerank; bm25 never embeds
+    assert emb.calls == [["laptop battery warranty"]] * 3  # dense, hybrid, hybrid_rerank embed q, never bm25_query
     assert len(reranker.calls) == 1  # only hybrid_rerank
     assert all(r.status == "sufficient" for r in results.values())
     assert results["dense"].items[0].rerank_score is None
@@ -116,10 +118,12 @@ async def test_rewrite_false_skips_rewriter(session_factory):
 async def test_category_filter_passed_to_store(session_factory):
     store = SpyStore()
     pipeline, *_ = await build(session_factory, store=store)
-    store.calls.clear()
-    result = await pipeline.run("how do I exchange size", product_category="apparel")
-    assert store.calls == [("hybrid", 'product_category in ["apparel", "general"]')]
-    assert all(e.product_category != "electronics" for e in result.items)
+    expr = 'product_category in ["apparel", "general"]'
+    for strategy in STRATEGIES:
+        store.calls.clear()
+        result = await pipeline.run("how do I exchange size", product_category="apparel", strategy=strategy)
+        assert store.calls and all(e == expr for _, e in store.calls), strategy
+        assert all(e.product_category != "electronics" for e in result.items)
     store.calls.clear()
     await pipeline.run("how do I exchange size")
     assert store.calls == [("hybrid", None)]
@@ -174,3 +178,17 @@ async def test_route_scores(session_factory):
     top = max(scores.values(), key=lambda s: s["rerank"] or 0)
     assert top["rrf"] is not None and top["bm25"] is not None and top["dense"] is not None
     assert all(set(s) == {"dense", "bm25", "rrf", "rerank"} for s in scores.values())
+
+
+async def test_hybrid_fills_rerank_top_k_despite_non_done_ids(session_factory):
+    pipeline, emb, store, _ = await build(session_factory, rerank_top_k=3)
+    pending = await ingest_drafts(
+        session_factory,
+        [ChunkDraft("delivery", f"postage {n}", "pending answer", None, "text", False, f"x#{n}:P") for n in range(2)],
+    )
+    vec = emb.encode(["postage"])[0]
+    for chunk_id in pending.chunk_ids:
+        store.vectors[chunk_id] = list(vec)  # best dense match, but not `done` in MySQL
+    result = await pipeline.run("postage", strategy="hybrid")
+    assert not set(pending.chunk_ids) & {e.chunk_id for e in result.items}
+    assert len(result.items) == 3
