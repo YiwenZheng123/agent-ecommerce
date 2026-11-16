@@ -4,29 +4,29 @@
 ## Mechanical Keyboard K8
 <!-- product_category: electronics -->
 
-### Can I swap the switches on the keyboard?
-The Mechanical Keyboard K8 has hot-swappable switches, so you can pull them out and replace them without soldering. Use a switch puller and press the new switch straight into the socket.
+### How do I change a switch on the keyboard?
+To change a switch on the Mechanical Keyboard K8, unplug the keyboard, pull the old switch straight up with a switch puller, then press the new switch into the socket with its pins aligned.
 
-### Does the keyboard have backlighting?
-Yes, the Mechanical Keyboard K8 has an RGB backlight. The lighting effects can be changed from the keyboard itself.
+### How do I clean the keyboard?
+Unplug the Mechanical Keyboard K8, pull the keycaps with a keycap puller and use compressed air or a soft brush to remove dust. Never pour liquid onto the keyboard.
 
 ## Wireless Mouse M3
 <!-- product_category: electronics -->
 
-### Is the mouse quiet enough for an office?
-The Wireless Mouse M3 uses silent buttons, so clicks make very little noise. It suits shared offices and quiet rooms.
+### How do I connect the mouse to my computer?
+Switch the Wireless Mouse M3 on and plug its USB receiver into a free USB port. It works without installing a driver.
 
-### Is the mouse comfortable for long use?
-The Wireless Mouse M3 has an ergonomic shape designed to support your hand during long working sessions.
+### What should I do if the mouse cursor lags?
+If the Wireless Mouse M3 lags, move the USB receiver closer to the mouse, keep it away from metal surfaces and replace the battery if it is low.
 
 ## Smart Watch S2
 <!-- product_category: electronics -->
 
-### What can the watch track?
-The Smart Watch S2 tracks heart rate and sleep, and it works as a fitness watch for daily activity.
+### How do I pair the watch with my phone?
+Charge the Smart Watch S2, turn it on and pair it with your phone over Bluetooth in the companion app.
 
-### Can I wear it while sleeping?
-Yes, the Smart Watch S2 is designed for sleep tracking, so it can be worn overnight to record your sleep.
+### Can I wear the watch in the shower?
+Check the water-resistance rating in the Smart Watch S2 manual before showering or swimming, and avoid hot water and steam, which can damage seals.
 
 ## Portable Power Bank 20000mAh
 <!-- product_category: electronics -->
@@ -34,8 +34,8 @@ Yes, the Smart Watch S2 is designed for sleep tracking, so it can be worn overni
 ### Can I take it on a plane?
 The Portable Power Bank 20000mAh should go in your carry-on bag, not checked luggage, because airlines restrict loose lithium batteries in the hold. Check your airline's rules for the exact limit.
 
-### Can it charge two devices at once?
-Yes, the Portable Power Bank 20000mAh has dual ports with fast charging, so two devices can charge at the same time.
+### How do I recharge the power bank itself?
+Recharge the Portable Power Bank 20000mAh with a USB cable and a wall adapter. Its indicator lights show the charge level while it fills.
 
 ### How many times can it charge a phone?
 The Portable Power Bank 20000mAh has a 20000mAh capacity, which is enough for several full phone charges. The exact number depends on your phone's battery size.
@@ -43,11 +43,11 @@ The Portable Power Bank 20000mAh has a 20000mAh capacity, which is enough for se
 ## USB-C Hub 7-in-1
 <!-- product_category: electronics -->
 
-### Which ports does the hub include?
-The USB-C Hub 7-in-1 includes HDMI, an SD card reader and three USB ports. It connects to a laptop through a single USB-C port.
+### Will the hub work with my laptop?
+The USB-C Hub 7-in-1 works with laptops whose USB-C port supports video output. Check this in your laptop's manual before connecting a monitor.
 
-### Can I connect an external display with the hub?
-Yes, the USB-C Hub 7-in-1 has an HDMI port for connecting an external display or TV.
+### Why is my external display not detected through the hub?
+Reseat the HDMI cable in the USB-C Hub 7-in-1 and plug the hub into a USB-C port that supports video output. Then unplug and reconnect the hub.
 
 ## Tablet Air 10
 <!-- product_category: electronics -->
@@ -181,14 +181,23 @@ Yes, the Adjustable Dumbbell Set comes as a pair.
 ### Is the book suitable for beginners?
 Python Crash Course is a hands-on introduction to programming with Python, so it suits beginners.
 
+### Do I need programming experience before reading it?
+No, Python Crash Course starts from the basics and builds up through hands-on exercises, so no prior programming experience is needed.
+
 ## Atomic Habits
 <!-- product_category: books -->
 
 ### What is the book about?
 Atomic Habits gives practical strategies for building good habits and breaking bad ones.
 
+### Is the book practical or mostly theory?
+Atomic Habits is practical: it focuses on small, concrete strategies you can apply to your daily routine.
+
 ## Deep Work
 <!-- product_category: books -->
 
 ### What does the book teach?
 Deep Work sets out rules for focused success in a distracted world.
+
+### Who is the book for?
+Deep Work is for anyone who wants to concentrate better on demanding tasks and reduce distractions at work or study.
