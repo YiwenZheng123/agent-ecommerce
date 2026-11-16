@@ -13,7 +13,7 @@ help:
 	@echo make test-kb-real  - run the tests that need Docker MySQL, Milvus or the GPU (real knowledge-base backends)
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
-	@echo make kb-init-db    - create the ch03 knowledge tables on the running MySQL (skips existing ones)
+	@echo make kb-init-db    - create the ch03/ch04 tables and add the product_category column on the running MySQL (skips what exists)
 	@echo make kb-model      - download the BGE-M3 and bge-reranker-v2-m3 models into F:/models
 	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
 	@echo make kb-build      - add new chunks from data/kb materials and manual entries as pending (only adds: edited or removed sources need kb-rebuild)

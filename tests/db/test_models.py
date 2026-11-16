@@ -2,7 +2,16 @@ import pytest
 from sqlalchemy import select
 
 from app.db.enums import ConversationStatus, TicketStatus, TicketType
-from app.db.models import Conversation, Faq, KnowledgeChunk, Message, QaExtractionStaging, QaMinedConversation
+from app.db.models import (
+    Conversation,
+    Faq,
+    FaithCase,
+    KnowledgeChunk,
+    LowConfidenceQuestion,
+    Message,
+    QaExtractionStaging,
+    QaMinedConversation,
+)
 
 
 @pytest.mark.parametrize("enum_cls", [ConversationStatus, TicketType, TicketStatus])
@@ -90,3 +99,54 @@ async def test_staging_and_mined_tables(session_factory):
         assert staged.status == "extracted"
         mined = (await session.execute(select(QaMinedConversation))).scalar_one()
         assert mined.pair_count == 0
+
+
+async def test_low_confidence_question_roundtrip(session_factory):
+    async with session_factory() as session:
+        conv = Conversation(user_id="u1")
+        session.add(conv)
+        await session.flush()
+        session.add(
+            LowConfidenceQuestion(
+                conversation_id=conv.id, raw_question="ugh where is my stuff??", source="self_check", reason="no evidence"
+            )
+        )
+        await session.commit()
+        conv_id = conv.id
+    async with session_factory() as session:
+        row = (await session.execute(select(LowConfidenceQuestion))).scalar_one()
+        assert row.conversation_id == conv_id
+        assert row.raw_question == "ugh where is my stuff??"
+        assert row.source == "self_check"
+        assert row.reason == "no evidence"
+        assert row.created_at is not None
+
+
+async def test_faith_case_defaults(session_factory):
+    async with session_factory() as session:
+        session.add(FaithCase(eval_id="A43", bucket="A_policy", query="q", answer="a", reason="r"))
+        await session.commit()
+    async with session_factory() as session:
+        case = (await session.execute(select(FaithCase))).scalar_one()
+        assert case.status == "未解决"
+        assert case.seen_count == 1
+        assert case.strategy == "hybrid_rerank"
+        assert case.citations is None
+        assert case.first_seen_at is not None and case.last_seen_at is not None
+
+
+async def test_faith_case_citations_json(session_factory):
+    citations = [{"n": 1, "chunk_id": 7, "section_path": "Returns", "question": "q", "answer": "a"}]
+    async with session_factory() as session:
+        session.add(FaithCase(eval_id="B1", bucket="B_model", query="q", answer="a", reason="r", citations=citations))
+        await session.commit()
+    async with session_factory() as session:
+        assert (await session.execute(select(FaithCase))).scalar_one().citations == citations
+
+
+async def test_knowledge_chunk_product_category_default(session_factory):
+    async with session_factory() as session:
+        session.add(KnowledgeChunk(category="a", questions="q", answer="x"))
+        await session.commit()
+    async with session_factory() as session:
+        assert (await session.execute(select(KnowledgeChunk))).scalar_one().product_category == "general"
