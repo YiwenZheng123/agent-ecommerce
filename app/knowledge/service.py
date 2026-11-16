@@ -94,11 +94,12 @@ class KnowledgeService:
 
     # --- materials -------------------------------------------------------
 
-    def _chunk(self, body: str, content_type: str, source: str) -> list[ChunkDraft]:
+    def _chunk(self, body: str, content_type: str, source: str, product_category: str = "general") -> list[ChunkDraft]:
         return chunk_markdown(
             body,
             content_type,
             source=source,
+            product_category=product_category,
             max_chars=self._settings.kb_chunk_max_chars,
             overlap_chars=self._settings.kb_chunk_overlap_chars,
         )
@@ -115,8 +116,8 @@ class KnowledgeService:
     def _drafts_for(self, path: Path, source: str | None = None) -> list[ChunkDraft]:
         rel = self._relative(path)
         try:
-            content_type, body = read_material(path)
-            return self._chunk(body, content_type, source or rel)
+            material = read_material(path)
+            return self._chunk(material.body, material.content_type, source or rel, material.product_category)
         except UnicodeDecodeError:
             raise MaterialError(rel, "not valid UTF-8 text") from None
         except ValueError as exc:
@@ -141,7 +142,7 @@ class KnowledgeService:
             infos.append(
                 MaterialInfo(
                     path=self._relative(path),
-                    content_type=drafts[0].content_type if drafts else read_material(path)[0],
+                    content_type=drafts[0].content_type if drafts else read_material(path).content_type,
                     chars=len(text),
                     lines=len(text.splitlines()),
                     chunks=len(drafts),

@@ -22,8 +22,9 @@ def _is_table(answer: str) -> bool:
 
 
 def _load(path: Path):
-    content_type, body = read_material(path)
-    return content_type, body, chunk_markdown(body, content_type, source=path.name)
+    m = read_material(path)
+    chunks = chunk_markdown(m.body, m.content_type, source=path.name, product_category=m.product_category)
+    return m.content_type, m.body, chunks
 
 
 def summary(path: Path) -> str:
@@ -42,7 +43,7 @@ def show(path: Path) -> None:
     for i, c in enumerate(chunks, 1):
         print(
             f"\n--- chunk {i} | {c.section_path} | category={c.category} | "
-            f"key={c.is_key_clause} | {len(c.answer)} chars"
+            f"product={c.product_category} | key={c.is_key_clause} | {len(c.answer)} chars"
         )
         if content_type == "faq":
             print("Q: " + c.questions.replace("\n", " | "))

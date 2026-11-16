@@ -19,6 +19,16 @@ CATEGORIES: tuple[str, ...] = (
     "other",
 )
 
+PRODUCT_CATEGORIES: tuple[str, ...] = (
+    "electronics",
+    "apparel",
+    "home",
+    "beauty",
+    "sports",
+    "books",
+    "general",
+)
+
 
 @dataclass(frozen=True)
 class ChunkDraft:
@@ -29,6 +39,7 @@ class ChunkDraft:
     content_type: str
     is_key_clause: bool
     group_key: str
+    product_category: str = "general"
 
 
 def vector_text(category: str, questions: str, answer: str) -> str:

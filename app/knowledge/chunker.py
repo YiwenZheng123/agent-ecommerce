@@ -10,7 +10,7 @@ Overlap is whole sentences only and never touches tables.
 import re
 from dataclasses import dataclass
 
-from app.knowledge.types import ChunkDraft, is_key_clause
+from app.knowledge.types import PRODUCT_CATEGORIES, ChunkDraft, is_key_clause
 
 _HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*#*\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
@@ -23,6 +23,7 @@ _ABBREVIATIONS = frozenset(
     "e.g i.e etc vs approx no nos mr mrs ms dr st inc ltd co corp fig est min max tel ref".split()
 )
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_CATEGORY_MARKER_RE = re.compile(r"^\s*<!--\s*product_category:\s*(\S+?)\s*-->\s*$")
 
 
 @dataclass
@@ -190,9 +191,9 @@ def _with_overlap(pieces: list[_Piece], overlap_chars: int) -> list[str]:
     return answers
 
 
-def _split_sections(text: str, source: str) -> list[tuple[list[str], str, list[str]]]:
-    """Return (path_titles, raw_title, body_lines) per heading, plus a preamble section."""
-    sections: list[tuple[list[str], str, list[str]]] = []
+def _split_sections(text: str, source: str) -> list[tuple[int, list[str], str, list[str]]]:
+    """Return (level, path_titles, raw_title, body_lines) per heading, plus a level-0 preamble."""
+    sections: list[tuple[int, list[str], str, list[str]]] = []
     stack: list[tuple[int, str]] = []
     preamble: list[str] = []
     first_title: str | None = None
@@ -208,7 +209,7 @@ def _split_sections(text: str, source: str) -> list[tuple[list[str], str, list[s
             first_title = first_title or title
             stack = [s for s in stack if s[0] < level] + [(level, title)]
             cur_body = []
-            sections.append(([t for _, t in stack], title, cur_body))
+            sections.append((level, [t for _, t in stack], title, cur_body))
         elif cur_body is None:
             preamble.append(line)
         else:
@@ -216,7 +217,7 @@ def _split_sections(text: str, source: str) -> list[tuple[list[str], str, list[s
 
     if any(ln.strip() for ln in preamble):
         title = first_title or source
-        sections.insert(0, ([title], title, preamble))
+        sections.insert(0, (0, [title], title, preamble))
     return sections
 
 
@@ -225,12 +226,26 @@ def chunk_markdown(
     content_type: str,
     *,
     source: str,
+    product_category: str = "general",
     max_chars: int = 400,
     overlap_chars: int = 80,
 ) -> list[ChunkDraft]:
     drafts: list[ChunkDraft] = []
     text = text.removeprefix("﻿")
-    for ordinal, (path_titles, raw_title, body_lines) in enumerate(_split_sections(text, source)):
+    # (heading level, effective product category) of the open ancestor headings.
+    cat_stack: list[tuple[int, str]] = []
+    for ordinal, (level, path_titles, raw_title, body_lines) in enumerate(_split_sections(text, source)):
+        cat_stack = [c for c in cat_stack if c[0] < level]
+        section_cat = cat_stack[-1][1] if cat_stack else product_category
+        first = next((i for i, ln in enumerate(body_lines) if ln.strip()), None)
+        marker = _CATEGORY_MARKER_RE.match(body_lines[first]) if first is not None else None
+        if marker:
+            section_cat = marker.group(1)
+            if section_cat not in PRODUCT_CATEGORIES:
+                raise ValueError(f"{source}: unknown product_category '{section_cat}' in section '{raw_title}'")
+            body_lines = body_lines[:first] + body_lines[first + 1 :]
+        if level:  # the preamble is not an ancestor of anything
+            cat_stack.append((level, section_cat))
         units = _parse_units(body_lines)
         if not units:
             continue
@@ -257,6 +272,7 @@ def chunk_markdown(
                     content_type=content_type,
                     is_key_clause=is_key_clause(answer),
                     group_key=group_key,
+                    product_category=section_cat,
                 )
             )
     return drafts

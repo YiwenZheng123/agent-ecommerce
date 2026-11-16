@@ -15,13 +15,13 @@ EXPECTED = {
 
 
 def _chunks(name: str):
-    ctype, body = read_material(KB / name)
-    return chunk_markdown(body, ctype, source=name)
+    m = read_material(KB / name)
+    return chunk_markdown(m.body, m.content_type, source=name, product_category=m.product_category)
 
 
 def test_materials_declare_type():
     for name, ctype in EXPECTED.items():
-        assert read_material(KB / name)[0] == ctype
+        assert read_material(KB / name).content_type == ctype
 
 
 def test_read_material_rejects_bad_header(tmp_path):
@@ -42,7 +42,7 @@ def test_each_material_chunks():
 
 
 def test_after_sales_table_split_with_headers():
-    _, body = read_material(KB / "after-sales-manual.md")
+    body = read_material(KB / "after-sales-manual.md").body
     src = [ln for ln in body.splitlines() if ln.startswith("|")]
     header, sep = src[0], src[1]
     assert "Region" in header
@@ -91,3 +91,18 @@ def test_faq_postage_question_present():
     assert q.splitlines()[0] == "What are the delivery charges?"
     assert "How much does shipping cost?" in q
     assert len(chunks) >= 12
+
+
+def test_read_material_product_category(tmp_path):
+    p = tmp_path / "x.md"
+    p.write_text("<!-- content_type: faq -->\n<!-- product_category: apparel -->\n# t\n", encoding="utf-8")
+    m = read_material(p)
+    assert (m.content_type, m.product_category) == ("faq", "apparel")
+    assert m.body == "# t\n"
+    p.write_text("<!-- content_type: faq -->\n# t\n", encoding="utf-8")
+    m = read_material(p)
+    assert m.product_category == "general"
+    assert m.body == "# t\n"
+    p.write_text("<!-- content_type: faq -->\n<!-- product_category: toys -->\n# t\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        read_material(p)

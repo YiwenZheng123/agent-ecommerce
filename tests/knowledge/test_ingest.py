@@ -64,3 +64,13 @@ async def test_second_ingest_adds_only_new_chunk(session_factory):
     await ingest_drafts(session_factory, [make("q1", "a1"), make("q2", "a2")])
     res = await ingest_drafts(session_factory, [make("q1", "a1"), make("q2", "a2 changed")])
     assert res.inserted == 1 and res.duplicates == 1
+
+
+async def test_ingest_writes_product_category(session_factory):
+    drafts = [
+        ChunkDraft("returns", "q1", "a1", "Sec", "text", False, "doc#0:Sec", "beauty"),
+        make("q2", "a2"),
+    ]
+    await ingest_drafts(session_factory, drafts)
+    rows = await all_rows(session_factory)
+    assert [r.product_category for r in rows] == ["beauty", "general"]

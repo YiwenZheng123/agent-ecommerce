@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from app.knowledge.chunker import chunk_markdown
 
 END = (".", "?", "!", "。", "？", "！")
@@ -267,3 +269,31 @@ def test_leading_bom_is_stripped():
     cs = _chunk("\ufeff# Returns\n## Window\nWithin 30 days.")
     assert len(cs) == 1
     assert cs[0].section_path == "Returns > Window"
+
+
+def test_section_category_override():
+    md = (
+        "# Guide\n\nIntro text.\n\n"
+        "## Jeans\n<!-- product_category: apparel -->\nJeans are denim.\n\n"
+        "### Sizing\n\nPick your usual size.\n\n"
+        "## Phones\n\nPhones have batteries.\n\n"
+        "### Cases\n<!-- product_category: general -->\n\nCases protect phones.\n"
+    )
+    drafts = chunk_markdown(md, "manual", source="doc.md", product_category="electronics")
+    by_title = {d.section_path.split(" > ")[-1]: d.product_category for d in drafts}
+    assert by_title == {
+        "Guide": "electronics",
+        "Jeans": "apparel",
+        "Sizing": "apparel",
+        "Phones": "electronics",
+        "Cases": "general",
+    }
+    assert all("product_category" not in d.answer for d in drafts)
+    jeans = next(d for d in drafts if d.section_path.endswith("Jeans"))
+    assert jeans.answer == "Jeans are denim."
+
+
+def test_section_category_unknown_raises():
+    md = "## A\n<!-- product_category: toys -->\nText.\n"
+    with pytest.raises(ValueError):
+        chunk_markdown(md, "manual", source="doc.md")
