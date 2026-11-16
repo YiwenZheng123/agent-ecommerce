@@ -32,11 +32,14 @@ class QueryFaqArgs(BaseModel):
 
 @tool(args_schema=QueryFaqArgs)
 async def query_faq(question: str, product_category: str | None = None, context: Any = None) -> dict:
-    """Search the FAQ for store policies and common questions.
+    """Search the knowledge base for store policies, FAQs and product guides.
 
     Pass the customer's question as they asked it (in English), do not reduce it to keywords.
     Set product_category only when the conversation makes the product category clear.
-    Call this for questions about returns, refunds, shipping, payment or other store policies.
+    Call this for questions about returns, refunds, shipping, payment or other store policies,
+    and for product specification, usage, compatibility, care or travel questions
+    (e.g. "does it work with a Mac?", "can I take it on a plane?").
+    Use query_product instead only to search the catalog or to check price and stock.
     """
     pipeline = context.knowledge
     if pipeline is None:

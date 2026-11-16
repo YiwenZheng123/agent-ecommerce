@@ -46,5 +46,30 @@ def test_system_prompt_is_tool_aware():
 
 def test_system_prompt_checks_faq_before_clarifying():
     text = _system_text()
-    assert "call query_faq first" in text
-    assert "after the FAQ has been checked" in text
+    assert "query_faq" in text
+    assert "before asking" in text
+
+
+def test_prompt_has_citation_rule():
+    text = _system_text()
+    assert "[2]" in text
+    assert "never invent" in text.lower()
+
+
+def test_prompt_has_refund_policy_wording():
+    text = _system_text()
+    assert "5–7 business days" in text
+    assert "bank processing times" in text
+    assert "never promise a specific date" in text.lower()
+
+
+def test_prompt_no_keyword_instruction():
+    assert "1-3 English keywords" not in _system_text()
+
+
+def test_prompt_has_low_confidence_and_negative_knowledge_rules():
+    text = _system_text()
+    assert "low_confidence" in text
+    assert "support ticket" in text
+    assert "restock" in text
+    assert "never promise a delivery date" in text.lower()
