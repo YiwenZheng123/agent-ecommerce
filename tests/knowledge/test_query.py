@@ -103,3 +103,19 @@ async def test_rewriter_falls_back_on_empty_or_too_long(result):
 async def test_rewriter_falls_back_on_wrong_result_type():
     rewrite = build_rewriter(FakeStructuredModel(result=None), "json_schema")
     assert await rewrite("original question") == "original question"
+
+
+def test_synonym_plural_query_matches_singular_variant(synonyms):
+    out = synonyms.expand("What are the delivery charges?")
+    assert out == "What are the delivery charges? postage shipping fee"
+
+
+def test_synonym_singular_query_matches_plural_variant(tmp_path):
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps({"groups": [["headphones", "headset"]]}), encoding="utf-8")
+    assert Synonyms.load(path).expand("is this headphone wired") == "is this headphone wired headset"
+
+
+def test_synonym_plural_does_not_become_stemming(synonyms):
+    assert synonyms.expand("refunded") == "refunded"
+    assert synonyms.expand("refunds") == "refunds money back"

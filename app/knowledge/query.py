@@ -22,9 +22,14 @@ def _tokens(text: str) -> list[str]:
     return _WORD_RE.findall(text.lower())
 
 
+def _same_word(a: str, b: str) -> bool:
+    """Equal, or one is the other plus a plural "s" / "es" (no stemming)."""
+    return a == b or a in (b + "s", b + "es") or b in (a + "s", a + "es")
+
+
 def _contains(tokens: list[str], phrase: tuple[str, ...]) -> bool:
     n = len(phrase)
-    return any(tuple(tokens[i : i + n]) == phrase for i in range(len(tokens) - n + 1))
+    return any(all(_same_word(t, w) for t, w in zip(tokens[i : i + n], phrase)) for i in range(len(tokens) - n + 1))
 
 
 class Synonyms:

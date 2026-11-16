@@ -1,28 +1,28 @@
-{"query": "my parcel thing cost how much to send??", "must_contain": ["deliver|shipping|postage"], "must_not_contain": ["answer"]}
-{"query": "hey wheres my money back from the broken thing i returned lol", "must_contain": ["refund"], "must_not_contain": []}
-{"query": "how long does the K8 battery last, 20000mAh right?", "must_contain": ["K8", "20000mAh", "battery"], "must_not_contain": []}
-{"query": "is the 7-in-1 hub compatible with my macbook??", "must_contain": ["7-in-1", "compatib"], "must_not_contain": []}
-{"query": "ugh!!! the SPF 50 sunscreen is it waterproof or what", "must_contain": ["SPF 50", "waterproof|water-resistant|water resistant"], "must_not_contain": []}
-{"query": "can i send bak a shirt i alredy wore", "must_contain": ["return", "shirt"], "must_not_contain": []}
-{"query": "wat is ur retrun polcy", "must_contain": ["return", "polic"], "must_not_contain": []}
-{"query": "do u ship 2 canada", "must_contain": ["canada", "ship|deliver"], "must_not_contain": []}
-{"query": "i want my money bak NOW this is ridiculous", "must_contain": ["refund|money back"], "must_not_contain": ["ridiculous"]}
-{"query": "hows long til my order arrives and can i change the address", "must_contain": ["arriv|deliver", "address"], "must_not_contain": []}
-{"query": "is there a warrenty on the X200 headfones", "must_contain": ["X200", "warranty", "headphones"], "must_not_contain": []}
-{"query": "pls tell me bout gift cards, do they expire?", "must_contain": ["gift card", "expire"], "must_not_contain": []}
-{"query": "how do i get a vat invoise", "must_contain": ["invoice"], "must_not_contain": []}
-{"query": "can i cancel the thing i ordered yesterday", "must_contain": ["cancel", "order"], "must_not_contain": []}
-{"query": "what sizes does the AirRun 5 come in??", "must_contain": ["AirRun 5", "size"], "must_not_contain": []}
-{"query": "does the 4K webcam work with linux? also how much is shipping", "must_contain": ["4K", "linux", "shipping|delivery"], "must_not_contain": []}
-{"query": "my charger is dead 65W GaN one, what now", "must_contain": ["65W", "charger"], "must_not_contain": []}
-{"query": "can I pay with paypal or only card", "must_contain": ["paypal", "card"], "must_not_contain": []}
-{"query": "how do i join membership and what do i get", "must_contain": ["membership|member", "join|sign up|become"], "must_not_contain": []}
-{"query": "is the YogaMat Pro 6mm thick enough for knees, and is it returnable", "must_contain": ["YogaMat Pro", "6mm", "return"], "must_not_contain": []}
-{"query": "hello! quick question, do you do exchanges?", "must_contain": ["exchange"], "must_not_contain": ["hello"]}
-{"query": "where is the stuff i bought, its been 2 weeks!!!", "must_contain": ["order|package|parcel|item", "deliver|arriv|track|where"], "must_not_contain": []}
-{"query": "is the iPhone 15 case compatable with magsafe", "must_contain": ["iPhone 15", "magsafe"], "must_not_contain": []}
-{"query": "how long do refunds take and do u refund shipping costs too", "must_contain": ["refund", "shipping|delivery"], "must_not_contain": []}
-{"query": "wats the diffrence between the BT-500 and BT-700 speakers", "must_contain": ["BT-500", "BT-700", "difference"], "must_not_contain": []}
-{"query": "can i use 2 discount codes at once??", "must_contain": ["discount|coupon|promo", "two|2"], "must_not_contain": []}
-{"query": "is the 500ml bottle dishwasher safe", "must_contain": ["500ml", "dishwasher"], "must_not_contain": []}
-{"query": "How do I return an item?", "must_contain": ["return"], "must_not_contain": []}
+{"query": "my parcel thing cost how much to send??", "must_contain": ["deliver|shipping|postage"], "verbatim": [], "must_not_contain": ["answer", "parcel thing"]}
+{"query": "hey wheres my money back from the broken thing i returned lol", "must_contain": ["refund"], "verbatim": [], "must_not_contain": ["lol", "wheres"]}
+{"query": "how long does the K8 battery last, 20000mAh right?", "must_contain": ["battery"], "verbatim": ["K8", "20000mAh"], "must_not_contain": ["business days"]}
+{"query": "is the 7-in-1 hub compatible with my macbook??", "must_contain": ["compatib", "macbook"], "verbatim": ["7-in-1"], "must_not_contain": ["yes,"]}
+{"query": "ugh!!! the SPF 50 sunscreen is it waterproof or what", "must_contain": ["waterproof|water-resistant|water resistant"], "verbatim": ["SPF 50"], "must_not_contain": ["ugh", "!!", "or what"]}
+{"query": "can i send bak a shirt i alredy wore", "must_contain": ["return", "shirt", "already"], "verbatim": [], "must_not_contain": ["bak", "alredy"]}
+{"query": "wat is ur retrun polcy", "must_contain": ["return", "polic"], "verbatim": [], "must_not_contain": ["retrun", "polcy", " wat ", " ur "]}
+{"query": "do u ship 2 canada", "must_contain": ["canada", "ship|deliver"], "verbatim": [], "must_not_contain": [" u ", " 2 ", "30 days"]}
+{"query": "i want my money bak NOW this is ridiculous", "must_contain": ["refund|money back"], "verbatim": [], "must_not_contain": ["ridiculous", "bak", "now"]}
+{"query": "hows long til my order arrives and can i change the address", "must_contain": ["arriv|deliver", "address"], "verbatim": [], "must_not_contain": ["hows", "til ", "business days"]}
+{"query": "is there a warrenty on the X200 headfones", "must_contain": ["warranty", "headphones"], "verbatim": ["X200"], "must_not_contain": ["warrenty", "headfones", "1 year", "12 months"]}
+{"query": "pls tell me bout gift cards, do they expire?", "must_contain": ["gift card", "expire"], "verbatim": [], "must_not_contain": ["pls", "bout", "tell me"]}
+{"query": "how do i get a vat invoise", "must_contain": ["invoice", "vat"], "verbatim": [], "must_not_contain": ["invoise"]}
+{"query": "can i cancel the thing i ordered yesterday", "must_contain": ["cancel", "order"], "verbatim": [], "must_not_contain": ["thing"]}
+{"query": "what sizes does the AirRun 5 come in??", "must_contain": ["size"], "verbatim": ["AirRun 5"], "must_not_contain": ["??"]}
+{"query": "does the 4K webcam work with linux? also how much is shipping", "must_contain": ["linux", "shipping|delivery"], "verbatim": ["4K"], "must_not_contain": ["yes,"]}
+{"query": "my charger is dead 65W GaN one, what now", "must_contain": ["charger"], "verbatim": ["65W", "GaN"], "must_not_contain": ["what now"]}
+{"query": "can I pay with paypal or only card", "must_contain": ["paypal", "card"], "verbatim": [], "must_not_contain": ["yes,"]}
+{"query": "how do i join membership and what do i get", "must_contain": ["membership|member", "join|sign up|become"], "verbatim": [], "must_not_contain": ["free"]}
+{"query": "is the YogaMat Pro 6mm thick enough for knees, and is it returnable", "must_contain": ["return"], "verbatim": ["YogaMat Pro", "6mm"], "must_not_contain": []}
+{"query": "hello! quick question, do you do exchanges?", "must_contain": ["exchange"], "verbatim": [], "must_not_contain": ["hello", "quick question"]}
+{"query": "where is the stuff i bought, its been 2 weeks!!!", "must_contain": ["order|package|parcel|item", "deliver|arriv|track|where"], "verbatim": [], "must_not_contain": ["!!", "stuff"]}
+{"query": "is the iPhone 15 case compatable with magsafe", "must_contain": ["compatible", "magsafe"], "verbatim": ["iPhone 15"], "must_not_contain": ["compatable"]}
+{"query": "how long do refunds take and do u refund shipping costs too", "must_contain": ["refund", "shipping|delivery"], "verbatim": [], "must_not_contain": [" u ", "business days"]}
+{"query": "wats the diffrence between the BT-500 and BT-700 speakers", "must_contain": ["difference"], "verbatim": ["BT-500", "BT-700"], "must_not_contain": ["wats", "diffrence"]}
+{"query": "can i use 2 discount codes at once??", "must_contain": ["discount|coupon|promo"], "verbatim": ["2"], "must_not_contain": ["??"]}
+{"query": "is the 500ml bottle dishwasher safe", "must_contain": ["dishwasher"], "verbatim": ["500ml"], "must_not_contain": ["yes,"]}
+{"query": "How do I return an item?", "must_contain": ["return"], "verbatim": [], "must_not_contain": [], "allow_unchanged": true}
