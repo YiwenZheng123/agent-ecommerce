@@ -1,10 +1,12 @@
 from app.core.sse import (
+    citations_event,
     conversation_event,
     delta_event,
     done_event,
     error_event,
     tool_event,
 )
+from app.knowledge.citations import Citation
 from app.services.chat_service import ToolStatus
 
 
@@ -42,3 +44,19 @@ def test_error_event():
     e = error_event("boom")
     assert e.event == "error"
     assert e.data == {"error": "boom"}
+
+
+def test_citations_event_shape():
+    e = citations_event(
+        [
+            Citation(1, 11, "Delivery", "How much is shipping?", "Free over $50."),
+            Citation(2, 12, None, "Q?", "A"),
+        ]
+    )
+    assert e.event == "citations"
+    assert e.data == {
+        "citations": [
+            {"n": 1, "chunk_id": 11, "section_path": "Delivery", "question": "How much is shipping?"},
+            {"n": 2, "chunk_id": 12, "section_path": None, "question": "Q?"},
+        ]
+    }

@@ -87,7 +87,7 @@ def make_env(monkeypatch, tmp_path, session_factory):
     monkeypatch.setenv("KB_PRELOAD", "false")  # never load BGE-M3 in API tests
     _clear_caches()
 
-    def _make(responses=None, fail_on_call=None, extract_chain=None) -> Env:
+    def _make(responses=None, fail_on_call=None, extract_chain=None, knowledge=None) -> Env:
         from app.main import create_app  # lazy: module-level app needs the key
 
         app = create_app()
@@ -105,7 +105,7 @@ def make_env(monkeypatch, tmp_path, session_factory):
             history_token_budget=2000,
             max_results=settings.tool_max_results,
             max_calls_per_turn=settings.tool_max_calls_per_turn,
-            knowledge=retriever,
+            knowledge=knowledge if knowledge is not None else retriever,
         )
         extract = ExtractService(extract_chain or RunnableLambda(lambda _: TICKET))
         app.dependency_overrides[get_session_factory] = lambda: session_factory

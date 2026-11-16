@@ -1,5 +1,6 @@
 from fastapi.sse import ServerSentEvent
 
+from app.knowledge.citations import Citation
 from app.services.chat_service import ToolStatus
 
 
@@ -19,6 +20,18 @@ def tool_event(status: ToolStatus) -> ServerSentEvent:
             "name": status.name,
             "status": status.status,
             "ok": status.ok,
+        },
+    )
+
+
+def citations_event(items: list[Citation]) -> ServerSentEvent:
+    return ServerSentEvent(
+        event="citations",
+        data={
+            "citations": [
+                {"n": c.n, "chunk_id": c.chunk_id, "section_path": c.section_path, "question": c.question}
+                for c in items
+            ]
         },
     )
 
