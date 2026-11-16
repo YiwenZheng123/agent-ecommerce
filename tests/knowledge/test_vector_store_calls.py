@@ -199,3 +199,10 @@ def test_upsert_sends_metadata():
     }
     assert "sparse" not in data[0]
     assert data[1]["content_type"] == ""
+
+
+def test_count_checks_schema():
+    c = RecordingClient(has_sparse=False)
+    with pytest.raises(KnowledgeSchemaError, match="make kb-rebuild"):
+        make(c).count()
+    assert "query" not in [n for n, *_ in c.calls]

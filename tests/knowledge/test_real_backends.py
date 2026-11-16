@@ -151,4 +151,6 @@ def test_outdated_ch03_collection_raises_schema_error_and_is_kept(milvus_store):
         milvus_store.ensure_collection()
     with pytest.raises(KnowledgeSchemaError):
         milvus_store.search_bm25("x", 3)
+    with pytest.raises(KnowledgeSchemaError):
+        milvus_store.count()
     assert client.has_collection(milvus_store._collection)  # never auto-dropped

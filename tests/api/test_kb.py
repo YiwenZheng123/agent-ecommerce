@@ -406,3 +406,27 @@ def test_kb_page_labels_build_as_additive(kb):
     assert "Add new chunks" in page
     assert "Rebuild chunks" not in page
     assert "Rebuild everything" in page
+
+
+def test_outdated_schema_surfaces_rebuild_hint(kb):
+    kb.client.post("/api/kb/build")
+    kb.store.schema_outdated = True
+    for path, payload in (
+        ("/api/kb/vectorize", {"limit": None}),
+        ("/api/kb/search", {"query": "postage", "top_k": 5}),
+    ):
+        r = kb.client.post(path, json=payload)
+        assert r.status_code == 503, path
+        assert "make kb-rebuild" in r.json()["detail"] and r.json() != DOWN, path
+    r = kb.client.get("/api/kb/status")
+    assert r.status_code == 503 and "make kb-rebuild" in r.json()["detail"]
+
+
+def test_manual_with_outdated_schema_keeps_pending_with_rebuild_note(kb):
+    kb.store.schema_outdated = True
+    r = kb.client.post("/api/kb/manual", json={"text": MANUAL_TEXT, "content_type": "manual", "vectorize": True})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["vectorized"] is False
+    assert any("make kb-rebuild" in line for line in body["log"])
+    assert not any("not reachable" in line for line in body["log"])

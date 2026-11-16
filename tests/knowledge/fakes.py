@@ -132,7 +132,7 @@ class FakeVectorStore:
             self.rows.pop(i, None)
 
     def count(self) -> int:
-        self._check()
+        self._check_schema()
         return len(self.vectors)
 
     def drop(self) -> None:

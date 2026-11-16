@@ -132,3 +132,8 @@ def test_fake_store_schema_outdated():
         store.ensure_collection()
     with pytest.raises(KnowledgeSchemaError):
         store.search_bm25("x", 1)
+
+
+def test_fake_store_schema_outdated_count():
+    with pytest.raises(KnowledgeSchemaError):
+        FakeVectorStore(schema_outdated=True).count()

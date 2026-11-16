@@ -247,6 +247,7 @@ class MilvusVectorStore:
         def run(client):
             if not client.has_collection(self._collection, **self._t()):
                 return 0
+            self._check_schema(client)
             # get_collection_stats()["row_count"] still counts upsert-superseded and deleted rows until
             # compaction, so ask for a live count with strong consistency instead.
             rows = client.query(

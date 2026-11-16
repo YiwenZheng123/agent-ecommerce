@@ -16,7 +16,7 @@ from app.api.deps import get_knowledge_service
 from app.knowledge import summary
 from app.knowledge.service import KbBusyError, KnowledgeService, MaterialError
 from app.knowledge.types import ChunkDraft
-from app.knowledge.vector_store import KnowledgeUnavailableError
+from app.knowledge.vector_store import KnowledgeSchemaError, KnowledgeUnavailableError
 from app.knowledge.vectorize import VectorizeResult
 
 logger = logging.getLogger(__name__)
@@ -67,6 +67,9 @@ def _errors() -> Iterator[None]:
         raise HTTPException(409, BUSY_DETAIL) from None
     except MaterialError as exc:
         raise HTTPException(422, str(exc)) from None
+    except KnowledgeSchemaError as exc:
+        logger.warning("Knowledge store schema outdated: %s", exc)
+        raise HTTPException(503, str(exc)) from None
     except KnowledgeUnavailableError as exc:
         logger.warning("Knowledge store unavailable: %s", exc)
         raise HTTPException(503, UNAVAILABLE_DETAIL) from None
@@ -87,6 +90,9 @@ async def _vectorize_after(service: KnowledgeService) -> tuple[VectorizeResult |
     """Follow-up vectorize after a write that already succeeded: a failure becomes a note, not an error."""
     try:
         return await service.vectorize(), None
+    except KnowledgeSchemaError as exc:
+        logger.warning("Follow-up vectorize skipped, schema outdated: %s", exc)
+        return None, str(exc)
     except KnowledgeUnavailableError as exc:
         logger.warning("Follow-up vectorize skipped, store unavailable: %s", exc)
         return None, "Milvus is not reachable; run Vectorize pending once it is back."

@@ -8,7 +8,7 @@ from sqlalchemy import String, case, cast, func, select, update
 from app.db.models import KnowledgeChunk
 from app.knowledge.embedder import Embedder
 from app.knowledge.types import vector_text
-from app.knowledge.vector_store import KnowledgeUnavailableError, VectorRow, VectorStore
+from app.knowledge.vector_store import KnowledgeSchemaError, KnowledgeUnavailableError, VectorRow, VectorStore
 
 
 @dataclass
@@ -106,6 +106,8 @@ async def kb_status(session_factory, store: VectorStore) -> KbStatus:
     total, pending, done, key_clauses = (int(x) for x in row)
     try:
         milvus_count: int | None = await asyncio.to_thread(store.count)
+    except KnowledgeSchemaError:
+        raise  # an outdated collection is not 'unreachable': callers must surface the kb-rebuild hint
     except KnowledgeUnavailableError:
         milvus_count = None
     consistent = milvus_count is not None and pending == 0 and done == milvus_count
