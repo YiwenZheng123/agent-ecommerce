@@ -16,5 +16,7 @@ def build_registry(settings: Settings) -> ToolRegistry:
         timeout_seconds=settings.tool_timeout_seconds, max_retries=settings.tool_max_retries
     )
     for tool in (query_order, query_logistics, query_product, query_faq, create_ticket):
-        registry.register(tool)
+        # Rewrite LLM + retrieval + rerank outlast the generic limit.
+        timeout = settings.kb_tool_timeout_seconds if tool is query_faq else None
+        registry.register(tool, timeout=timeout)
     return registry
