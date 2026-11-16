@@ -176,9 +176,10 @@ class ChatService:
             yield ToolStatus(call["id"], call["name"], "done", result.ok)
 
         # One evidence numbering per turn; the persisted ToolMessages carry it too.
-        results, faq_calls, _ = renumber(results)
+        results, faq_calls, citations = renumber(results)
         tool_messages: list[ToolMessage] = [r.to_message() for r in results]
-        outcome = await assess(message, faq_calls, self._self_checker)  # no FAQ calls: no self-check
+        # No FAQ calls: no self-check. The citations event maps every number the model sees.
+        outcome = await assess(message, faq_calls, self._self_checker, citations)
 
         final_parts: list[str] = []
         # The refusal instruction (if any) is only for this answer: it is never persisted.

@@ -67,8 +67,7 @@ def build_self_checker(model: BaseChatModel, method: str) -> SelfChecker:
         for call in calls:
             c = got.get(call.call_id)
             if c is None:
-                if got:
-                    logger.warning("self-check returned no verdict for lookup %s; treating it as useful", call.call_id)
+                logger.warning("self-check returned no verdict for lookup %s; treating it as useful", call.call_id)
                 checks[call.call_id] = FaqCheck(call.call_id, True, UNAVAILABLE_REASON)
             else:
                 checks[call.call_id] = FaqCheck(call.call_id, c.useful, c.reason.strip())

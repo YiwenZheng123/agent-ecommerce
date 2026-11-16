@@ -475,10 +475,33 @@ async def test_self_check_refusal_persists_pool_row(session_factory, conversatio
     service = await make_faq_service(session_factory, model, self_checker=checker)
     events = await collect(service, conversation_id, "shipping and returns?")
 
-    first = json.loads(faq_tool_messages(model)[0].content)["items"]
-    assert [c.to_dict() for c in events[-1].items] == first  # the refused call's evidence is not cited
+    first, second = (json.loads(m.content)["items"] for m in faq_tool_messages(model))
+    # The refused call's evidence was shown to the model, so its numbers stay in the mapping.
+    assert [c.to_dict() for c in events[-1].items] == first + second
+    assert isinstance(model.seen_inputs[1][-1], SystemMessage)
+    assert RETURNS in model.seen_inputs[1][-1].content
     rows = await pool_rows(session_factory)
     assert [(r.source, r.reason) for r in rows] == [("self_check", f"{RETURNS}: Evidence does not answer it.")]
+
+
+async def test_citation_numbers_match_tool_messages_with_refused_middle_call(session_factory, conversation_id):
+    payment = "Which payment methods do you accept?"
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(SHIPPING), index=0)
+            + tool_call_chunks("c2", "query_faq", faq_args(RETURNS), index=1)
+            + tool_call_chunks("c3", "query_faq", faq_args(payment), index=2),
+            text("Shipping is free over $50 [1]."),
+        ]
+    )
+    checker, _ = recording_checker({"c2": FaqCheck("c2", False, "Not covered.")})
+    service = await make_faq_service(session_factory, model, self_checker=checker)
+    events = await collect(service, conversation_id, "shipping, returns and payment?")
+
+    seen_ns = [i["n"] for m in faq_tool_messages(model) for i in json.loads(m.content)["items"]]
+    cited_ns = [c.n for c in events[-1].items]
+    assert set(seen_ns) == set(cited_ns)
+    assert cited_ns == list(range(1, len(seen_ns) + 1))  # contiguous: no gap for the refused middle call
 
 
 async def test_aborted_refusal_turn_writes_no_pool_row(session_factory, conversation_id):

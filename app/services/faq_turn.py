@@ -1,6 +1,7 @@
 """FAQ side of one chat turn: renumber evidence across query_faq calls, assess it, refuse, pool (spec 8.1-8.3)."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
@@ -31,10 +32,6 @@ class FaqOutcome:
     refused_questions: list[str] = field(default_factory=list)
 
 
-def _citations(items: list[dict]) -> list[Citation]:
-    return [Citation(i["n"], i["chunk_id"], i["section_path"], i["question"], i["answer"]) for i in items]
-
-
 def renumber(tool_results: list[ToolResult]) -> tuple[list[ToolResult], list[FaqCall], list[Citation]]:
     """Number the evidence of all sufficient query_faq results of a turn as one sequence, in call order.
 
@@ -55,7 +52,9 @@ def renumber(tool_results: list[ToolResult]) -> tuple[list[ToolResult], list[Faq
             max_n = max([max_n, *(item["n"] for item in items)])
             payload = {**payload, "items": items}
             result = ToolResult(result.call_id, result.name, result.ok, json.dumps(payload))
-            citations += _citations(items)
+            citations += [
+                Citation(i["n"], i["chunk_id"], i["section_path"], i["question"], i["answer"]) for i in items
+            ]
         out.append(result)
         calls.append(FaqCall(result.call_id, payload.get("standard_question", ""), payload))
     return out, calls, citations
@@ -69,9 +68,16 @@ def _low_conf_reason(payload: dict) -> str:
     return f"top1 rerank score {score:.2f} < threshold {payload['threshold']:.2f}; standard question: {question}"
 
 
-async def assess(raw_question: str, faq_calls: list[FaqCall], self_checker: SelfChecker | None) -> FaqOutcome:
+async def assess(
+    raw_question: str,
+    faq_calls: list[FaqCall],
+    self_checker: SelfChecker | None,
+    citations: Sequence[Citation] = (),
+) -> FaqOutcome:
     """Judge each FAQ call: low confidence and self-check failures are refused and pooled (one row per source).
 
+    `citations` is renumber's output and becomes `FaqOutcome.citations` unchanged: every number the model sees
+    stays in the mapping, also for refused calls (the refusal instruction alone keeps the model from citing them).
     `self_checker=None` skips the self-check (every sufficient call counts as useful).
     """
     sufficient = [c for c in faq_calls if c.payload.get("evidence") == "sufficient"]
@@ -79,7 +85,6 @@ async def assess(raw_question: str, faq_calls: list[FaqCall], self_checker: Self
 
     refused: list[tuple[str, str, str]] = []
     questions: list[str] = []
-    citations: list[Citation] = []
     for call in faq_calls:
         if call.payload.get("evidence") == "low_confidence":
             refused.append((call.call_id, LOW_CONF, _low_conf_reason(call.payload)))
@@ -89,15 +94,13 @@ async def assess(raw_question: str, faq_calls: list[FaqCall], self_checker: Self
         if check is not None and not check.useful:
             refused.append((call.call_id, SELF_CHECK, check.reason))
             questions.append(call.question)
-            continue
-        citations += _citations(call.payload.get("items", []))
 
     pool_rows = []
     for source in (LOW_CONF, SELF_CHECK):
         parts = [f"{q}: {reason}" for (_, s, reason), q in zip(refused, questions) if s == source]
         if parts:
             pool_rows.append(LowConfidenceRow(raw_question, source, "; ".join(parts)))
-    return FaqOutcome(citations, refused, pool_rows, questions)
+    return FaqOutcome(list(citations), refused, pool_rows, questions)
 
 
 def refusal_instruction(outcome: FaqOutcome) -> SystemMessage | None:

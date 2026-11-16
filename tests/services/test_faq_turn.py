@@ -117,10 +117,10 @@ async def test_low_conf_without_results_says_no_results():
 
 
 async def test_self_check_false_goes_to_pool():
-    _, calls, _ = renumber([faq_result("c1", sufficient_payload("Do you ship to Mars?", [1, 2]))])
+    _, calls, citations = renumber([faq_result("c1", sufficient_payload("Do you ship to Mars?", [1, 2]))])
     seen: list = []
     checker = checker_returning({"c1": FaqCheck("c1", False, "Evidence covers domestic delivery only.")}, seen)
-    outcome = await assess("do u ship to mars", calls, checker)
+    outcome = await assess("do u ship to mars", calls, checker, citations)
     assert seen == [("do u ship to mars", ["c1"])]
     assert outcome.refused == [("c1", "self_check", "Evidence covers domestic delivery only.")]
     assert outcome.pool_rows == [
@@ -128,21 +128,23 @@ async def test_self_check_false_goes_to_pool():
             "do u ship to mars", "self_check", "Do you ship to Mars?: Evidence covers domestic delivery only."
         )
     ]
-    assert outcome.citations == []
+    # The model saw these numbers, so the citations mapping carries them (the refusal instruction stops citing).
+    assert outcome.citations == citations
 
 
 async def test_mixed_turn_refuses_only_failed_call():
-    _, calls, _ = renumber(
+    _, calls, citations = renumber(
         [
             faq_result("c1", sufficient_payload("Delivery charges?", [1, 2])),
             faq_result("c2", sufficient_payload("Do you ship to Mars?", [3, 4])),
         ]
     )
     checker = checker_returning({"c2": FaqCheck("c2", False, "Not covered.")})
-    outcome = await assess("delivery cost and mars?", calls, checker)
+    outcome = await assess("delivery cost and mars?", calls, checker, citations)
     assert [r[0] for r in outcome.refused] == ["c2"]
-    assert [c.n for c in outcome.citations] == [1, 2]
-    assert [c.chunk_id for c in outcome.citations] == [1, 2]
+    assert [c.n for c in outcome.citations] == [1, 2, 3, 4]  # every visible number, no gaps
+    assert outcome.citations == citations
+    assert refusal_instruction(outcome) is not None
 
 
 async def test_pool_rows_one_per_source():
@@ -172,15 +174,40 @@ async def test_self_check_failure_counts_as_useful(caplog):
             return RunnableLambda(run)
 
     checker = build_self_checker(BrokenStructuredModel(), "function_calling")
-    _, calls, _ = renumber([faq_result("c1", sufficient_payload("Delivery charges?", [1]))])
+    _, calls, citations = renumber([faq_result("c1", sufficient_payload("Delivery charges?", [1]))])
     checks = await checker("delivery?", calls)
     assert checks == {"c1": FaqCheck("c1", True, "self-check unavailable")}
     assert "self-check" in caplog.text
 
-    outcome = await assess("delivery?", calls, checker)
+    outcome = await assess("delivery?", calls, checker, citations)
     assert outcome.refused == []
     assert outcome.pool_rows == []
     assert [c.n for c in outcome.citations] == [1]
+
+
+async def test_self_check_empty_result_warns(caplog):
+    class EmptyModel:
+        def with_structured_output(self, schema, method=None):
+            return RunnableLambda(lambda _: SelfCheckResult(checks=[]))
+
+    checker = build_self_checker(EmptyModel(), "function_calling")
+    _, calls, _ = renumber(
+        [
+            faq_result("c1", sufficient_payload("Delivery charges?", [1])),
+            faq_result("c2", sufficient_payload("Returns?", [2])),
+        ]
+    )
+    with caplog.at_level("WARNING", logger="app.knowledge.self_check"):
+        checks = await checker("delivery and returns", calls)
+    assert checks == {
+        "c1": FaqCheck("c1", True, "self-check unavailable"),
+        "c2": FaqCheck("c2", True, "self-check unavailable"),
+    }
+    warned = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert [r.getMessage() for r in warned] == [
+        "self-check returned no verdict for lookup c1; treating it as useful",
+        "self-check returned no verdict for lookup c2; treating it as useful",
+    ]
 
 
 async def test_self_check_missing_call_id_counts_as_useful(caplog):
