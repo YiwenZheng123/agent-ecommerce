@@ -79,3 +79,9 @@ Write-Host ""
 Write-Host "=== ch04-5) Newest low_confidence_questions row: the raw question and its source (entry point) ==="
 docker compose exec -T -e MYSQL_PWD=cs mysql mysql -ucs customer_service -e "SELECT * FROM low_confidence_questions ORDER BY id DESC LIMIT 1\G"
 Write-Host ""
+
+# ---------------------------------------------------------------------------------------------
+# Chapter 5: LangGraph workflow (intent routing, forced retrieval, ReAct agent, scripted replies,
+# user-triggered tickets). Also runnable on its own: scripts/demo_ch05.ps1
+# ---------------------------------------------------------------------------------------------
+& "$PSScriptRoot/demo_ch05.ps1"

@@ -1,0 +1,821 @@
+Chapter 5 acceptance demo output
+================================
+Run: 2026-11-17, scripts/demo_ch05.ps1 against a fresh `uv run uvicorn app.main:app --port 8000`
+(real upstream, Docker MySQL + Milvus, BGE-M3 + bge-reranker-v2-m3 on the GPU; KB status total=106 pending=0 consistent=true).
+Each section: the raw SSE as printed by the script, the answer text decoded from the deltas, the server log
+lines for that conversation (node= and turn lines only; they carry no user text), and the verdict.
+Chinese deltas are unicode-escaped in the raw SSE (JSON); the decoded answer is shown below each stream.
+
+####################################################################################################
+# Acceptance 1 - policy question -> forced retrieval node
+####################################################################################################
+
+=== ch05-1) Policy question 'Can I return an opened item?': expect a knowledge answer; server log shows node=retrieve ===
+event: conversation
+data: {"conversation_id": 900116}
+
+data: {"delta": "It"}
+
+data: {"delta": " depends"}
+
+data: {"delta": " on"}
+
+data: {"delta": " the"}
+
+data: {"delta": " item"}
+
+data: {"delta": "."}
+
+data: {"delta": " In"}
+
+data: {"delta": " general"}
+
+data: {"delta": ","}
+
+data: {"delta": " you"}
+
+data: {"delta": " can"}
+
+data: {"delta": " return"}
+
+data: {"delta": " most"}
+
+data: {"delta": " items"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": " days"}
+
+data: {"delta": " of"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " as"}
+
+data: {"delta": " long"}
+
+data: {"delta": " as"}
+
+data: {"delta": " they"}
+
+data: {"delta": "'re"}
+
+data: {"delta": " unused"}
+
+data: {"delta": " and"}
+
+data: {"delta": " in"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " packaging"}
+
+data: {"delta": " ["}
+
+data: {"delta": "3"}
+
+data: {"delta": "]["}
+
+data: {"delta": "7"}
+
+data: {"delta": "]."}
+
+data: {"delta": " Opening"}
+
+data: {"delta": " the"}
+
+data: {"delta": " packaging"}
+
+data: {"delta": " to"}
+
+data: {"delta": " check"}
+
+data: {"delta": " that"}
+
+data: {"delta": " a"}
+
+data: {"delta": " product"}
+
+data: {"delta": " works"}
+
+data: {"delta": " is"}
+
+data: {"delta": " fine"}
+
+data: {"delta": ","}
+
+data: {"delta": " but"}
+
+data: {"delta": " items"}
+
+data: {"delta": " showing"}
+
+data: {"delta": " signs"}
+
+data: {"delta": " of"}
+
+data: {"delta": " wear"}
+
+data: {"delta": ","}
+
+data: {"delta": " washing"}
+
+data: {"delta": " or"}
+
+data: {"delta": " heavy"}
+
+data: {"delta": " use"}
+
+data: {"delta": " aren"}
+
+data: {"delta": "'t"}
+
+data: {"delta": " accepted"}
+
+data: {"delta": " ["}
+
+data: {"delta": "10"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Some"}
+
+data: {"delta": " items"}
+
+data: {"delta": " can"}
+
+data: {"delta": "'t"}
+
+data: {"delta": " be"}
+
+data: {"delta": " returned"}
+
+data: {"delta": " once"}
+
+data: {"delta": " opened"}
+
+data: {"delta": ","}
+
+data: {"delta": " unless"}
+
+data: {"delta": " they"}
+
+data: {"delta": " arrive"}
+
+data: {"delta": " faulty"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " for"}
+
+data: {"delta": " example"}
+
+data: {"delta": " opened"}
+
+data: {"delta": " hygiene"}
+
+data: {"delta": " and"}
+
+data: {"delta": " beauty"}
+
+data: {"delta": " products"}
+
+data: {"delta": ","}
+
+data: {"delta": " ear"}
+
+data: {"delta": "phones"}
+
+data: {"delta": " with"}
+
+data: {"delta": " broken"}
+
+data: {"delta": " hygiene"}
+
+data: {"delta": " seals"}
+
+data: {"delta": ","}
+
+data: {"delta": " personalised"}
+
+data: {"delta": " or"}
+
+data: {"delta": " engraved"}
+
+data: {"delta": " items"}
+
+data: {"delta": ","}
+
+data: {"delta": " redeemed"}
+
+data: {"delta": " digital"}
+
+data: {"delta": " gift"}
+
+data: {"delta": " cards"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " software"}
+
+data: {"delta": " with"}
+
+data: {"delta": " a"}
+
+data: {"delta": " used"}
+
+data: {"delta": " licence"}
+
+data: {"delta": " key"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "What"}
+
+data: {"delta": " item"}
+
+data: {"delta": " are"}
+
+data: {"delta": " you"}
+
+data: {"delta": " looking"}
+
+data: {"delta": " to"}
+
+data: {"delta": " return"}
+
+data: {"delta": "?"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " check"}
+
+data: {"delta": " the"}
+
+data: {"delta": " details"}
+
+data: {"delta": "."}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 683, "section_path": "Acme Store Returns and Refunds Policy > Items that cannot be returned", "question": "Items that cannot be returned"}, {"n": 2, "chunk_id": 684, "section_path": "Acme Store Returns and Refunds Policy > Items that cannot be returned", "question": "Items that cannot be returned"}, {"n": 3, "chunk_id": 688, "section_path": null, "question": "I got an item two weeks ago. Is it too late to return it?"}, {"n": 4, "chunk_id": 598, "section_path": "Acme Store After-Sales Service Manual > Handling returns", "question": "Handling returns"}, {"n": 5, "chunk_id": 687, "section_path": null, "question": "What's the deadline for sending an item back?"}, {"n": 6, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 7, "chunk_id": 602, "section_path": "Shopping FAQ > Returns > What is your return policy?", "question": "What is your return policy?"}, {"n": 8, "chunk_id": 677, "section_path": "Acme Store Returns and Refunds Policy > How to start a return", "question": "How to start a return"}, {"n": 9, "chunk_id": 673, "section_path": "Acme Store Returns and Refunds Policy > Return window", "question": "Return window"}, {"n": 10, "chunk_id": 674, "section_path": "Acme Store Returns and Refunds Policy > Item condition", "question": "Item condition"}]}
+
+event: done
+data: {"conversation_id": 900116}
+
+--- answer text (decoded from the deltas): It depends on the item. In general, you can return most items within 30 days of delivery as long as they're unused and in the original packaging [3][7]. Opening the packaging to check that a product works is fine, but items showing signs of wear, washing or heavy use aren't accepted [10].
+
+Some items can't be returned once opened, unless they arrive faulty — for example opened hygiene and beauty products, earphones with broken hygiene seals, personalised or engraved items, redeemed digital gift cards, and software with a used licence key [1].
+
+What item are you looking to return? I can help you check the details.
+
+--- server log (conversation=900116):
+2026-11-17 18:48:38,836 INFO app.graph: node=resolve_reference conversation=900116
+2026-11-17 18:48:38,837 INFO app.graph: node=classify_intent conversation=900116
+2026-11-17 18:48:39,839 INFO app.graph: node=route conversation=900116
+2026-11-17 18:48:39,839 INFO app.graph: node=retrieve conversation=900116
+2026-11-17 18:48:42,564 INFO app.graph: node=confidence_gate conversation=900116
+2026-11-17 18:48:42,570 INFO app.graph: node=agent_llm conversation=900116
+2026-11-17 18:48:43,857 INFO app.graph: node=log_turn conversation=900116
+2026-11-17 18:48:43,865 INFO app.graph: turn conversation=900116 intent=refund_return route=knowledge trace=resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9584 agent_steps=1 agent_tokens=2663 stop_reason=answered tools= options= latency_ms=5046
+
+RESULT: PASS: server log has node=retrieve (and confidence_gate, gate=strong top_score=0.9584) for this conversation; the turn line shows route=knowledge, tools= (no tool decision), and the answer cites [n] with an event: citations frame.
+
+####################################################################################################
+# Acceptance 2 - order 1001 logistics (Chinese) -> agent calls tools itself
+####################################################################################################
+
+=== ch05-2) 'order 1001 logistics' (Chinese): expect the agent to call query_logistics itself (tool event) and answer ===
+event: conversation
+data: {"conversation_id": 900117}
+
+event: tool
+data: {"call_id": "call_00_1jBkLp1kizJI6rgyHBqe0480", "name": "query_logistics", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_1jBkLp1kizJI6rgyHBqe0480", "name": "query_logistics", "status": "done", "ok": true}
+
+data: {"delta": "\u60a8\u7684"}
+
+data: {"delta": "\u8ba2\u5355"}
+
+data: {"delta": " "}
+
+data: {"delta": "100"}
+
+data: {"delta": "1"}
+
+data: {"delta": " "}
+
+data: {"delta": "\u76ee\u524d"}
+
+data: {"delta": "\u5904\u4e8e"}
+
+data: {"delta": "\u8fd0\u8f93"}
+
+data: {"delta": "\u4e2d"}
+
+data: {"delta": "\uff0c"}
+
+data: {"delta": "\u627f\u8fd0"}
+
+data: {"delta": "\u5546"}
+
+data: {"delta": "\u662f"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "TO"}
+
+data: {"delta": " Express"}
+
+data: {"delta": "\uff08"}
+
+data: {"delta": "\u8fd0"}
+
+data: {"delta": "\u5355"}
+
+data: {"delta": "\u53f7"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "T"}
+
+data: {"delta": "467"}
+
+data: {"delta": "911"}
+
+data: {"delta": "927"}
+
+data: {"delta": "936"}
+
+data: {"delta": "\uff09\u3002\n\n"}
+
+data: {"delta": "\u6700\u65b0"}
+
+data: {"delta": "\u7269\u6d41"}
+
+data: {"delta": "\u52a8\u6001"}
+
+data: {"delta": "\uff1a\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " "}
+
+data: {"delta": "202"}
+
+data: {"delta": "6"}
+
+data: {"delta": "-"}
+
+data: {"delta": "10"}
+
+data: {"delta": "-"}
+
+data: {"delta": "31"}
+
+data: {"delta": " "}
+
+data: {"delta": "10"}
+
+data: {"delta": ":"}
+
+data: {"delta": "52"}
+
+data: {"delta": "\uff0c"}
+
+data: {"delta": "\u676d\u5dde"}
+
+data: {"delta": "\uff1a"}
+
+data: {"delta": "\u5df2"}
+
+data: {"delta": "\u5230\u8fbe"}
+
+data: {"delta": "\u4e2d\u8f6c"}
+
+data: {"delta": "\u67a2\u7ebd"}
+
+data: {"delta": "\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " "}
+
+data: {"delta": "202"}
+
+data: {"delta": "6"}
+
+data: {"delta": "-"}
+
+data: {"delta": "10"}
+
+data: {"delta": "-"}
+
+data: {"delta": "30"}
+
+data: {"delta": " "}
+
+data: {"delta": "13"}
+
+data: {"delta": ":"}
+
+data: {"delta": "52"}
+
+data: {"delta": "\uff0c"}
+
+data: {"delta": "\u4e0a\u6d77"}
+
+data: {"delta": "\uff1a"}
+
+data: {"delta": "\u5df2"}
+
+data: {"delta": "\u4ece"}
+
+data: {"delta": "\u5206"}
+
+data: {"delta": "\u62e3"}
+
+data: {"delta": "\u4e2d\u5fc3"}
+
+data: {"delta": "\u53d1\u51fa"}
+
+data: {"delta": "\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " "}
+
+data: {"delta": "202"}
+
+data: {"delta": "6"}
+
+data: {"delta": "-"}
+
+data: {"delta": "10"}
+
+data: {"delta": "-"}
+
+data: {"delta": "30"}
+
+data: {"delta": " "}
+
+data: {"delta": "03"}
+
+data: {"delta": ":"}
+
+data: {"delta": "52"}
+
+data: {"delta": "\uff0c"}
+
+data: {"delta": "\u4e0a\u6d77"}
+
+data: {"delta": "\uff1a"}
+
+data: {"delta": "\u5305\u88f9"}
+
+data: {"delta": "\u5df2\u88ab"}
+
+data: {"delta": "\u627f\u8fd0"}
+
+data: {"delta": "\u5546"}
+
+data: {"delta": "\u63fd"}
+
+data: {"delta": "\u6536"}
+
+data: {"delta": "\n\n"}
+
+data: {"delta": "\u9700\u8981"}
+
+data: {"delta": "\u6211"}
+
+data: {"delta": "\u5e2e"}
+
+data: {"delta": "\u60a8"}
+
+data: {"delta": "\u67e5\u770b"}
+
+data: {"delta": "\u8ba2\u5355"}
+
+data: {"delta": "\u8be6\u60c5"}
+
+data: {"delta": "\u5417"}
+
+data: {"delta": "\uff1f"}
+
+event: done
+data: {"conversation_id": 900117}
+
+--- answer text (decoded from the deltas): 您的订单 1001 目前处于运输中，承运商是 YTO Express（运单号 YT467911927936）。
+
+最新物流动态：
+- 2026-10-31 10:52，杭州：已到达中转枢纽
+- 2026-10-30 13:52，上海：已从分拣中心发出
+- 2026-10-30 03:52，上海：包裹已被承运商揽收
+
+需要我帮您查看订单详情吗？
+
+--- server log (conversation=900117):
+2026-11-17 18:48:43,976 INFO app.graph: node=resolve_reference conversation=900117
+2026-11-17 18:48:43,976 INFO app.graph: node=classify_intent conversation=900117
+2026-11-17 18:48:45,170 INFO app.graph: node=route conversation=900117
+2026-11-17 18:48:45,175 INFO app.graph: node=agent_llm conversation=900117
+2026-11-17 18:48:46,121 INFO app.graph: node=agent_tools conversation=900117
+2026-11-17 18:48:46,122 INFO app.graph: node=agent_llm conversation=900117
+2026-11-17 18:48:47,487 INFO app.graph: node=log_turn conversation=900117
+2026-11-17 18:48:47,496 INFO app.graph: turn conversation=900117 intent=logistics route=business trace=resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None agent_steps=2 agent_tokens=4145 stop_reason=answered tools=query_logistics options= latency_ms=3515
+
+RESULT: PASS: event: tool query_logistics running -> done ok=true, then the streamed answer (YTO Express, YT467911927936, latest scan Hangzhou hub); turn line route=business agent_steps=2 tools=query_logistics.
+
+####################################################################################################
+# Acceptance 3 - complaint -> options, ticket only on the ticket endpoint
+####################################################################################################
+
+=== ch05-3) Complaint (Chinese 'I want to complain'): expect the fixed complaint reply and an options event [human, ticket]; no ticket yet ===
+--- tickets before: 5
+event: conversation
+data: {"conversation_id": 900118}
+
+data: {"delta": "I'm really sorry about your experience, and I understand how frustrating this must be. You can talk to a human agent right away, or create a ticket so our team can look into it and follow up. Please choose an option below."}
+
+event: options
+data: {"options": ["human", "ticket"]}
+
+event: done
+data: {"conversation_id": 900118}
+
+--- answer text (decoded from the deltas): I'm really sorry about your experience, and I understand how frustrating this must be. You can talk to a human agent right away, or create a ticket so our team can look into it and follow up. Please choose an option below.
+
+--- tickets after the complaint turn: 5 (expect unchanged)
+--- user clicks 'ticket': POST /api/conversations/900118/tickets
+{"ticket_no":"T20261117004","ticket_type":"complaint","existing":false}
+HTTP 200
+--- tickets after the ticket call: 6 (expect +1)
+
+--- server log (conversation=900118):
+2026-11-17 18:48:48,142 INFO app.graph: node=resolve_reference conversation=900118
+2026-11-17 18:48:48,142 INFO app.graph: node=classify_intent conversation=900118
+2026-11-17 18:48:49,117 INFO app.graph: node=route conversation=900118
+2026-11-17 18:48:49,118 INFO app.graph: node=complaint_reply conversation=900118
+2026-11-17 18:48:49,119 INFO app.graph: node=log_turn conversation=900118
+2026-11-17 18:48:49,127 INFO app.graph: turn conversation=900118 intent=complaint route=complaint trace=resolve_reference>classify_intent>route>complaint_reply>log_turn gate=None top_score=None agent_steps=0 agent_tokens=0 stop_reason=None tools= options=human,ticket latency_ms=984
+
+RESULT: PASS: fixed complaint reply + event: options ["human","ticket"]; tickets count 5 before, 5 after the complaint turn, POST /api/conversations/{id}/tickets -> HTTP 200 ticket_no T20261117004 existing=false, count 6 afterwards (+1).
+
+####################################################################################################
+# Acceptance 4 - chitchat -> fixed reply
+####################################################################################################
+
+=== ch05-4) Chitchat 'Hi there!': expect the fixed greeting, no tool events; server log agent_steps=0 ===
+event: conversation
+data: {"conversation_id": 900119}
+
+data: {"delta": "Hi! I'm Ava, your shopping assistant at Acme Store. I can help with orders, shipping, returns and product questions. What can I do for you?"}
+
+event: done
+data: {"conversation_id": 900119}
+
+--- answer text (decoded from the deltas): Hi! I'm Ava, your shopping assistant at Acme Store. I can help with orders, shipping, returns and product questions. What can I do for you?
+
+--- server log (conversation=900119):
+2026-11-17 18:48:50,201 INFO app.graph: node=resolve_reference conversation=900119
+2026-11-17 18:48:50,201 INFO app.graph: node=classify_intent conversation=900119
+2026-11-17 18:48:50,806 INFO app.graph: node=route conversation=900119
+2026-11-17 18:48:50,807 INFO app.graph: node=chitchat_reply conversation=900119
+2026-11-17 18:48:50,807 INFO app.graph: node=log_turn conversation=900119
+2026-11-17 18:48:50,815 INFO app.graph: turn conversation=900119 intent=chitchat route=chitchat trace=resolve_reference>classify_intent>route>chitchat_reply>log_turn gate=None top_score=None agent_steps=0 agent_tokens=0 stop_reason=None tools= options= latency_ms=625
+
+RESULT: PASS: the only delta equals the fixed chitchat text (app/prompts/scripts.py, SHOP_NAME=Acme Store, AGENT_NAME=Ava); no tool events; turn line agent_steps=0 agent_tokens=0 route=chitchat.
+
+####################################################################################################
+# Acceptance 5 - phone number only -> multi-step ReAct
+####################################################################################################
+
+=== ch05-5) Phone number only, 'where is the parcel of my order?': expect query_order then query_logistics; server log agent_steps>=3 ===
+event: conversation
+data: {"conversation_id": 900120}
+
+data: {"delta": "I"}
+
+data: {"delta": "'ll"}
+
+data: {"delta": " look"}
+
+data: {"delta": " up"}
+
+data: {"delta": " your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " using"}
+
+data: {"delta": " your"}
+
+data: {"delta": " phone"}
+
+data: {"delta": " number"}
+
+data: {"delta": " first"}
+
+data: {"delta": "."}
+
+event: tool
+data: {"call_id": "call_00_5tBWjXycL222W6tOp7h44571", "name": "query_order", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_5tBWjXycL222W6tOp7h44571", "name": "query_order", "status": "done", "ok": true}
+
+event: tool
+data: {"call_id": "call_00_n8z4Nk2oUtswmHDi5QQ23677", "name": "query_logistics", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_n8z4Nk2oUtswmHDi5QQ23677", "name": "query_logistics", "status": "done", "ok": true}
+
+data: {"delta": "\n\n"}
+
+data: {"delta": "Your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " "}
+
+data: {"delta": "100"}
+
+data: {"delta": "1"}
+
+data: {"delta": " ("}
+
+data: {"delta": "3"}
+
+data: {"delta": " \u00d7"}
+
+data: {"delta": " Wireless"}
+
+data: {"delta": " Mouse"}
+
+data: {"delta": " M"}
+
+data: {"delta": "3"}
+
+data: {"delta": ")"}
+
+data: {"delta": " is"}
+
+data: {"delta": " on"}
+
+data: {"delta": " its"}
+
+data: {"delta": " way"}
+
+data: {"delta": " with"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "TO"}
+
+data: {"delta": " Express"}
+
+data: {"delta": ","}
+
+data: {"delta": " tracking"}
+
+data: {"delta": " number"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "T"}
+
+data: {"delta": "467"}
+
+data: {"delta": "911"}
+
+data: {"delta": "927"}
+
+data: {"delta": "936"}
+
+data: {"delta": "."}
+
+data: {"delta": " The"}
+
+data: {"delta": " latest"}
+
+data: {"delta": " update"}
+
+data: {"delta": " shows"}
+
+data: {"delta": " it"}
+
+data: {"delta": " arrived"}
+
+data: {"delta": " at"}
+
+data: {"delta": " the"}
+
+data: {"delta": " transit"}
+
+data: {"delta": " hub"}
+
+data: {"delta": " in"}
+
+data: {"delta": " Hang"}
+
+data: {"delta": "zhou"}
+
+data: {"delta": " on"}
+
+data: {"delta": " "}
+
+data: {"delta": "202"}
+
+data: {"delta": "6"}
+
+data: {"delta": "-"}
+
+data: {"delta": "10"}
+
+data: {"delta": "-"}
+
+data: {"delta": "31"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " the"}
+
+data: {"delta": " status"}
+
+data: {"delta": " is"}
+
+data: {"delta": " still"}
+
+data: {"delta": " \""}
+
+data: {"delta": "in"}
+
+data: {"delta": " transit"}
+
+data: {"delta": ".\"\n\n"}
+
+data: {"delta": "Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " with"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 900120}
+
+--- answer text (decoded from the deltas): I'll look up your order using your phone number first.
+
+Your order 1001 (3 × Wireless Mouse M3) is on its way with YTO Express, tracking number YT467911927936. The latest update shows it arrived at the transit hub in Hangzhou on 2026-10-31, and the status is still "in transit."
+
+Is there anything else I can help you with?
+
+--- server log (conversation=900120):
+2026-11-17 18:48:50,858 INFO app.graph: node=resolve_reference conversation=900120
+2026-11-17 18:48:50,859 INFO app.graph: node=classify_intent conversation=900120
+2026-11-17 18:48:52,001 INFO app.graph: node=route conversation=900120
+2026-11-17 18:48:52,006 INFO app.graph: node=agent_llm conversation=900120
+2026-11-17 18:48:53,023 INFO app.graph: node=agent_tools conversation=900120
+2026-11-17 18:48:53,025 INFO app.graph: node=agent_llm conversation=900120
+2026-11-17 18:48:53,775 INFO app.graph: node=agent_tools conversation=900120
+2026-11-17 18:48:53,776 INFO app.graph: node=agent_llm conversation=900120
+2026-11-17 18:48:55,002 INFO app.graph: node=log_turn conversation=900120
+2026-11-17 18:48:55,011 INFO app.graph: turn conversation=900120 intent=logistics route=business trace=resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None agent_steps=3 agent_tokens=6417 stop_reason=answered tools=query_order,query_logistics options= latency_ms=4155
+
+RESULT: PASS: tool events query_order then query_logistics in separate agent steps (trace agent_llm>agent_tools>agent_llm>agent_tools>agent_llm); turn line agent_steps=3 tools=query_order,query_logistics stop_reason=answered.
+

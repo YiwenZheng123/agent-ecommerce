@@ -1,4 +1,4 @@
-# E-Commerce Customer-Service Chat Backend (Chapter 4: Advanced RAG)
+# E-Commerce Customer-Service Chat Backend (Chapter 5: Workflow + ReAct Agent)
 
 A FastAPI + LangChain + SQLAlchemy (async) backend for an English-language e-commerce support agent.
 It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), stores
@@ -10,6 +10,9 @@ Chapter 4 makes retrieval hybrid (BGE-M3 dense + Milvus BM25, RRF fusion, `bge-r
 product-category filter, query rewrite and synonym expansion), makes answers cite their evidence with `[n]`
 markers, refuses when the evidence is weak (and logs the question for later), and adds a four-strategy
 RAG eval with per-bucket Recall / MRR / Faithfulness numbers.
+Chapter 5 runs chat through a LangGraph workflow: intent routing, forced retrieval with a confidence gate for
+knowledge questions, a multi-step ReAct agent for business questions, fixed replies for complaints and chitchat,
+a user-triggered ticket endpoint, and conversation state in a SQLite checkpointer.
 
 ## Endpoints
 
@@ -296,6 +299,98 @@ cases (A/B/C/E); D refusal covers the 30 out-of-KB cases. The confidence gate ap
 - The rewrite only sees the current sentence (no coreference or multi-turn rewriting).
 - Retrieval, questions and answers are English-only.
 
+## Chapter 5: LangGraph workflow and ReAct agent
+
+`POST /api/chat/stream` now runs a LangGraph `StateGraph` instead of the single tool round of chapters 2-4. Every turn
+classifies the intent first, then takes exactly one of four exits; only the business exit lets the model choose tools.
+
+### Architecture
+
+```text
+user message
+  -> resolve_reference            (pass-through for now: the message is used as is)
+  -> classify_intent              (one LLM call, structured output, INTENT_TIMEOUT_SECONDS; failure -> unknown)
+  -> route
+       knowledge  (product_inquiry, refund_return)
+         -> retrieve              (forced: the hybrid_rerank RetrievalPipeline always runs, no tool decision)
+         -> confidence_gate       strong -> agent_llm (answers from the numbered evidence, [n] + citations event)
+                                  weak   -> fallback_reply (fixed refusal + options human/ticket, low-confidence row)
+       business   (logistics, order, after_sales, unknown)
+         -> agent_llm <-> agent_tools   ReAct loop: query_order, query_logistics, query_product, offer_human_options
+                                        stops on an answer, AGENT_MAX_STEPS or AGENT_TOKEN_BUDGET
+       complaint  -> complaint_reply   (fixed apology + options human/ticket; no ticket is created)
+       chitchat   -> chitchat_reply    (fixed greeting, no LLM call after classification)
+  -> log_turn                     (persists the turn, emits citations / options, logs one "turn ..." line)
+
+state:   AsyncSqliteSaver checkpointer (CHECKPOINT_DB_PATH), thread_id = conversation_id
+tickets: POST /api/conversations/{id}/tickets, only when the user clicks "ticket" on the chat page
+```
+
+### Routing (four exits)
+
+| Exit | Intents | What runs | LLM calls after classification | Stream |
+| --- | --- | --- | --- | --- |
+| knowledge | `product_inquiry`, `refund_return` | forced retrieval, confidence gate, then the agent answers from the evidence (or the fixed fallback when the gate is weak) | 1 (0 on fallback) | deltas, `citations` (or `options` on fallback) |
+| business | `logistics`, `order`, `after_sales`, `unknown` | ReAct agent with the order / logistics / product tools, multi-step | 1 per step, up to `AGENT_MAX_STEPS` | `tool` running/done, deltas, `options` if the agent offers a human |
+| complaint | `complaint` | fixed apology | 0 | one delta, `options` `["human","ticket"]` |
+| chitchat | `chitchat` | fixed greeting | 0 | one delta |
+
+- The `options` event drives the chat page buttons: "human" is a front-end simulated handoff, "ticket" calls
+  `POST /api/conversations/{conversation_id}/tickets` (body `{"user_id": ...}`); a second call for the same conversation
+  returns the existing ticket (`"existing": true`). A complaint never creates a ticket by itself.
+- Server log (logger `app.graph`, INFO, set up in `app/main.py`): one `node=<name> conversation=<id>` line per node and a
+  `turn conversation=... intent=... route=... trace=... gate=... top_score=... agent_steps=... agent_tokens=...
+  stop_reason=... tools=... options=... latency_ms=...` summary per turn. Neither contains user text or tool results.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `uv run python scripts/ch05_bare_loop.py` | Warm-up: the same ReAct loop written by hand with no framework (tool call -> result -> next call), to compare with the LangGraph version. Costs API calls. |
+| `make eval-intent` | Intent-classification eval over the labelled set; writes `evals/reports/intent-<timestamp>.md` (accuracy, per-intent precision / recall, confusions). Costs API calls. |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch05.ps1` | The chapter 5 acceptance calls on their own (also run at the end of `make demo`). |
+
+### Configuration (chapter 5)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CHECKPOINT_DB_PATH` | `data/checkpoints.sqlite` | SQLite file of the LangGraph checkpointer (created on startup). |
+| `AGENT_MAX_STEPS` | `5` | Maximum agent LLM calls in one turn; the last allowed step must answer without tools (`stop_reason=max_steps`). |
+| `AGENT_TOKEN_BUDGET` | `8000` | Token budget of the agent in one turn; once spent the next step must answer (`stop_reason=token_budget`). |
+| `INTENT_TIMEOUT_SECONDS` | `8` | Timeout of the intent-classification call; on timeout or any failure the intent is `unknown` (business exit). |
+
+`SHOP_NAME` / `AGENT_NAME` (from chapter 2) are used in the fixed chitchat greeting.
+
+### Demo (chapter 5)
+
+With the server running (`uv run uvicorn app.main:app --port 8000`, KB vectorized, models on the GPU), run
+`scripts/demo_ch05.ps1` on its own, or `make demo` for every chapter. Payloads are in `scripts/payloads/ch05_*.json`:
+
+1. `Can I return an opened item?` -> knowledge exit; the server log shows `node=retrieve` and `gate=strong`.
+2. `订单 1001 的物流到哪了` -> business exit; `event: tool` `query_logistics` running/done, then the answer.
+3. `我要投诉` -> the fixed complaint reply and `event: options` `["human","ticket"]`; the script counts `tickets` rows
+   before and after (unchanged), then calls the ticket endpoint with the streamed `conversation_id` (HTTP 200, +1 row).
+4. `Hi there!` -> the fixed greeting as the only delta; log `agent_steps=0`.
+5. `My phone number is 13800001001. Where is the parcel of my order?` -> `query_order` (by phone), then
+   `query_logistics` with the order id from that result; log `agent_steps=3`, `tools=query_order,query_logistics`.
+
+Captured output with the matching server log lines: `dev-notes/ch05-demo-output.txt`.
+
+### Known limitations (chapter 5)
+
+- Intent and reference resolution are minimal: one classification call per turn, and `resolve_reference` passes the
+  message through unchanged (no rewriting of "that order" and the like; only the agent sees the history).
+- The intent eval is in-sample: the prompt was tuned on the same labelled set, so its 100% accuracy says little about
+  unseen phrasing. For example, short shipping-cost questions such as `How much is postage?` are classified
+  `logistics` / `order` and go to the business agent, which asks for an order instead of answering from the knowledge base.
+- The confidence gate is minimal: a single threshold on the top-1 rerank score (`KB_RERANK_MIN_SCORE`); the chapter 4
+  self-check is not part of the knowledge exit.
+- Human handoff is simulated in the front end (a timer and a canned message); nothing reaches a real agent.
+- Conversation locks are per process (an in-memory lock per conversation): with several workers, two requests for the
+  same conversation can interleave.
+- The chapter 2-4 sections of `scripts/demo.ps1` still describe `query_faq` tool frames; under the workflow, knowledge
+  questions are retrieved by the `retrieve` node and stream no `tool` event.
+
 ## Run
 
 ```powershell
@@ -313,7 +408,8 @@ make test        # unit tests (in-memory SQLite, no upstream calls)
 make test-mysql  # tests that need the Docker MySQL
 make test-kb-real # tests that need Docker MySQL, Milvus or the GPU
 make eval        # tool, extraction and prompt evals (real upstream, costs API calls)
-make demo        # acceptance calls, ch02, ch03 and ch04 (server must be running)
+make demo        # acceptance calls, ch02 to ch05 (server must be running)
+make eval-intent # intent-classification eval (real upstream, costs API calls)
 make help        # list all targets
 ```
 
