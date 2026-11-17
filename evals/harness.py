@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -15,8 +17,18 @@ from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.services.chat_service import ChatService
 from app.tools import build_registry
+from app.tools.registry import ToolRegistry
 
 SEED_PATH = Path(__file__).resolve().parent.parent / "db" / "init" / "02_seed.sql"
+
+
+def build_chat_parts(settings: Settings) -> tuple[ChatOpenAI, ToolRegistry, ChatPromptTemplate]:
+    """The production chat model, tool registry and system prompt (what ChatService is built from)."""
+    return (
+        get_chat_model(settings),
+        build_registry(settings),
+        build_chat_prompt(settings.shop_name, settings.agent_name),
+    )
 
 
 async def build_eval_stack(
@@ -37,10 +49,11 @@ async def build_eval_stack(
             await load_sql_file(conn, SEED_PATH)
         session_factory = make_session_factory(engine)
     messages = MessageRepository(session_factory)
+    model, registry, prompt = build_chat_parts(settings)
     service = ChatService(
-        get_chat_model(settings),
-        build_registry(settings),
-        build_chat_prompt(settings.shop_name, settings.agent_name),
+        model,
+        registry,
+        prompt,
         messages,
         session_factory,
         history_token_budget=settings.history_token_budget,

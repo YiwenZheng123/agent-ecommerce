@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag-cases test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-kb-dedup demo
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-kb-dedup demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -28,6 +28,7 @@ help:
 	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
+	@echo make eval-rag      - run the four-strategy RAG eval and write evals/reports/rag-*.md + .json (needs MySQL, Milvus, GPU; costs API calls)
 	@echo make eval-rag-cases - validate evals/rag_cases.jsonl labels against the KB (needs MySQL)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
@@ -70,6 +71,9 @@ eval-kb:
 
 eval-kb-mining:
 	uv run python -m evals.run_kb_mining_eval
+
+eval-rag:
+	uv run python -m evals.run_rag_eval
 
 eval-rag-cases:
 	uv run python -m evals.check_rag_cases
