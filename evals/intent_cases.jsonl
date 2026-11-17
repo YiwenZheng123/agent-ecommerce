@@ -1,0 +1,94 @@
+{"id": "logistics-01", "message": "Where is my package?", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-02", "message": "Has order 1001 shipped yet?", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-03", "message": "Can you track the parcel for order 1002?", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-04", "message": "My delivery is three days late, what is going on?", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-05", "message": "Which courier is delivering my order?", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-06", "message": "When will my order arrive?", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-07", "message": "The tracking page hasn't updated since Monday.", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-08", "message": "订单 1001 的物流到哪了", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-09", "message": "我的包裹怎么还没到？", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-10", "message": "1001", "prev_ai_message": "Sure, I can check the shipping status. What is your order number?", "expect": "logistics"}
+{"id": "logistics-11", "message": "13800001003", "prev_ai_message": "I can track that parcel for you. Could you give me the phone number on the order?", "expect": "logistics"}
+{"id": "logistics-12", "message": "It says delivered but I never got it.", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-13", "message": "1002", "prev_ai_message": "Happy to help track it. Which order number should I look up?", "expect": "logistics"}
+{"id": "logistics-14", "message": "订单 1002 发货了吗？", "prev_ai_message": "", "expect": "logistics"}
+{"id": "logistics-15", "message": "1002", "prev_ai_message": "请提供您的订单号，我来帮您查物流。", "expect": "logistics"}
+{"id": "order-01", "message": "What is the status of order 1001?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-02", "message": "What items are in my order 1002?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-03", "message": "How much did I pay in total for order 1003?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-04", "message": "How much is the K8 mechanical keyboard?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-05", "message": "Is the 20000mAh power bank in stock?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-06", "message": "How many of the SPF 50 sunscreen are left?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-07", "message": "Is the blue running jacket available in size M?", "prev_ai_message": "", "expect": "order"}
+{"id": "order-08", "message": "Show me my recent orders.", "prev_ai_message": "", "expect": "order"}
+{"id": "order-09", "message": "我的订单 1002 现在是什么状态？", "prev_ai_message": "", "expect": "order"}
+{"id": "order-10", "message": "1001", "prev_ai_message": "Sure, which order number would you like the status of?", "expect": "order"}
+{"id": "order-11", "message": "订单 1003 一共多少钱？", "prev_ai_message": "", "expect": "order"}
+{"id": "order-12", "message": "这款耳机多少钱？有现货吗？", "prev_ai_message": "", "expect": "order"}
+{"id": "order-13", "message": "13800001003", "prev_ai_message": "Sure, I can look up your orders. What phone number is on the account?", "expect": "order"}
+{"id": "order-14", "message": "1002", "prev_ai_message": "Which order would you like me to check the amount of? Please give me the order number.", "expect": "order"}
+{"id": "product_inquiry-01", "message": "Is the K8 keyboard compatible with Mac?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-02", "message": "What is the battery capacity of the power bank?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-03", "message": "What material is the running jacket made of?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-04", "message": "Does the 7-in-1 hub support 4K at 60Hz?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-05", "message": "How do I use the sunscreen spray, and is it waterproof?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-06", "message": "What is the difference between the K8 and the K6 keyboards?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-07", "message": "Which sizes does the hoodie come in and how does it fit?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-08", "message": "Can the earbuds connect to two phones at once?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-09", "message": "这个充电宝能带上飞机吗？", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-10", "message": "这款键盘是什么轴的？", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-11", "message": "这件外套防水吗？", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-12", "message": "Does the water bottle keep drinks cold for 24 hours?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "product_inquiry-13", "message": "Is this charger safe to use with an iPad?", "prev_ai_message": "", "expect": "product_inquiry"}
+{"id": "refund_return-01", "message": "What is your return policy?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-02", "message": "How many days do I have to return an item?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-03", "message": "Can I return an opened product?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-04", "message": "Who pays for return shipping?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-05", "message": "How do I start a return?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-06", "message": "How long does a refund usually take to reach my card?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-07", "message": "Are sale items refundable?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-08", "message": "What is the process to get my money back if I change my mind?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-09", "message": "你们的退货政策是什么？", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-10", "message": "退款一般多久到账？", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-11", "message": "Do I need the original packaging to return something?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "refund_return-12", "message": "Can I exchange an item instead of getting a refund?", "prev_ai_message": "", "expect": "refund_return"}
+{"id": "after_sales-01", "message": "Where is my refund for order 1003?", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-02", "message": "I returned the item from order 1001 last week, has the refund gone through?", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-03", "message": "My headphones from order 1002 arrived broken, I need a replacement.", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-04", "message": "What is the status of my repair request for order 1001?", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-05", "message": "The keyboard I received stopped working after two days, please fix this.", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-06", "message": "I sent back order 1003, when will I get my money?", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-07", "message": "My exchange for order 1002 hasn't been processed yet.", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-08", "message": "订单 1001 的退款进度怎么样了？", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-09", "message": "我收到的衣服有质量问题，想换货。", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-10", "message": "1003", "prev_ai_message": "Which order is the refund for? Please give me the order number.", "expect": "after_sales"}
+{"id": "after_sales-11", "message": "13800001003", "prev_ai_message": "I can check your return progress. What phone number is on the order?", "expect": "after_sales"}
+{"id": "after_sales-12", "message": "The charger from my order is defective, how is my warranty claim going?", "prev_ai_message": "", "expect": "after_sales"}
+{"id": "after_sales-13", "message": "1001", "prev_ai_message": "I am sorry to hear that. What is your order number so I can look into the replacement?", "expect": "after_sales"}
+{"id": "after_sales-14", "message": "13800001003", "prev_ai_message": "To check where your refund is, please give me the phone number on the order.", "expect": "after_sales"}
+{"id": "complaint-01", "message": "I want to complain!", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-02", "message": "Your service is terrible and nobody is helping me.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-03", "message": "This is unacceptable, I want to speak to a manager.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-04", "message": "I am extremely angry with how your staff treated me.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-05", "message": "I'm going to report your store to the consumer authority.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-06", "message": "I have asked three times and you keep ignoring me, this is a disgrace.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-07", "message": "I want to file a formal complaint about your customer service.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-08", "message": "我要投诉", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-09", "message": "你们客服态度太差了，我要投诉！", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-10", "message": "我要找你们经理，这个服务太差了。", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-11", "message": "Worst shopping experience ever, I want someone to take responsibility.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-12", "message": "Escalate this to your supervisor right now.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "complaint-13", "message": "This is the last time I shop here, you people are useless.", "prev_ai_message": "", "expect": "complaint"}
+{"id": "chitchat-01", "message": "Hello!", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-02", "message": "Hi there, how are you?", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-03", "message": "Thanks, that's all I needed.", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-04", "message": "Goodbye!", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-05", "message": "What's the weather like today?", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-06", "message": "Who are you?", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-07", "message": "Tell me a joke.", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-08", "message": "Good morning", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-09", "message": "你好", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-10", "message": "谢谢你，再见！", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-11", "message": "今天天气怎么样？", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-12", "message": "Are you a real person or a bot?", "prev_ai_message": "", "expect": "chitchat"}
+{"id": "chitchat-13", "message": "Can you recommend a good movie?", "prev_ai_message": "", "expect": "chitchat"}
