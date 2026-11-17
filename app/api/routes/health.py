@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter
 
-from app.api.deps import get_vector_store
+from app.api.deps import get_reranker, get_vector_store
 from app.knowledge.vector_store import VectorStore
 
 router = APIRouter()
@@ -17,13 +17,17 @@ EMPTY_WARNING = (
 
 
 async def _knowledge_status() -> str:
-    """not_loaded (store never created in this process), unavailable, empty (reachable, 0 vectors) or ok."""
-    if get_vector_store.cache_info().currsize == 0:
+    """not_loaded (store or reranker never created in this process), unavailable, empty (reachable, 0 vectors) or ok.
+
+    With KB_PRELOAD=true a reranker that fails to load fails startup, so a running server never reports
+    "ok" with a broken reranker.
+    """
+    if get_vector_store.cache_info().currsize == 0 or get_reranker.cache_info().currsize == 0:
         return "not_loaded"
     try:
         # Sync Milvus call (bounded by the store's timeout): keep it off the event loop.
         count = await asyncio.to_thread(get_vector_store().count)
-    except Exception as exc:  # KnowledgeUnavailableError in practice; /health must never fail
+    except Exception as exc:  # KnowledgeUnavailableError / KnowledgeSchemaError in practice; never fail /health
         logger.warning("Knowledge store unavailable: %s", type(exc).__name__)
         return "unavailable"
     return "ok" if count else "empty"

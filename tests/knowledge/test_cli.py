@@ -153,3 +153,17 @@ async def test_cli_status_suggests_rebuild_when_counts_drift(session_factory, tm
     capsys.readouterr()
     assert await run_cli(["status"], factory, settings) == 0
     assert "Rebuild everything" in capsys.readouterr().out
+
+
+async def test_cli_outdated_schema_prints_rebuild_hint(session_factory, tmp_path, capsys):
+    write_materials(tmp_path)
+    settings = settings_for(tmp_path)
+    store = FakeVectorStore()
+    factory = factory_for(session_factory, store, settings)
+    assert await run_cli(["build"], factory, settings) == 0
+    store.schema_outdated = True
+    for cmd in (["vectorize"], ["status"]):
+        capsys.readouterr()
+        assert await run_cli(cmd, factory, settings) == 4
+        out = capsys.readouterr().out
+        assert "make kb-rebuild" in out and "not reachable" not in out

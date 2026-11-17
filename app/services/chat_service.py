@@ -15,9 +15,12 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.prompts import ChatPromptTemplate
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.knowledge.retriever import KnowledgeRetriever
+from app.knowledge.citations import Citation
+from app.knowledge.pipeline import RetrievalPipeline
+from app.knowledge.self_check import SelfChecker
 from app.memory.trimming import TokenCounter, trim_history
 from app.repositories.messages import MessageRepository
+from app.services.faq_turn import assess, build_follow_up, neutralize_history, renumber
 from app.tools.registry import ToolContext, ToolRegistry, ToolResult
 
 _INVALID_ARGS = json.dumps({"ok": False, "error": "Invalid tool arguments (not valid JSON)."})
@@ -50,7 +53,14 @@ class ToolStatus:
     ok: bool | None
 
 
-ChatEvent = TextDelta | ToolStatus
+@dataclass(frozen=True)
+class Citations:
+    """Every citable FAQ evidence item of the turn; sent after the answer, before the stream ends."""
+
+    items: list[Citation]
+
+
+ChatEvent = TextDelta | ToolStatus | Citations
 
 
 class ChatService:
@@ -66,7 +76,8 @@ class ChatService:
         max_results: int,
         max_calls_per_turn: int,
         token_counter: TokenCounter = count_tokens_approximately,
-        knowledge: KnowledgeRetriever | None = None,
+        knowledge: RetrievalPipeline | None = None,
+        self_checker: SelfChecker | None = None,
     ) -> None:
         self._model = model
         self._registry = registry
@@ -78,6 +89,7 @@ class ChatService:
         self._max_calls = max_calls_per_turn
         self._token_counter = token_counter
         self._knowledge = knowledge
+        self._self_checker = self_checker  # None: no self-check
 
     async def stream_turn(
         self, conversation_id: int, message: str, *, user_id: str
@@ -93,6 +105,8 @@ class ChatService:
         history = trim_history(
             await self._messages.load_history(conversation_id), self._budget, self._token_counter
         )
+        # Earlier turns' [n] must not collide with this turn's numbering (the stored history keeps them).
+        history = neutralize_history(history)
         base = self._prompt.format_messages(history=history, input=message)
 
         first: AIMessageChunk | None = None
@@ -146,7 +160,7 @@ class ChatService:
                 for c in calls
             ],
         )
-        tool_messages: list[ToolMessage] = []
+        results: list[ToolResult] = []
         for i, call in enumerate(calls):
             yield ToolStatus(call["id"], call["name"], "running", None)
             if call["invalid"]:
@@ -160,11 +174,18 @@ class ChatService:
                         conversation_id, self._session_factory, self._max_results, user_id, self._knowledge
                     ),
                 )
-            tool_messages.append(result.to_message())
+            results.append(result)
             yield ToolStatus(call["id"], call["name"], "done", result.ok)
 
+        # One evidence numbering per turn; the persisted ToolMessages carry it too.
+        results, faq_calls, citations = renumber(results)
+        tool_messages: list[ToolMessage] = [r.to_message() for r in results]
+        # No FAQ calls: no self-check. The citations event maps every number the model sees.
+        outcome = await assess(message, faq_calls, self._self_checker, citations)
+
         final_parts: list[str] = []
-        follow_up: list[BaseMessage] = [*base, ai_call_msg, *tool_messages]
+        # The refusal instruction (if any) is only for this answer: it is never persisted.
+        follow_up: list[BaseMessage] = build_follow_up(base, ai_call_msg, tool_messages, outcome)
         # Tools stay bound (history contains tool calls) but are forbidden: one round only.
         # Any tool_calls in this response are ignored; only its text is the answer.
         final_model = self._model.bind_tools(self._registry.bind_schemas(), tool_choice="none")
@@ -179,7 +200,10 @@ class ChatService:
                 yield TextDelta(chunk.text)
         if not final_parts:
             raise EmptyReplyError("Upstream returned a reply with no text")
+        if outcome.citations:
+            yield Citations(outcome.citations)
         await self._messages.append_turn(
             conversation_id,
             [HumanMessage(message), ai_call_msg, *tool_messages, AIMessage("".join(final_parts))],
+            low_confidence=outcome.pool_rows,
         )

@@ -1,0 +1,1155 @@
+# ch04 acceptance demo: powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
+# Captured 2026-11-17 02:43 (MySQL clock) against uv run uvicorn app.main:app --port 8000 on branch feat/ch04-rag-advanced;
+# dev KB 106 chunks, calibrated KB_RERANK_MIN_SCORE 0.05, main model deepseek-v4-flash.
+# Acceptance 2 = ch04-1, acceptance 3 = ch04-2 + ch04-3, acceptance 4 = ch04-4 + ch04-5 (lands under retrieval_low_conf: top-1 rerank 0.00 < 0.05).
+# Earlier sections are the ch02/ch03 demo, re-run as a regression.
+
+=== 1) Logistics lookup: expect a query_logistics tool frame (order 1001 is in transit) ===
+event: conversation
+data: {"conversation_id": 900086}
+
+event: tool
+data: {"call_id": "call_00_rhzW5zIcA0r89djHsnfO6760", "name": "query_logistics", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_rhzW5zIcA0r89djHsnfO6760", "name": "query_logistics", "status": "done", "ok": true}
+
+data: {"delta": "Your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " "}
+
+data: {"delta": "100"}
+
+data: {"delta": "1"}
+
+data: {"delta": " is"}
+
+data: {"delta": " on"}
+
+data: {"delta": " its"}
+
+data: {"delta": " way"}
+
+data: {"delta": "."}
+
+data: {"delta": " It"}
+
+data: {"delta": "'s"}
+
+data: {"delta": " with"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "TO"}
+
+data: {"delta": " Express"}
+
+data: {"delta": " ("}
+
+data: {"delta": "track"}
+
+data: {"delta": "ing"}
+
+data: {"delta": " number"}
+
+data: {"delta": " Y"}
+
+data: {"delta": "T"}
+
+data: {"delta": "467"}
+
+data: {"delta": "911"}
+
+data: {"delta": "927"}
+
+data: {"delta": "936"}
+
+data: {"delta": ")"}
+
+data: {"delta": " and"}
+
+data: {"delta": " the"}
+
+data: {"delta": " latest"}
+
+data: {"delta": " update"}
+
+data: {"delta": " shows"}
+
+data: {"delta": " it"}
+
+data: {"delta": " arrived"}
+
+data: {"delta": " at"}
+
+data: {"delta": " the"}
+
+data: {"delta": " transit"}
+
+data: {"delta": " hub"}
+
+data: {"delta": " in"}
+
+data: {"delta": " Hang"}
+
+data: {"delta": "zhou"}
+
+data: {"delta": " on"}
+
+data: {"delta": " "}
+
+data: {"delta": "31"}
+
+data: {"delta": " October"}
+
+data: {"delta": ".\n\n"}
+
+data: {"delta": "Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " with"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 900086}
+
+
+=== 2) Policy question: expect a query_faq tool frame that hits ('return') ===
+event: conversation
+data: {"conversation_id": 900087}
+
+event: tool
+data: {"call_id": "call_00_UwVV4DT7OGoxUnzhCk2C6455", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_UwVV4DT7OGoxUnzhCk2C6455", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Here"}
+
+data: {"delta": "'s"}
+
+data: {"delta": " our"}
+
+data: {"delta": " return"}
+
+data: {"delta": " policy"}
+
+data: {"delta": ":\n\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " You"}
+
+data: {"delta": " can"}
+
+data: {"delta": " return"}
+
+data: {"delta": " most"}
+
+data: {"delta": " items"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": " days"}
+
+data: {"delta": " of"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": ","}
+
+data: {"delta": " counted"}
+
+data: {"delta": " from"}
+
+data: {"delta": " the"}
+
+data: {"delta": " day"}
+
+data: {"delta": " the"}
+
+data: {"delta": " carrier"}
+
+data: {"delta": " marks"}
+
+data: {"delta": " the"}
+
+data: {"delta": " parcel"}
+
+data: {"delta": " as"}
+
+data: {"delta": " delivered"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]["}
+
+data: {"delta": "10"}
+
+data: {"delta": "]."}
+
+data: {"delta": " Items"}
+
+data: {"delta": " must"}
+
+data: {"delta": " be"}
+
+data: {"delta": " unused"}
+
+data: {"delta": " and"}
+
+data: {"delta": " in"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " packaging"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "].\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " To"}
+
+data: {"delta": " start"}
+
+data: {"delta": " a"}
+
+data: {"delta": " return"}
+
+data: {"delta": ","}
+
+data: {"delta": " open"}
+
+data: {"delta": " the"}
+
+data: {"delta": " order"}
+
+data: {"delta": " details"}
+
+data: {"delta": " page"}
+
+data: {"delta": ","}
+
+data: {"delta": " choose"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " and"}
+
+data: {"delta": " a"}
+
+data: {"delta": " reason"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " we"}
+
+data: {"delta": "'ll"}
+
+data: {"delta": " email"}
+
+data: {"delta": " a"}
+
+data: {"delta": " prep"}
+
+data: {"delta": "aid"}
+
+data: {"delta": " return"}
+
+data: {"delta": " label"}
+
+data: {"delta": " within"}
+
+data: {"delta": " one"}
+
+data: {"delta": " business"}
+
+data: {"delta": " day"}
+
+data: {"delta": " ["}
+
+data: {"delta": "9"}
+
+data: {"delta": "].\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " Ref"}
+
+data: {"delta": "unds"}
+
+data: {"delta": " go"}
+
+data: {"delta": " back"}
+
+data: {"delta": " to"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " payment"}
+
+data: {"delta": " method"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "5"}
+
+data: {"delta": " to"}
+
+data: {"delta": " "}
+
+data: {"delta": "7"}
+
+data: {"delta": " business"}
+
+data: {"delta": " days"}
+
+data: {"delta": " after"}
+
+data: {"delta": " we"}
+
+data: {"delta": " receive"}
+
+data: {"delta": " the"}
+
+data: {"delta": " item"}
+
+data: {"delta": " ["}
+
+data: {"delta": "8"}
+
+data: {"delta": "].\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " Some"}
+
+data: {"delta": " items"}
+
+data: {"delta": " are"}
+
+data: {"delta": " final"}
+
+data: {"delta": " sale"}
+
+data: {"delta": " and"}
+
+data: {"delta": " can"}
+
+data: {"delta": "'t"}
+
+data: {"delta": " be"}
+
+data: {"delta": " returned"}
+
+data: {"delta": " unless"}
+
+data: {"delta": " faulty"}
+
+data: {"delta": ","}
+
+data: {"delta": " such"}
+
+data: {"delta": " as"}
+
+data: {"delta": " opened"}
+
+data: {"delta": " hygiene"}
+
+data: {"delta": " and"}
+
+data: {"delta": " beauty"}
+
+data: {"delta": " products"}
+
+data: {"delta": ","}
+
+data: {"delta": " personalised"}
+
+data: {"delta": " items"}
+
+data: {"delta": ","}
+
+data: {"delta": " redeemed"}
+
+data: {"delta": " gift"}
+
+data: {"delta": " cards"}
+
+data: {"delta": " and"}
+
+data: {"delta": " software"}
+
+data: {"delta": " with"}
+
+data: {"delta": " a"}
+
+data: {"delta": " used"}
+
+data: {"delta": " licence"}
+
+data: {"delta": " key"}
+
+data: {"delta": " ["}
+
+data: {"delta": "6"}
+
+data: {"delta": "].\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " If"}
+
+data: {"delta": " your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " arrives"}
+
+data: {"delta": " damaged"}
+
+data: {"delta": ","}
+
+data: {"delta": " defective"}
+
+data: {"delta": " or"}
+
+data: {"delta": " wrong"}
+
+data: {"delta": ","}
+
+data: {"delta": " contact"}
+
+data: {"delta": " support"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "7"}
+
+data: {"delta": " days"}
+
+data: {"delta": " of"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " with"}
+
+data: {"delta": " your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " number"}
+
+data: {"delta": " and"}
+
+data: {"delta": " photos"}
+
+data: {"delta": " ["}
+
+data: {"delta": "2"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " help"}
+
+data: {"delta": " starting"}
+
+data: {"delta": " a"}
+
+data: {"delta": " return"}
+
+data: {"delta": " on"}
+
+data: {"delta": " a"}
+
+data: {"delta": " specific"}
+
+data: {"delta": " order"}
+
+data: {"delta": "?"}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 602, "section_path": "Shopping FAQ > Returns > What is your return policy?", "question": "What is your return policy?"}, {"n": 2, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 3, "chunk_id": 672, "section_path": "Acme Store Returns and Refunds Policy > Scope of this policy", "question": "Scope of this policy"}, {"n": 4, "chunk_id": 678, "section_path": "Acme Store Returns and Refunds Policy > How to start a return", "question": "How to start a return"}, {"n": 5, "chunk_id": 598, "section_path": "Acme Store After-Sales Service Manual > Handling returns", "question": "Handling returns"}, {"n": 6, "chunk_id": 683, "section_path": "Acme Store Returns and Refunds Policy > Items that cannot be returned", "question": "Items that cannot be returned"}, {"n": 7, "chunk_id": 676, "section_path": "Acme Store Returns and Refunds Policy > Item condition", "question": "Item condition"}, {"n": 8, "chunk_id": 680, "section_path": "Acme Store Returns and Refunds Policy > Refund timing and method", "question": "Refund timing and method"}, {"n": 9, "chunk_id": 677, "section_path": "Acme Store Returns and Refunds Policy > How to start a return", "question": "How to start a return"}, {"n": 10, "chunk_id": 673, "section_path": "Acme Store Returns and Refunds Policy > Return window", "question": "Return window"}]}
+
+event: done
+data: {"conversation_id": 900087}
+
+
+=== 3) Postage question (keyword miss in ch02; answered from the ch03 knowledge base now) ===
+event: conversation
+data: {"conversation_id": 900088}
+
+event: tool
+data: {"call_id": "call_00_UzFDRiPXFdikUv7MBsbZ5677", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_UzFDRiPXFdikUv7MBsbZ5677", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " costs"}
+
+data: {"delta": " "}
+
+data: {"delta": "4"}
+
+data: {"delta": "."}
+
+data: {"delta": "99"}
+
+data: {"delta": " USD"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " orders"}
+
+data: {"delta": " over"}
+
+data: {"delta": " "}
+
+data: {"delta": "50"}
+
+data: {"delta": " USD"}
+
+data: {"delta": " qualify"}
+
+data: {"delta": " for"}
+
+data: {"delta": " free"}
+
+data: {"delta": " standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]."}
+
+data: {"delta": " For"}
+
+data: {"delta": " international"}
+
+data: {"delta": " orders"}
+
+data: {"delta": ","}
+
+data: {"delta": " the"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " charge"}
+
+data: {"delta": " is"}
+
+data: {"delta": " shown"}
+
+data: {"delta": " at"}
+
+data: {"delta": " checkout"}
+
+data: {"delta": " ["}
+
+data: {"delta": "10"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " me"}
+
+data: {"delta": " to"}
+
+data: {"delta": " check"}
+
+data: {"delta": " the"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " estimate"}
+
+data: {"delta": " for"}
+
+data: {"delta": " a"}
+
+data: {"delta": " specific"}
+
+data: {"delta": " destination"}
+
+data: {"delta": "?"}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 612, "section_path": "Shopping FAQ > Delivery > What are the delivery charges?", "question": "What are the delivery charges?"}, {"n": 2, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 3, "chunk_id": 681, "section_path": "Acme Store Returns and Refunds Policy > Refund timing and method", "question": "Refund timing and method"}, {"n": 4, "chunk_id": 592, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 5, "chunk_id": 593, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 6, "chunk_id": 590, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 7, "chunk_id": 594, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 8, "chunk_id": 591, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 9, "chunk_id": 597, "section_path": "Acme Store After-Sales Service Manual > Delayed or lost parcels", "question": "Delayed or lost parcels"}, {"n": 10, "chunk_id": 589, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}]}
+
+event: done
+data: {"conversation_id": 900088}
+
+
+=== 4) Structured extraction (JSON) ===
+{"order_id":"ORD-20261105-7781","request_type":"reissue","expected_solution":"Send a replacement mug as soon as possible.","reason":"The mug arrived broken in the box.","missing_fields":[]}
+=== ch03-1) Chinese postage question: expect query_faq (English keyword) and 4.99 USD / free over 50 USD ===
+event: conversation
+data: {"conversation_id": 900089}
+
+event: tool
+data: {"call_id": "call_00_pM0EnmHdDqWTsmhd6C5P6131", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_pM0EnmHdDqWTsmhd6C5P6131", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " costs"}
+
+data: {"delta": " "}
+
+data: {"delta": "4"}
+
+data: {"delta": "."}
+
+data: {"delta": "99"}
+
+data: {"delta": " USD"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " orders"}
+
+data: {"delta": " over"}
+
+data: {"delta": " "}
+
+data: {"delta": "50"}
+
+data: {"delta": " USD"}
+
+data: {"delta": " qualify"}
+
+data: {"delta": " for"}
+
+data: {"delta": " free"}
+
+data: {"delta": " standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]."}
+
+data: {"delta": " For"}
+
+data: {"delta": " international"}
+
+data: {"delta": " orders"}
+
+data: {"delta": ","}
+
+data: {"delta": " the"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " charge"}
+
+data: {"delta": " is"}
+
+data: {"delta": " shown"}
+
+data: {"delta": " at"}
+
+data: {"delta": " checkout"}
+
+data: {"delta": " ["}
+
+data: {"delta": "10"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " to"}
+
+data: {"delta": " know"}
+
+data: {"delta": " the"}
+
+data: {"delta": " estimated"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " time"}
+
+data: {"delta": " for"}
+
+data: {"delta": " a"}
+
+data: {"delta": " specific"}
+
+data: {"delta": " destination"}
+
+data: {"delta": "?"}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 612, "section_path": "Shopping FAQ > Delivery > What are the delivery charges?", "question": "What are the delivery charges?"}, {"n": 2, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 3, "chunk_id": 681, "section_path": "Acme Store Returns and Refunds Policy > Refund timing and method", "question": "Refund timing and method"}, {"n": 4, "chunk_id": 592, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 5, "chunk_id": 593, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 6, "chunk_id": 590, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 7, "chunk_id": 594, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 8, "chunk_id": 591, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 9, "chunk_id": 597, "section_path": "Acme Store After-Sales Service Manual > Delayed or lost parcels", "question": "Delayed or lost parcels"}, {"n": 10, "chunk_id": 589, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}]}
+
+event: done
+data: {"conversation_id": 900089}
+
+
+=== ch03-2) 'How much is postage?' again: the retrieval-backed query_faq now answers it ===
+event: conversation
+data: {"conversation_id": 900090}
+
+event: tool
+data: {"call_id": "call_00_4BXRxtbcbiBJ7BMh6v999255", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_4BXRxtbcbiBJ7BMh6v999255", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " costs"}
+
+data: {"delta": " "}
+
+data: {"delta": "4"}
+
+data: {"delta": "."}
+
+data: {"delta": "99"}
+
+data: {"delta": " USD"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " orders"}
+
+data: {"delta": " over"}
+
+data: {"delta": " "}
+
+data: {"delta": "50"}
+
+data: {"delta": " USD"}
+
+data: {"delta": " qualify"}
+
+data: {"delta": " for"}
+
+data: {"delta": " free"}
+
+data: {"delta": " standard"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]."}
+
+data: {"delta": " International"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " charges"}
+
+data: {"delta": " are"}
+
+data: {"delta": " shown"}
+
+data: {"delta": " at"}
+
+data: {"delta": " checkout"}
+
+data: {"delta": " ["}
+
+data: {"delta": "10"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " me"}
+
+data: {"delta": " to"}
+
+data: {"delta": " check"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": ","}
+
+data: {"delta": " such"}
+
+data: {"delta": " as"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " times"}
+
+data: {"delta": " for"}
+
+data: {"delta": " your"}
+
+data: {"delta": " region"}
+
+data: {"delta": "?"}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 612, "section_path": "Shopping FAQ > Delivery > What are the delivery charges?", "question": "What are the delivery charges?"}, {"n": 2, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 3, "chunk_id": 681, "section_path": "Acme Store Returns and Refunds Policy > Refund timing and method", "question": "Refund timing and method"}, {"n": 4, "chunk_id": 592, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 5, "chunk_id": 593, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 6, "chunk_id": 590, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 7, "chunk_id": 594, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 8, "chunk_id": 591, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}, {"n": 9, "chunk_id": 597, "section_path": "Acme Store After-Sales Service Manual > Delayed or lost parcels", "question": "Delayed or lost parcels"}, {"n": 10, "chunk_id": 589, "section_path": "Acme Store After-Sales Service Manual > Regional delivery fees and times", "question": "Regional delivery fees and times"}]}
+
+event: done
+data: {"conversation_id": 900090}
+
+
+=== ch03-3) /api/kb/search 'postage': the delivery-charges chunk should be top-1 ===
+{"standard_question":"What are the delivery charges?","bm25_query":"What are the delivery charges? postage shipping fee delivery fee carriage shipping dispatch shipment","status":"sufficient","top_score":0.9855521474663975,"items":[{"n":1,"chunk_id":612,"section_path":"Shopping FAQ > Delivery > What are the delivery charges?","question":"What are the delivery charges?","answer":"Standard delivery costs 4.99 USD. Orders over 50 USD qualify for free standard delivery.","product_category":"general","scores":{"dense":0.7415879964828491,"bm25":19.812253952026367,"rrf":0.032786883413791656,"rerank":0.9855521474663975}},{"n":10,"chunk_id":589,"section_path":"Acme Store After-Sales Service Manual > Regional delivery fees and times","question":"Regional delivery fees and times","answer":"Standard delivery costs 4.99 USD and orders over 50 USD qualify for free standard delivery. Domestic standard delivery takes 3 to 5 business days and express delivery takes 1 to 2 business days. International orders use standard international delivery, which takes 7 to 14 business days, and the delivery charge is shown at checkout.","product_category":"general","scores":{"dense":0.7071075439453125,"bm25":10.60252857208252,"rrf":0.03151364624500275,"rerank":0.9522199336364293}},{"n":2,"chunk_id":685,"section_path":"Acme Store Returns and Refunds Policy > Damaged or wrong items","question":"Damaged or wrong items","answer":"If your order arrives damaged, defective or is not what you ordered, contact support within 7 days of delivery with your order number and photos of the item and the packaging. We will either send a replacement at no cost or refund the item in full, including the original delivery charges. You do not need to pay for the return shipping in these cases.","product_category":"general","scores":{"dense":0.557706892490387,"bm25":11.70823860168457,"rrf":0.029571646824479103,"rerank":0.15228420661008757}},{"n":9,"chunk_id":597,"section_path":"Acme Store After-Sales Service Manual > Delayed or lost parcels","question":"Delayed or lost parcels","answer":"If a parcel has not arrived after the maximum delivery time for its region, ask the customer to wait one more business day and then open a carrier investigation. The investigation takes up to 5 business days. If the parcel is confirmed lost, offer the customer a free replacement or a full refund including the delivery charge. Never ask the customer to pay again for a replacement.","product_category":"general","scores":{"dense":0.5715954303741455,"bm25":5.0509748458862305,"rrf":0.02704678475856781,"rerank":0.10894504720170402}},{"n":3,"chunk_id":681,"section_path":"Acme Store Returns and Refunds Policy > Refund timing and method","question":"Refund timing and method","answer":"Gift card purchases are refunded to a new gift card with the same balance. Original delivery charges are refunded only when the whole order is returned or when the return is due to our error.","product_category":"general","scores":{"dense":0.5351619124412537,"bm25":5.05052375793457,"rrf":0.025974025949835777,"rerank":0.0596469429451214}}]}
+=== ch03-4) /api/kb/status: expect pending 0 and consistent true ===
+{"total":106,"pending":0,"done":106,"key_clauses":31,"milvus_count":106,"consistent":true,"mining_status":{"extracted":0,"kept":7,"discarded":17,"batches":5,"mined_conversations":41,"empty_conversations":17}}
+=== ch04-1) /api/kb/search, strategy bm25, 'does the k8 keyboard work on mac': top-1 should be a Mechanical Keyboard K8 section ===
+{"standard_question":"Does the K8 keyboard work on Mac?","bm25_query":"Does the K8 keyboard work on Mac?","status":"sufficient","top_score":20.520614624023438,"items":[{"n":1,"chunk_id":693,"section_path":"Acme Store Product Guides > Mechanical Keyboard K8 > Does the K8 work with a Mac?","question":"Does the K8 work with a Mac?","answer":"Yes, the Mechanical Keyboard K8 works with both macOS and Windows. Press Fn+Tab for 3 seconds to switch between the Mac and Windows key layouts.","product_category":"electronics","scores":{"dense":0.7594214677810669,"bm25":20.520614624023438,"rrf":0.032786883413791656,"rerank":0.9997997262332818}},{"n":10,"chunk_id":615,"section_path":"Acme Store Product Guides > Mechanical Keyboard K8 > How do I clean the keyboard?","question":"How do I clean the keyboard?","answer":"Unplug the Mechanical Keyboard K8, pull the keycaps with a keycap puller and use compressed air or a soft brush to remove dust. Never pour liquid onto the keyboard.","product_category":"electronics","scores":{"dense":0.5761488676071167,"bm25":9.599727630615234,"rrf":0.0320020467042923,"rerank":0.015723990527735578}},{"n":2,"chunk_id":614,"section_path":"Acme Store Product Guides > Mechanical Keyboard K8 > How do I change a switch on the keyboard?","question":"How do I change a switch on the keyboard?","answer":"To change a switch on the Mechanical Keyboard K8, unplug the keyboard, pull the old switch straight up with a switch puller, then press the new switch into the socket with its pins aligned.","product_category":"electronics","scores":{"dense":0.5712976455688477,"bm25":9.531002044677734,"rrf":0.0314980149269104,"rerank":0.012722708199923247}},{"n":9,"chunk_id":663,"section_path":"Acme Store Product Specifications > Mechanical Keyboard K8","question":"Mechanical Keyboard K8","answer":"Hot-swappable mechanical keyboard with RGB backlight. Because the switches are hot-swappable, they can be replaced without soldering. It carries the 12 month limited warranty.","product_category":"electronics","scores":{"dense":0.5997853875160217,"bm25":7.90162467956543,"rrf":0.0317540317773819,"rerank":0.11456650407377364}},{"n":3,"chunk_id":657,"section_path":"Acme Store Product Guides > Deep Work > What does the book teach?","question":"What does the book teach?","answer":"Deep Work sets out rules for focused success in a distracted world.","product_category":"books","scores":{"dense":0.3307341933250427,"bm25":5.999229431152344,"rrf":0.028205128386616707,"rerank":0.000017366719305164412}}]}
+--- top-1: chunk 693, Acme Store Product Guides > Mechanical Keyboard K8 > Does the K8 work with a Mac? (bm25 score 20.520614624023438)
+
+=== ch04-2) Model-number question: expect [n] markers in the answer and an event: citations frame before done ===
+event: conversation
+data: {"conversation_id": 900091}
+
+event: tool
+data: {"call_id": "call_00_Ux77lQ0ygc59rxWu24dl5140", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_Ux77lQ0ygc59rxWu24dl5140", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "Yes"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " the"}
+
+data: {"delta": " Portable"}
+
+data: {"delta": " Power"}
+
+data: {"delta": " Bank"}
+
+data: {"delta": " "}
+
+data: {"delta": "200"}
+
+data: {"delta": "00"}
+
+data: {"delta": "m"}
+
+data: {"delta": "Ah"}
+
+data: {"delta": " should"}
+
+data: {"delta": " go"}
+
+data: {"delta": " in"}
+
+data: {"delta": " your"}
+
+data: {"delta": " carry"}
+
+data: {"delta": "-on"}
+
+data: {"delta": " bag"}
+
+data: {"delta": ","}
+
+data: {"delta": " not"}
+
+data: {"delta": " in"}
+
+data: {"delta": " checked"}
+
+data: {"delta": " luggage"}
+
+data: {"delta": ","}
+
+data: {"delta": " since"}
+
+data: {"delta": " airlines"}
+
+data: {"delta": " restrict"}
+
+data: {"delta": " loose"}
+
+data: {"delta": " lithium"}
+
+data: {"delta": " batteries"}
+
+data: {"delta": " in"}
+
+data: {"delta": " the"}
+
+data: {"delta": " hold"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]."}
+
+data: {"delta": " Please"}
+
+data: {"delta": " check"}
+
+data: {"delta": " your"}
+
+data: {"delta": " airline"}
+
+data: {"delta": "'s"}
+
+data: {"delta": " rules"}
+
+data: {"delta": " for"}
+
+data: {"delta": " the"}
+
+data: {"delta": " exact"}
+
+data: {"delta": " limit"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " you"}
+
+data: {"delta": " with"}
+
+data: {"delta": "?"}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 620, "section_path": "Acme Store Product Guides > Portable Power Bank 20000mAh > Can I take it on a plane?", "question": "Can I take it on a plane?"}, {"n": 2, "chunk_id": 622, "section_path": "Acme Store Product Guides > Portable Power Bank 20000mAh > How many times can it charge a phone?", "question": "How many times can it charge a phone?"}, {"n": 3, "chunk_id": 671, "section_path": "Acme Store Product Specifications > Warranty summary", "question": "Warranty summary"}, {"n": 4, "chunk_id": 670, "section_path": "Acme Store Product Specifications > Laptop Stand Aluminum", "question": "Laptop Stand Aluminum"}, {"n": 5, "chunk_id": 674, "section_path": "Acme Store Returns and Refunds Policy > Item condition", "question": "Item condition"}, {"n": 6, "chunk_id": 675, "section_path": "Acme Store Returns and Refunds Policy > Item condition", "question": "Item condition"}, {"n": 7, "chunk_id": 676, "section_path": "Acme Store Returns and Refunds Policy > Item condition", "question": "Item condition"}, {"n": 8, "chunk_id": 665, "section_path": "Acme Store Product Specifications > Bluetooth Speaker Mini", "question": "Bluetooth Speaker Mini"}, {"n": 9, "chunk_id": 621, "section_path": "Acme Store Product Guides > Portable Power Bank 20000mAh > How do I recharge the power bank itself?", "question": "How do I recharge the power bank itself?"}, {"n": 10, "chunk_id": 661, "section_path": "Acme Store Product Specifications > Portable Power Bank 20000mAh", "question": "Portable Power Bank 20000mAh"}]}
+
+event: done
+data: {"conversation_id": 900091}
+
+--- answer text: Yes — the Portable Power Bank 20000mAh should go in your carry-on bag, not in checked luggage, since airlines restrict loose lithium batteries in the hold [1]. Please check your airline's rules for the exact limit [1].
+
+Is there anything else I can help you with?
+--- first marker [1] -> chunk 620 (Acme Store Product Guides > Portable Power Bank 20000mAh > Can I take it on a plane?)
+
+=== ch04-3) GET /api/kb/chunks/620: the source text and section path behind that marker ===
+{"id":620,"section_path":"Acme Store Product Guides > Portable Power Bank 20000mAh > Can I take it on a plane?","questions":"Can I take it on a plane?","answer":"The Portable Power Bank 20000mAh should go in your carry-on bag, not checked luggage, because airlines restrict loose lithium batteries in the hold. Check your airline's rules for the exact limit.","content_type":"spec","product_category":"electronics","prev_chunk_id":null,"next_chunk_id":null}
+
+=== ch04-4) Out-of-KB question 'Do you offer gift wrapping?': expect an explicit refusal and a ticket offer, no [n] ===
+event: conversation
+data: {"conversation_id": 900092}
+
+event: tool
+data: {"call_id": "call_00_C5qQ0dYxHwvxqHPAa7MM2501", "name": "query_faq", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_C5qQ0dYxHwvxqHPAa7MM2501", "name": "query_faq", "status": "done", "ok": true}
+
+data: {"delta": "I"}
+
+data: {"delta": "'m"}
+
+data: {"delta": " sorry"}
+
+data: {"delta": ","}
+
+data: {"delta": " but"}
+
+data: {"delta": " I"}
+
+data: {"delta": " can"}
+
+data: {"delta": "'t"}
+
+data: {"delta": " confirm"}
+
+data: {"delta": " whether"}
+
+data: {"delta": " we"}
+
+data: {"delta": " offer"}
+
+data: {"delta": " gift"}
+
+data: {"delta": " wrapping"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " I"}
+
+data: {"delta": " couldn"}
+
+data: {"delta": "'t"}
+
+data: {"delta": " find"}
+
+data: {"delta": " reliable"}
+
+data: {"delta": " information"}
+
+data: {"delta": " on"}
+
+data: {"delta": " that"}
+
+data: {"delta": "."}
+
+data: {"delta": " I"}
+
+data: {"delta": "'d"}
+
+data: {"delta": " be"}
+
+data: {"delta": " glad"}
+
+data: {"delta": " to"}
+
+data: {"delta": " create"}
+
+data: {"delta": " a"}
+
+data: {"delta": " support"}
+
+data: {"delta": " ticket"}
+
+data: {"delta": " so"}
+
+data: {"delta": " a"}
+
+data: {"delta": " human"}
+
+data: {"delta": " colleague"}
+
+data: {"delta": " can"}
+
+data: {"delta": " follow"}
+
+data: {"delta": " up"}
+
+data: {"delta": " with"}
+
+data: {"delta": " you"}
+
+data: {"delta": "."}
+
+data: {"delta": " Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " me"}
+
+data: {"delta": " to"}
+
+data: {"delta": " do"}
+
+data: {"delta": " that"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 900092}
+
+--- answer text: I'm sorry, but I can't confirm whether we offer gift wrapping — I couldn't find reliable information on that. I'd be glad to create a support ticket so a human colleague can follow up with you. Would you like me to do that?
+--- citations event present: False
+
+=== ch04-5) Newest low_confidence_questions row: the raw question and its source (entry point) ===
+*************************** 1. row ***************************
+             id: 4
+conversation_id: 900092
+   raw_question: Do you offer gift wrapping?
+         source: retrieval_low_conf
+         reason: Do you offer gift wrapping?: top1 rerank score 0.00 < threshold 0.05; standard question: Do you offer gift wrapping?
+     created_at: 2026-11-17 02:43:36
+

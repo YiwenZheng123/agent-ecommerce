@@ -14,9 +14,12 @@ from sqlalchemy.exc import InterfaceError, OperationalError, ProgrammingError
 
 from app.api.deps import get_knowledge_service
 from app.knowledge import summary
+from app.knowledge.citations import edge_order
+from app.knowledge.pipeline import Strategy
+from app.knowledge.reranker import RerankerUnavailableError
 from app.knowledge.service import KbBusyError, KnowledgeService, MaterialError
-from app.knowledge.types import ChunkDraft
-from app.knowledge.vector_store import KnowledgeUnavailableError
+from app.knowledge.types import ChunkDraft, ProductCategory
+from app.knowledge.vector_store import KnowledgeEmptyError, KnowledgeSchemaError, KnowledgeUnavailableError
 from app.knowledge.vectorize import VectorizeResult
 
 logger = logging.getLogger(__name__)
@@ -30,10 +33,18 @@ BUSY_DETAIL = "Another knowledge-base job is running."
 UNAVAILABLE_DETAIL = "Milvus is not reachable."
 MYSQL_DETAIL = "MySQL is not reachable."
 LLM_DETAIL = "The language model request failed."
+RERANKER_DETAIL = "The reranker is not available."
+CHUNK_NOT_FOUND = "Chunk not found."
 NO_TABLES_DETAIL = "Knowledge tables are missing — run `make kb-init-db`."
 # The infrastructure errors `_errors()` maps; anything else escaping mining is treated as an LLM failure.
 _MAPPED = (
-    KbBusyError, KnowledgeUnavailableError, MaterialError, OperationalError, InterfaceError, ProgrammingError
+    KbBusyError,
+    KnowledgeUnavailableError,
+    MaterialError,
+    OperationalError,
+    InterfaceError,
+    ProgrammingError,
+    RerankerUnavailableError,
 )
 
 
@@ -53,6 +64,9 @@ class ManualRequest(PreviewRequest):
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=200)
     top_k: int = Field(default=5, ge=1, le=20)
+    strategy: Strategy = "hybrid_rerank"
+    product_category: ProductCategory | None = None
+    rewrite: bool = True
 
 
 class RebuildRequest(BaseModel):
@@ -67,9 +81,15 @@ def _errors() -> Iterator[None]:
         raise HTTPException(409, BUSY_DETAIL) from None
     except MaterialError as exc:
         raise HTTPException(422, str(exc)) from None
+    except (KnowledgeSchemaError, KnowledgeEmptyError) as exc:
+        logger.warning("Knowledge store not usable: %s", exc)
+        raise HTTPException(503, str(exc)) from None
     except KnowledgeUnavailableError as exc:
         logger.warning("Knowledge store unavailable: %s", exc)
         raise HTTPException(503, UNAVAILABLE_DETAIL) from None
+    except RerankerUnavailableError as exc:
+        logger.warning("Reranker unavailable: %s", exc)
+        raise HTTPException(503, RERANKER_DETAIL) from None
     except (OperationalError, InterfaceError):
         logger.exception("MySQL unavailable during a knowledge-base request")
         raise HTTPException(503, MYSQL_DETAIL) from None
@@ -87,6 +107,9 @@ async def _vectorize_after(service: KnowledgeService) -> tuple[VectorizeResult |
     """Follow-up vectorize after a write that already succeeded: a failure becomes a note, not an error."""
     try:
         return await service.vectorize(), None
+    except KnowledgeSchemaError as exc:
+        logger.warning("Follow-up vectorize skipped, schema outdated: %s", exc)
+        return None, str(exc)
     except KnowledgeUnavailableError as exc:
         logger.warning("Follow-up vectorize skipped, store unavailable: %s", exc)
         return None, "Milvus is not reachable; run Vectorize pending once it is back."
@@ -201,10 +224,61 @@ async def staging(service: Service, limit: Annotated[int, Query(ge=1, le=1000)] 
 
 
 @router.post("/search")
-async def search(service: Service, request: SearchRequest) -> list[dict]:
+async def search(service: Service, request: SearchRequest) -> dict:
+    """Self-test view: every hit of the chosen strategy with each route's score; `status` is the gate's verdict."""
     with _errors():
-        hits = await service.search(request.query, request.top_k)
-    return [asdict(h) for h in hits]
+        result, scores = await service.search(
+            request.query,
+            strategy=request.strategy,
+            product_category=request.product_category,
+            rewrite=request.rewrite,
+        )
+    # `n` is the evidence number query_faq would give; a low-confidence lookup shows the model no evidence.
+    numbers = (
+        {e.chunk_id: n for n, e in enumerate(edge_order(result.items), start=1)}
+        if result.status == "sufficient"
+        else {}
+    )
+    empty = {"dense": None, "bm25": None, "rrf": None, "rerank": None}
+    items = []
+    for e in result.items[: request.top_k]:
+        item = {
+            "chunk_id": e.chunk_id,
+            "section_path": e.section_path,
+            "question": e.question,
+            "answer": e.answer,
+            "product_category": e.product_category,
+            "scores": scores.get(e.chunk_id, empty),
+        }
+        if e.chunk_id in numbers:
+            item = {"n": numbers[e.chunk_id], **item}
+        items.append(item)
+    return {
+        "standard_question": result.standard_question,
+        "bm25_query": result.bm25_query,
+        "status": result.status,
+        "top_score": result.top_score,
+        "items": items,
+    }
+
+
+@router.get("/chunks/{chunk_id}")
+async def chunk(service: Service, chunk_id: int) -> dict:
+    """The source text behind a citation. Only `done` chunks are served."""
+    with _errors():
+        row = await service.get_chunk(chunk_id)
+    if row is None:
+        raise HTTPException(404, CHUNK_NOT_FOUND)
+    return {
+        "id": row.id,
+        "section_path": row.section_path,
+        "questions": row.questions,
+        "answer": row.answer,
+        "content_type": row.content_type,
+        "product_category": row.product_category,
+        "prev_chunk_id": row.prev_chunk_id,
+        "next_chunk_id": row.next_chunk_id,
+    }
 
 
 @router.post("/rebuild")

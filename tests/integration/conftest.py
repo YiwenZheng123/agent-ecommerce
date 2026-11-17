@@ -7,7 +7,7 @@ import pytest_asyncio
 from sqlalchemy import delete, text
 from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.db.engine import create_engine_from_url, make_session_factory
+from app.db.engine import create_engine_from_url, make_session_factory, split_sql_statements
 from app.db.models import Conversation, Message, Ticket
 
 # Same default as Settings.database_url; Settings is not built here because it requires an API key.
@@ -61,6 +61,39 @@ async def throwaway_kb_session_factory(mysql_engine):
         async with engine.begin() as conn:
             await conn.run_sync(lambda sync: Base.metadata.create_all(sync, tables=[KnowledgeChunk.__table__]))
         yield make_session_factory(engine)
+    finally:
+        await engine.dispose()
+        async with admin.begin() as conn:
+            await conn.exec_driver_sql(f"DROP DATABASE IF EXISTS `{schema}`")
+        await admin.dispose()
+
+
+@pytest_asyncio.fixture
+async def throwaway_ch03_schema_url(mysql_engine):
+    """URL of a fresh, temporary MySQL schema holding the ch01-ch03 tables (01 + 03 DDL, no ch04); dropped at teardown."""
+    from pathlib import Path
+
+    from sqlalchemy.engine import make_url
+
+    init_dir = Path(__file__).resolve().parents[2] / "db" / "init"
+    base = make_url(os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL))
+    admin_url = os.environ.get(
+        "KB_TEST_ADMIN_DATABASE_URL",
+        base.set(username="root", password="root", database=None).render_as_string(hide_password=False),
+    )
+    schema = f"kb_test_{uuid.uuid4().hex[:12]}"
+    schema_url = make_url(admin_url).set(database=schema).render_as_string(hide_password=False)
+    admin = create_engine_from_url(admin_url)
+    async with admin.begin() as conn:
+        await conn.exec_driver_sql(f"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4")
+    engine = create_engine_from_url(schema_url)
+    try:
+        async with engine.begin() as conn:
+            for name in ("01_schema.sql", "03_knowledge.sql"):  # exec_driver_sql: COMMENT strings contain colons
+                for stmt in split_sql_statements(init_dir / name):
+                    if not stmt.upper().startswith("SET NAMES"):
+                        await conn.exec_driver_sql(stmt)
+        yield schema_url
     finally:
         await engine.dispose()
         async with admin.begin() as conn:

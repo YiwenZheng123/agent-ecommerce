@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.api.deps import get_conversation_repository
 from app.db.models import Message
+from app.knowledge.pipeline import Evidence, PipelineResult
 from tests.api.conftest import parse_sse
 from tests.fakes import tool_call_chunks
 
@@ -117,6 +118,35 @@ def test_validation_422(env, payload):
     response = env.client.post("/api/chat/stream", json=payload)
     assert response.status_code == 422
     assert env.model.seen_inputs == []
+
+
+class StubPipeline:
+    min_rerank_score = 0.3
+
+    async def run(self, question, *, product_category=None, **kw):
+        items = [
+            Evidence(7, "Delivery", "How much does shipping cost?", "Free over $50.", "faq", "text", "general", 1.0, 0.9),
+            Evidence(8, "Returns", "Can I return it?", "Within 30 days.", "faq", "text", "general", 0.5, 0.4),
+        ]
+        return PipelineResult(question, question, question, "hybrid_rerank", "sufficient", items, 0.9)
+
+
+def test_chat_stream_emits_citations_event(make_env):
+    env = make_env(
+        responses=[
+            tool_call_chunks("c1", "query_faq", '{"question": "How much is shipping?"}'),
+            [AIMessageChunk(content="Shipping is free over $50 [1].")],
+        ],
+        knowledge=StubPipeline(),
+    )
+    events = parse_sse(_post(env.client).text)
+    assert [e for e, _ in events] == ["conversation", "tool", "tool", None, "citations", "done"]
+    assert events[4][1] == {
+        "citations": [
+            {"n": 1, "chunk_id": 7, "section_path": "Delivery", "question": "How much does shipping cost?"},
+            {"n": 2, "chunk_id": 8, "section_path": "Returns", "question": "Can I return it?"},
+        ]
+    }
 
 
 @pytest.mark.parametrize(("user_id", "found"), [("customer-a", True), ("u1", False)])

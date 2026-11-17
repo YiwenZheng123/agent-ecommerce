@@ -9,7 +9,7 @@ from app.core.config import Settings
 from app.db.models import Conversation, KnowledgeChunk, Message
 from app.knowledge.mining import MinedPair, Transcript
 from app.knowledge.service import KbBusyError, KnowledgeService, MaterialError, MaterialInfo
-from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore
+from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, make_fake_pipeline
 
 FAQ = """<!-- content_type: faq -->
 # FAQ
@@ -215,14 +215,36 @@ async def test_mine_without_extractor_raises(session_factory, tmp_path):
         await svc.mine()
 
 
-async def test_search_returns_all_scores(session_factory, tmp_path):
+async def test_search_delegates_to_the_pipeline_with_route_scores(session_factory, tmp_path):
     write_materials(tmp_path)
-    svc = make_service(session_factory, tmp_path)
+    embedder, store = FakeEmbedder(), FakeVectorStore()
+    pipeline = make_fake_pipeline(session_factory, embedder=embedder, store=store)
+    svc = KnowledgeService(
+        session_factory, embedder, store, make_settings(tmp_path), extractor=None, pipeline=pipeline
+    )
     await svc.build_docs()
     await svc.vectorize()
-    hits = await svc.search("How much is shipping?", top_k=3)
-    assert len(hits) == 3  # min_score 0: weak hits are shown too
-    assert hits[0].answer == "Standard delivery costs 4.99 USD."
+    result, scores = await svc.search("How much is shipping?", strategy="hybrid")
+    assert result.strategy == "hybrid" and result.standard_question == "How much is shipping?"
+    assert result.items[0].answer == "Standard delivery costs 4.99 USD."
+    assert {e.chunk_id for e in result.items} <= set(scores)
+    assert scores[result.items[0].chunk_id]["rrf"] == pytest.approx(result.items[0].retrieval_score)
+
+
+async def test_search_without_pipeline_raises(session_factory, tmp_path):
+    with pytest.raises(RuntimeError):
+        await make_service(session_factory, tmp_path).search("shipping")
+
+
+async def test_get_chunk_only_serves_done_rows(session_factory, tmp_path):
+    write_materials(tmp_path)
+    svc = make_service(session_factory, tmp_path)
+    ids = (await svc.build_docs()).chunk_ids
+    assert await svc.get_chunk(ids[0]) is None  # pending
+    await svc.vectorize()
+    row = await svc.get_chunk(ids[0])
+    assert row is not None and row.id == ids[0]
+    assert await svc.get_chunk(999_999) is None
 
 
 class GatedStore(FakeVectorStore):

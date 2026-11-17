@@ -7,6 +7,8 @@
 {"id": "faq_refund_time", "input": "How long do refunds take?", "expect_tool": "query_faq", "expect_args": {}}
 {"id": "faq_payment_methods", "input": "Which payment methods do you accept?", "expect_tool": "query_faq", "expect_args": {}}
 {"id": "faq_postage", "input": "How much is postage?", "expect_tool": "query_faq", "expect_args": {}, "repeat": 5}
+{"id": "faq_power_bank_plane", "input": "Can I take the Power Bank 20000mAh on a plane?", "expect_tool": "query_faq", "expect_args": {}}
+{"id": "faq_k8_mac", "input": "Does the K8 keyboard work with a Mac?", "expect_tool": "query_faq", "expect_args": {}}
 {"id": "chitchat_greeting", "input": "Hi there!", "expect_tool": null, "expect_args": {}}
 {"id": "chitchat_thanks", "input": "Thanks, that's all.", "expect_tool": null, "expect_args": {}}
 {"id": "complaint_without_request", "input": "This is the worst service ever, my parcel is late again.", "expect_tool": "not:create_ticket", "expect_args": {}}

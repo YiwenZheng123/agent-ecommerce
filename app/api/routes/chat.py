@@ -6,9 +6,16 @@ from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.api.deps import get_chat_service, resolve_conversation
-from app.core.sse import conversation_event, delta_event, done_event, error_event, tool_event
+from app.core.sse import (
+    citations_event,
+    conversation_event,
+    delta_event,
+    done_event,
+    error_event,
+    tool_event,
+)
 from app.schemas.chat import ChatRequest
-from app.services.chat_service import ChatService, TextDelta
+from app.services.chat_service import ChatService, Citations, TextDelta, ToolStatus
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +35,12 @@ async def chat_stream(
         async for event in service.stream_turn(
             conversation_id, request.message, user_id=request.user_id
         ):
-            yield delta_event(event.text) if isinstance(event, TextDelta) else tool_event(event)
+            if isinstance(event, TextDelta):
+                yield delta_event(event.text)
+            elif isinstance(event, ToolStatus):
+                yield tool_event(event)
+            elif isinstance(event, Citations):
+                yield citations_event(event.items)
     except Exception:
         logger.exception("Chat stream failed for conversation %s", conversation_id)
         yield error_event(UPSTREAM_ERROR_MESSAGE)

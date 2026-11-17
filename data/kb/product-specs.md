@@ -1,4 +1,5 @@
 <!-- content_type: spec -->
+<!-- product_category: electronics -->
 # Acme Store Product Specifications
 
 ## Wireless Earbuds Pro

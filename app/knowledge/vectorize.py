@@ -8,7 +8,7 @@ from sqlalchemy import String, case, cast, func, select, update
 from app.db.models import KnowledgeChunk
 from app.knowledge.embedder import Embedder
 from app.knowledge.types import vector_text
-from app.knowledge.vector_store import KnowledgeUnavailableError, VectorStore
+from app.knowledge.vector_store import KnowledgeSchemaError, KnowledgeUnavailableError, VectorRow, VectorStore
 
 
 @dataclass
@@ -67,6 +67,8 @@ async def vectorize_pending(
                         KnowledgeChunk.category,
                         KnowledgeChunk.questions,
                         KnowledgeChunk.answer,
+                        KnowledgeChunk.product_category,
+                        KnowledgeChunk.content_type,
                     )
                     .where(KnowledgeChunk.vectorize_status == "pending")
                     .order_by(KnowledgeChunk.id)
@@ -78,7 +80,12 @@ async def vectorize_pending(
         ids = [r.id for r in rows]
         texts = [vector_text(r.category, r.questions, r.answer) for r in rows]
         vectors = await asyncio.to_thread(embedder.encode, texts)
-        await asyncio.to_thread(store.upsert, ids, vectors)
+        # Milvus VARCHAR fields are non-nullable here: a NULL content_type is stored as "".
+        vector_rows = [
+            VectorRow(r.id, v, t, r.product_category, r.content_type or "")
+            for r, v, t in zip(rows, vectors, texts, strict=True)
+        ]
+        await asyncio.to_thread(store.upsert, vector_rows)
         await _mark_done(session_factory, ids)
         processed += len(ids)
     return VectorizeResult(processed=processed, remaining=await _count_pending(session_factory))
@@ -99,6 +106,8 @@ async def kb_status(session_factory, store: VectorStore) -> KbStatus:
     total, pending, done, key_clauses = (int(x) for x in row)
     try:
         milvus_count: int | None = await asyncio.to_thread(store.count)
+    except KnowledgeSchemaError:
+        raise  # an outdated collection is not 'unreachable': callers must surface the kb-rebuild hint
     except KnowledgeUnavailableError:
         milvus_count = None
     consistent = milvus_count is not None and pending == 0 and done == milvus_count

@@ -1,7 +1,8 @@
 """Knowledge-base command line: `python -m app.knowledge.cli <command>`.
 
 Exit codes: 0 success, 1 unexpected error / MySQL down, 2 usage error (incl. `preview --show` of a missing or
-invalid material), 3 another task is running (KbBusyError), 4 Milvus unreachable (KnowledgeUnavailableError),
+invalid material), 3 another task is running (KbBusyError), 4 Milvus unreachable (KnowledgeUnavailableError) or its
+collection has an outdated schema (KnowledgeSchemaError, message says `make kb-rebuild`),
 5 knowledge tables missing (run `make kb-init-db`).
 
 Real backends are created lazily: `preview` needs neither MySQL, Milvus, the GPU model nor an LLM key;
@@ -25,7 +26,7 @@ from app.knowledge.summary import (
     status_lines,
     vectorize_lines,
 )
-from app.knowledge.vector_store import KnowledgeUnavailableError
+from app.knowledge.vector_store import KnowledgeSchemaError, KnowledgeUnavailableError
 
 ServiceFactory = Callable[[Settings, str], KnowledgeService]
 
@@ -188,6 +189,9 @@ async def amain(
     except KbBusyError as exc:
         print(str(exc))
         return EXIT_BUSY
+    except KnowledgeSchemaError as exc:
+        print(str(exc))
+        return EXIT_UNAVAILABLE
     except KnowledgeUnavailableError:
         print(_milvus_down(settings))
         return EXIT_UNAVAILABLE

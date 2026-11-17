@@ -1,10 +1,20 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Message
+from app.db.models import LowConfidenceQuestion, Message
+
+
+@dataclass(frozen=True)
+class LowConfidenceRow:
+    """One `low_confidence_questions` row, written with the turn that produced it."""
+
+    raw_question: str
+    source: str  # "retrieval_low_conf" | "self_check" | "user_feedback"
+    reason: str
 
 
 def _to_row(conversation_id: int, message: BaseMessage) -> Message:
@@ -44,9 +54,21 @@ class MessageRepository:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
 
-    async def append_turn(self, conversation_id: int, messages: Sequence[BaseMessage]) -> None:
-        """Persist all messages of one turn in a single transaction."""
-        rows = [_to_row(conversation_id, m) for m in messages]
+    async def append_turn(
+        self,
+        conversation_id: int,
+        messages: Sequence[BaseMessage],
+        *,
+        low_confidence: Sequence[LowConfidenceRow] = (),
+    ) -> None:
+        """Persist all messages of one turn, and its low-confidence pool rows, in a single transaction."""
+        rows: list[Message | LowConfidenceQuestion] = [_to_row(conversation_id, m) for m in messages]
+        rows += [
+            LowConfidenceQuestion(
+                conversation_id=conversation_id, raw_question=r.raw_question, source=r.source, reason=r.reason
+            )
+            for r in low_confidence
+        ]
         async with self._session_factory() as session:
             session.add_all(rows)
             await session.commit()

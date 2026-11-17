@@ -16,5 +16,10 @@ def build_registry(settings: Settings) -> ToolRegistry:
         timeout_seconds=settings.tool_timeout_seconds, max_retries=settings.tool_max_retries
     )
     for tool in (query_order, query_logistics, query_product, query_faq, create_ticket):
-        registry.register(tool)
+        if tool is query_faq:
+            # Rewrite LLM + retrieval + rerank outlast the generic limit; a timed-out lookup is not retried
+            # (it would hold the turn for up to (retries + 1) x the limit). Milvus transient errors still are.
+            registry.register(tool, timeout=settings.kb_tool_timeout_seconds, retry_on_timeout=False)
+        else:
+            registry.register(tool)
     return registry

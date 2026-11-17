@@ -1,5 +1,5 @@
-"""Retrieval eval: real KnowledgeService.search (BGE-M3 + Milvus + MySQL `done` rows) over
-evals/kb_retrieval_cases.jsonl. Needs the Docker MySQL + Milvus and a built, vectorized KB.
+"""Chapter 3 retrieval eval: the dense-only KnowledgeRetriever (BGE-M3 + Milvus + MySQL `done` rows, no
+score floor) over evals/kb_retrieval_cases.jsonl. Chapter 4's hybrid pipeline has its own eval. Needs the Docker MySQL + Milvus and a built, vectorized KB.
 
 A case is `{"query": ..., "expect_section": ..., "kind": "verbatim" | "rephrased"}`. `kind` (in-KB cases
 only): `verbatim` when every content word of the query appears in a heading or question line of an expected
@@ -29,9 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.config import get_settings
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.knowledge.embedder import BgeM3Embedder
-from app.knowledge.retriever import RetrievedChunk
-from app.knowledge.service import KnowledgeService
+from app.knowledge.retriever import KnowledgeRetriever, RetrievedChunk
 from app.knowledge.vector_store import MilvusVectorStore
+from app.knowledge.vectorize import kb_status
 from evals.harness import require_knowledge
 
 CASES = Path(__file__).parent / "kb_retrieval_cases.jsonl"
@@ -80,25 +80,28 @@ def _metrics(results: list[CaseResult]) -> tuple[float, float, float]:
     return recall1, recall5, mrr
 
 
-def build_service(settings) -> tuple[KnowledgeService, AsyncEngine]:
+def build_retriever(settings) -> tuple[KnowledgeRetriever, MilvusVectorStore, AsyncEngine]:
     store = MilvusVectorStore(
         settings.milvus_uri, settings.milvus_collection, BgeM3Embedder.dim, timeout=settings.tool_timeout_seconds
     )
     require_knowledge(store, settings)  # exits with a clear message when Milvus is down or empty
     engine = create_engine_from_url(settings.database_url)
     embedder = BgeM3Embedder(settings.embedding_model_dir, settings.embedding_device, settings.hf_home)
-    service = KnowledgeService(make_session_factory(engine), embedder, store, settings, extractor=None)
-    return service, engine
+    # min_score=0: every hit with its score, so the threshold sweep below sees the weak ones too.
+    retriever = KnowledgeRetriever(
+        make_session_factory(engine), embedder, store, top_k=TOP_K, min_score=0
+    )
+    return retriever, store, engine
 
 
 def _short(text: str, width: int = 70) -> str:
     return text if len(text) <= width else text[: width - 3] + "..."
 
 
-async def run_cases(service: KnowledgeService, cases: list[dict]) -> list[CaseResult]:
+async def run_cases(retriever: KnowledgeRetriever, cases: list[dict]) -> list[CaseResult]:
     results = []
     for c in cases:
-        hits = await service.search(c["query"], top_k=TOP_K)  # min_score=0 inside search()
+        hits = await retriever.search(c["query"], top_k=TOP_K)
         expect = c["expect_section"]
         results.append(
             CaseResult(c["query"], expect, c.get("kind"), hits, _rank(hits, expect) if expect else None)
@@ -179,13 +182,13 @@ async def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     settings = get_settings()
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
-    service, engine = build_service(settings)
+    retriever, store, engine = build_retriever(settings)
     try:
-        status = await service.status()
+        status = await kb_status(make_session_factory(engine), store)
         print(f"KB: done {status.done}, pending {status.pending}, milvus {status.milvus_count}, "
               f"consistent {'yes' if status.consistent else 'no'}; "
               f"KB_CHUNK_MAX_CHARS={settings.kb_chunk_max_chars}")
-        results = await run_cases(service, cases)
+        results = await run_cases(retriever, cases)
     finally:
         await engine.dispose()
     return report(results, settings.kb_min_score)

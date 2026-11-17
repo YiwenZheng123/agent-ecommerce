@@ -45,7 +45,7 @@ class KnowledgeRetriever:
 
     def _embed_and_search(self, query: str, limit: int) -> list[tuple[int, float]]:
         vector = self._embedder.encode([query])[0]
-        return self._store.search(vector, limit)
+        return self._store.search_dense(vector, limit)
 
     async def search(
         self, query: str, *, top_k: int | None = None, min_score: float | None = None

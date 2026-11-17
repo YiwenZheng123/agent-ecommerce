@@ -4,6 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import func, select, text
 
+from app.db.engine import create_engine_from_url
 from app.db.enums import ConversationStatus, TicketType
 from app.db.models import Faq
 from app.repositories.conversations import ConversationRepository
@@ -87,16 +88,34 @@ async def test_message_round_trip_mysql(mysql_session_factory, created_conversat
     assert history[3].content == "It is in transit."
 
 
-async def test_kb_init_db_idempotent(mysql_engine):
+async def test_kb_init_db_idempotent(throwaway_ch03_schema_url):
     from scripts.kb_init_db import main as kb_init_db
 
-    url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
-    await kb_init_db(url)
-    second = await kb_init_db(url)
+    first = await kb_init_db(throwaway_ch03_schema_url)
+    assert first["altered"] == ["knowledge_chunks.product_category"]
+    assert sorted(first["created"]) == ["faith_cases", "low_confidence_questions"]
+    assert sorted(first["skipped"]) == ["knowledge_chunks", "qa_extraction_staging", "qa_mined_conversations"]
+
+    second = await kb_init_db(throwaway_ch03_schema_url)
     assert second["created"] == []
-    assert sorted(second["skipped"]) == ["knowledge_chunks", "qa_extraction_staging", "qa_mined_conversations"]
-    async with mysql_engine.connect() as conn:
-        tables = {row[0] for row in await conn.execute(text("SHOW TABLES"))}
-        assert {"knowledge_chunks", "qa_extraction_staging", "qa_mined_conversations"} <= tables
-        ddl = (await conn.execute(text("SHOW CREATE TABLE knowledge_chunks"))).one()[1]
+    assert second["altered"] == []
+    assert sorted(second["skipped"]) == [
+        "faith_cases",
+        "knowledge_chunks",
+        "knowledge_chunks.product_category",
+        "low_confidence_questions",
+        "qa_extraction_staging",
+        "qa_mined_conversations",
+    ]
+
+    engine = create_engine_from_url(throwaway_ch03_schema_url)
+    try:
+        async with engine.connect() as conn:
+            ddl = (await conn.execute(text("SHOW CREATE TABLE knowledge_chunks"))).one()[1]
+            faith = (await conn.execute(text("SHOW CREATE TABLE faith_cases"))).one()[1]
+    finally:
+        await engine.dispose()
     assert "fk_chunks_prev" in ddl
+    assert "`product_category` varchar(32) NOT NULL DEFAULT 'general'" in ddl
+    assert "idx_product_category" in ddl
+    assert "'未解决','已解决','无需解决'" in faith

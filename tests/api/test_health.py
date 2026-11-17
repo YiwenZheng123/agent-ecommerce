@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import get_settings
-from tests.knowledge.fakes import FakeVectorStore
+from tests.knowledge.fakes import FakeReranker, FakeVectorStore
 
 
 def test_health_ok(env):
@@ -15,15 +15,22 @@ def test_health_ok(env):
     assert response.json() == {"status": "ok", "knowledge": "not_loaded"}
 
 
-def _patch_store(monkeypatch, store) -> None:
+def _patch_store(monkeypatch, store, *, reranker_loaded: bool = True) -> None:
     import app.api.routes.health as health_module
 
     @lru_cache
     def fake_get_vector_store():
         return store
 
-    fake_get_vector_store()  # created once, as get_retriever() would do in production
+    @lru_cache
+    def fake_get_reranker():
+        return FakeReranker()
+
+    fake_get_vector_store()  # created once, as get_pipeline() would do in production
+    if reranker_loaded:
+        fake_get_reranker()
     monkeypatch.setattr(health_module, "get_vector_store", fake_get_vector_store)
+    monkeypatch.setattr(health_module, "get_reranker", fake_get_reranker)
 
 
 def test_health_knowledge_ok(env, monkeypatch):
@@ -68,6 +75,23 @@ def test_health_knowledge_unavailable_keeps_status_ok(env, monkeypatch):
     response = env.client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "knowledge": "unavailable"}
+
+
+def test_health_unavailable_on_outdated_schema(env, monkeypatch):
+    # A ch03 collection (no BM25 field) is not usable by the hybrid pipeline: `make kb-rebuild` is needed.
+    store = FakeVectorStore(schema_outdated=True)
+    store.vectors[1] = [1.0]
+    _patch_store(monkeypatch, store)
+    response = env.client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "knowledge": "unavailable"}
+
+
+def test_health_not_loaded_without_reranker(env, monkeypatch):
+    store = FakeVectorStore()
+    store.vectors[1] = [1.0]
+    _patch_store(monkeypatch, store, reranker_loaded=False)
+    assert env.client.get("/health").json() == {"status": "ok", "knowledge": "not_loaded"}
 
 
 def test_create_app_fails_without_api_key(monkeypatch, tmp_path):

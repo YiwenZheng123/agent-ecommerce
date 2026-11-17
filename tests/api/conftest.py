@@ -13,9 +13,12 @@ from app.api.deps import (
     get_engine,
     get_extract_service,
     get_knowledge_service,
+    get_pipeline,
     get_registry,
-    get_retriever,
+    get_reranker,
+    get_rewriter,
     get_session_factory,
+    get_synonyms,
     get_vector_store,
 )
 from app.core.config import Settings, get_settings
@@ -27,7 +30,7 @@ from app.services.chat_service import ChatService
 from app.services.extract_service import ExtractService
 from app.tools import build_registry
 from tests.fakes import ToolScriptedChatModel
-from tests.knowledge.fakes import make_fake_retriever
+from tests.knowledge.fakes import make_fake_pipeline
 
 TICKET = AfterSalesTicket(
     order_id="A1001",
@@ -75,7 +78,10 @@ def _clear_caches() -> None:
     get_extract_service.cache_clear()
     get_embedder.cache_clear()
     get_vector_store.cache_clear()
-    get_retriever.cache_clear()
+    get_reranker.cache_clear()
+    get_rewriter.cache_clear()
+    get_synonyms.cache_clear()
+    get_pipeline.cache_clear()
     get_knowledge_service.cache_clear()
 
 
@@ -87,7 +93,7 @@ def make_env(monkeypatch, tmp_path, session_factory):
     monkeypatch.setenv("KB_PRELOAD", "false")  # never load BGE-M3 in API tests
     _clear_caches()
 
-    def _make(responses=None, fail_on_call=None, extract_chain=None) -> Env:
+    def _make(responses=None, fail_on_call=None, extract_chain=None, knowledge=None) -> Env:
         from app.main import create_app  # lazy: module-level app needs the key
 
         app = create_app()
@@ -95,7 +101,7 @@ def make_env(monkeypatch, tmp_path, session_factory):
             responses = [[AIMessageChunk(content="Hel"), AIMessageChunk(content="lo")]]
         model = ToolScriptedChatModel(responses=responses, fail_on_call=fail_on_call)
         settings = Settings(llm_api_key="sk-test")
-        retriever = make_fake_retriever(session_factory)
+        pipeline = make_fake_pipeline(session_factory)
         service = ChatService(
             model,
             build_registry(settings),
@@ -105,14 +111,14 @@ def make_env(monkeypatch, tmp_path, session_factory):
             history_token_budget=2000,
             max_results=settings.tool_max_results,
             max_calls_per_turn=settings.tool_max_calls_per_turn,
-            knowledge=retriever,
+            knowledge=knowledge if knowledge is not None else pipeline,
         )
         extract = ExtractService(extract_chain or RunnableLambda(lambda _: TICKET))
         app.dependency_overrides[get_session_factory] = lambda: session_factory
         app.dependency_overrides[get_conversation_repository] = (
             lambda: ConversationRepository(session_factory)
         )
-        app.dependency_overrides[get_retriever] = lambda: retriever
+        app.dependency_overrides[get_pipeline] = lambda: pipeline
         app.dependency_overrides[get_chat_service] = lambda: service
         app.dependency_overrides[get_extract_service] = lambda: extract
         return Env(TestClient(app), model, session_factory)

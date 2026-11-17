@@ -3,6 +3,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 CATEGORIES: tuple[str, ...] = (
     "returns",
@@ -19,6 +20,20 @@ CATEGORIES: tuple[str, ...] = (
     "other",
 )
 
+PRODUCT_CATEGORIES: tuple[str, ...] = (
+    "electronics",
+    "apparel",
+    "home",
+    "beauty",
+    "sports",
+    "books",
+    "general",
+)
+
+# What the model may pass as query_faq's product_category. "general" is deliberately absent: the model never asks
+# for it, the pipeline adds it to every filter.
+ProductCategory = Literal["electronics", "apparel", "home", "beauty", "sports", "books"]
+
 
 @dataclass(frozen=True)
 class ChunkDraft:
@@ -29,6 +44,7 @@ class ChunkDraft:
     content_type: str
     is_key_clause: bool
     group_key: str
+    product_category: str = "general"
 
 
 def vector_text(category: str, questions: str, answer: str) -> str:

@@ -18,7 +18,7 @@ from app.knowledge.embedder import Embedder
 from app.knowledge.ingest import IngestResult, existing_fingerprints, ingest_drafts, ingest_drafts_in_session
 from app.knowledge.materials import CONTENT_TYPES, read_material
 from app.knowledge.mining import DedupeResult, ExtractResult, Extractor
-from app.knowledge.retriever import KnowledgeRetriever, RetrievedChunk
+from app.knowledge.pipeline import PipelineResult, RetrievalPipeline, Strategy
 from app.knowledge.types import ChunkDraft, fingerprint
 from app.knowledge.vector_store import VectorStore
 from app.knowledge.vectorize import KbStatus, VectorizeResult, kb_status, vectorize_pending
@@ -73,12 +73,14 @@ class KnowledgeService:
         settings: Settings,
         *,
         extractor: Extractor | None,
+        pipeline: RetrievalPipeline | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._embedder = embedder
         self._store = store
         self._settings = settings
         self._extractor = extractor
+        self._pipeline = pipeline  # None: no retrieval self-test (CLI, evals)
         self._docs_dir = Path(settings.kb_docs_dir)
         self._lock = asyncio.Lock()
 
@@ -94,11 +96,12 @@ class KnowledgeService:
 
     # --- materials -------------------------------------------------------
 
-    def _chunk(self, body: str, content_type: str, source: str) -> list[ChunkDraft]:
+    def _chunk(self, body: str, content_type: str, source: str, product_category: str = "general") -> list[ChunkDraft]:
         return chunk_markdown(
             body,
             content_type,
             source=source,
+            product_category=product_category,
             max_chars=self._settings.kb_chunk_max_chars,
             overlap_chars=self._settings.kb_chunk_overlap_chars,
         )
@@ -115,8 +118,8 @@ class KnowledgeService:
     def _drafts_for(self, path: Path, source: str | None = None) -> list[ChunkDraft]:
         rel = self._relative(path)
         try:
-            content_type, body = read_material(path)
-            return self._chunk(body, content_type, source or rel)
+            material = read_material(path)
+            return self._chunk(material.body, material.content_type, source or rel, material.product_category)
         except UnicodeDecodeError:
             raise MaterialError(rel, "not valid UTF-8 text") from None
         except ValueError as exc:
@@ -141,7 +144,7 @@ class KnowledgeService:
             infos.append(
                 MaterialInfo(
                     path=self._relative(path),
-                    content_type=drafts[0].content_type if drafts else read_material(path)[0],
+                    content_type=drafts[0].content_type if drafts else read_material(path).content_type,
                     chars=len(text),
                     lines=len(text.splitlines()),
                     chunks=len(drafts),
@@ -322,16 +325,36 @@ class KnowledgeService:
 
     # --- search / rebuild ------------------------------------------------
 
-    async def search(self, query: str, top_k: int) -> list[RetrievedChunk]:
-        retriever = KnowledgeRetriever(
-            self._session_factory,
-            self._embedder,
-            self._store,
-            top_k=self._settings.kb_top_k,
-            min_score=self._settings.kb_min_score,
+    async def search(
+        self,
+        query: str,
+        *,
+        strategy: Strategy = "hybrid_rerank",
+        product_category: str | None = None,
+        rewrite: bool = True,
+    ) -> tuple[PipelineResult, dict[int, dict[str, float | None]]]:
+        """Retrieval self-test: the pipeline result (with its gate status) plus every route's score per chunk."""
+        if self._pipeline is None:
+            raise RuntimeError("search needs a retrieval pipeline; none is configured")
+        result = await self._pipeline.run(
+            query, strategy=strategy, product_category=product_category, rewrite=rewrite
         )
-        # Self-test view: show every hit with its score, however weak.
-        return await retriever.search(query, top_k=top_k, min_score=0)
+        # Score the already-understood question, so the routes see exactly what the strategy saw.
+        scores = await self._pipeline.route_scores(
+            result.standard_question, product_category=product_category, rewrite=False
+        )
+        return result, scores
+
+    async def get_chunk(self, chunk_id: int) -> KnowledgeChunk | None:
+        """A `done` chunk by id (what a citation points at); None when missing or not vectorized yet."""
+        async with self._session_factory() as session:
+            return (
+                await session.execute(
+                    select(KnowledgeChunk).where(
+                        KnowledgeChunk.id == chunk_id, KnowledgeChunk.vectorize_status == "done"
+                    )
+                )
+            ).scalar_one_or_none()
 
     async def rebuild(self) -> dict:
         """Spec 7.3: drop Milvus, empty knowledge_chunks, re-ingest docs + manual, re-promote kept, vectorize.

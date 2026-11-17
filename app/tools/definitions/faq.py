@@ -5,47 +5,59 @@ from typing import Annotated, Any
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field, field_validator
 
+from app.knowledge.citations import number_evidence
+from app.knowledge.types import ProductCategory
 from app.knowledge.vector_store import KnowledgeUnavailableError
 
-_KEYWORD_PATTERN = r"^[A-Za-z][A-Za-z'-]*( [A-Za-z][A-Za-z'-]*){0,2}$"
+__all__ = ["ProductCategory", "QueryFaqArgs", "query_faq"]
 
 
 class QueryFaqArgs(BaseModel):
-    keyword: str = Field(
-        pattern=_KEYWORD_PATTERN,
-        description="1-3 English keywords distilled from the user's question, e.g. 'return policy'.",
+    question: str = Field(
+        min_length=1,
+        max_length=300,
+        description="The customer's question, as they asked it (in English). Do not reduce it to keywords.",
+    )
+    product_category: ProductCategory | None = Field(
+        default=None,
+        description="Only when the conversation makes the product category clear; otherwise leave it out.",
     )
     context: Annotated[Any, InjectedToolArg]
 
-    @field_validator("keyword", mode="before")
+    @field_validator("question", mode="before")
     @classmethod
-    def _strip_keyword(cls, value: Any) -> Any:
+    def _strip_question(cls, value: Any) -> Any:
         return value.strip() if isinstance(value, str) else value
 
 
 @tool(args_schema=QueryFaqArgs)
-async def query_faq(keyword: str, context: Any = None) -> dict:
-    """Search the FAQ for store policies and common questions.
+async def query_faq(question: str, product_category: str | None = None, context: Any = None) -> dict:
+    """Search the knowledge base for store policies, FAQs and product guides.
 
-    Distill the user's question into 1-3 English keywords (e.g. "return", "shipping time").
-    Call this for questions about returns, refunds, shipping, payment or other store policies.
+    Pass the customer's question as they asked it (in English), do not reduce it to keywords.
+    Set product_category only when the conversation makes the product category clear.
+    Call this for questions about returns, refunds, shipping, payment or other store policies,
+    and for product specification, usage, compatibility, care or travel questions
+    (e.g. "does it work with a Mac?", "can I take it on a plane?").
+    Use query_product instead only to search the catalog or to check price and stock.
     """
-    knowledge = context.knowledge
-    if knowledge is None:
-        raise KnowledgeUnavailableError("No knowledge retriever configured")
-    chunks = await knowledge.search(keyword, top_k=min(knowledge.top_k, context.max_results))
-    if not chunks:
-        return {"ok": True, "items": [], "truncated": False, "message": "No FAQ matched."}
-    # Top-K is itself the cut-off, so the result is never reported as truncated.
+    pipeline = context.knowledge
+    if pipeline is None:
+        raise KnowledgeUnavailableError("No retrieval pipeline configured")
+    result = await pipeline.run(question, product_category=product_category)
+    if result.status == "low_confidence":
+        return {
+            "ok": True,
+            "evidence": "low_confidence",
+            "standard_question": result.standard_question,
+            "top_score": result.top_score,
+            "threshold": pipeline.min_rerank_score,
+            "items": [],
+            "message": "No reliable FAQ evidence.",
+        }
     return {
         "ok": True,
-        "items": [
-            {
-                "question": (c.questions.splitlines() or [""])[0],
-                "answer": c.answer,
-                "category": c.category,
-            }
-            for c in chunks
-        ],
-        "truncated": False,
+        "evidence": "sufficient",
+        "standard_question": result.standard_question,
+        "items": [c.to_dict() for c in number_evidence(result.items)],
     }

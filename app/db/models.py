@@ -70,13 +70,14 @@ class Ticket(Base):
 
 
 # Index names carry a table prefix where the DDL name would clash with another table's index in SQLite
-# (index names are database-global there). The MySQL tables come from db/init/03_knowledge.sql, which keeps
+# (index names are database-global there). The MySQL tables come from db/init/03_knowledge.sql and 04_rag.sql, which keeps
 # the original names; the ORM only creates these tables on SQLite.
 class KnowledgeChunk(Base):
     __tablename__ = "knowledge_chunks"
     __table_args__ = (
         Index("idx_kc_category", "category"),
         Index("idx_kc_vectorize_status", "vectorize_status"),
+        Index("idx_kc_product_category", "product_category"),
     )
 
     id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
@@ -85,6 +86,7 @@ class KnowledgeChunk(Base):
     answer: Mapped[str] = mapped_column(Text)
     section_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     content_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    product_category: Mapped[str] = mapped_column(String(32), server_default="general", default="general")
     is_key_clause: Mapped[bool] = mapped_column(Boolean, server_default=text("0"), default=False)
     prev_chunk_id: Mapped[int | None] = mapped_column(
         FK_TYPE, ForeignKey("knowledge_chunks.id", name="fk_chunks_prev", ondelete="SET NULL"), nullable=True
@@ -136,3 +138,51 @@ class QaMinedConversation(Base):
     batch_no: Mapped[str] = mapped_column(String(64))
     pair_count: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     mined_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LowConfidenceQuestion(Base):
+    __tablename__ = "low_confidence_questions"
+    __table_args__ = (
+        Index("idx_lcq_source", "source"),
+        Index("idx_lcq_created_at", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int | None] = mapped_column(
+        FK_TYPE, ForeignKey("conversations.id", name="fk_lcq_conversation"), nullable=True
+    )
+    raw_question: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(
+        Enum("retrieval_low_conf", "self_check", "user_feedback", native_enum=True, name="lcq_source")
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class FaithCase(Base):
+    __tablename__ = "faith_cases"
+    __table_args__ = (
+        Index("uk_eval_id", "eval_id", unique=True),
+        Index("idx_fc_status", "status"),
+        Index("idx_fc_last_seen_at", "last_seen_at"),
+    )
+
+    id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
+    eval_id: Mapped[str] = mapped_column(String(16))
+    bucket: Mapped[str] = mapped_column(String(24))
+    query: Mapped[str] = mapped_column(String(512))
+    strategy: Mapped[str] = mapped_column(String(24), server_default="hybrid_rerank", default="hybrid_rerank")
+    answer: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    judge_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(
+        Enum("未解决", "已解决", "无需解决", native_enum=True, name="faith_case_status"),
+        server_default="未解决",
+        default="未解决",
+    )
+    seen_count: Mapped[int] = mapped_column(Integer, server_default=text("1"), default=1)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    resolution: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

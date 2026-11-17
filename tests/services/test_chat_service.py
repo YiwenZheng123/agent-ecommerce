@@ -2,24 +2,35 @@ import json
 from typing import Annotated, Any
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from app.db.models import Message
+from app.db.models import LowConfidenceQuestion, Message
+from app.knowledge.self_check import FaqCheck
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.services.chat_service import (
     ChatService,
+    Citations,
     EmptyReplyError,
     TextDelta,
     ToolStatus,
     has_tool_markup,
 )
+from app.tools.definitions.faq import query_faq
 from app.tools.registry import ToolRegistry
 from tests.fakes import ToolScriptedChatModel, tool_call_chunks
+from tests.knowledge.fakes import (
+    POSTAGE_ALIASES,
+    FakeEmbedder,
+    FakeReranker,
+    FakeVectorStore,
+    make_fake_pipeline,
+    seed_kb,
+)
 
 
 class NoArgs(BaseModel):
@@ -351,3 +362,236 @@ async def test_user_id_reaches_tool_context(session_factory, conversation_id):
     [e async for e in service.stream_turn(conversation_id, "Hi", user_id="customer-a")]
     assert seen[0].user_id == "customer-a"
     assert seen[0].conversation_id == conversation_id
+
+
+# --- ch04: FAQ turns (renumbering, self-check, refusal, pool, citations) ---
+
+
+def faq_args(question: str) -> str:
+    return json.dumps({"question": question})
+
+
+async def make_faq_service(session_factory, model, *, self_checker=None, reranker=None, min_rerank_score=0.5):
+    emb, store = FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES), FakeVectorStore()
+    await seed_kb(session_factory, emb, store)
+    pipeline = make_fake_pipeline(
+        session_factory, embedder=emb, store=store, reranker=reranker, min_rerank_score=min_rerank_score
+    )
+    registry, _ = make_registry()
+    registry.register(query_faq)
+    return ChatService(
+        model=model,
+        registry=registry,
+        prompt=build_chat_prompt("Acme", "Aria"),
+        messages=MessageRepository(session_factory),
+        session_factory=session_factory,
+        history_token_budget=10_000,
+        max_results=10,
+        max_calls_per_turn=3,
+        knowledge=pipeline,
+        self_checker=self_checker,
+    )
+
+
+def recording_checker(verdicts: dict[str, FaqCheck] | None = None):
+    calls: list[tuple[str, list[str]]] = []
+
+    async def check(raw_question, faq_calls):
+        calls.append((raw_question, [c.call_id for c in faq_calls]))
+        return {c.call_id: (verdicts or {}).get(c.call_id, FaqCheck(c.call_id, True, "ok")) for c in faq_calls}
+
+    return check, calls
+
+
+async def pool_rows(session_factory) -> list[LowConfidenceQuestion]:
+    async with session_factory() as session:
+        stmt = select(LowConfidenceQuestion).order_by(LowConfidenceQuestion.id)
+        return list((await session.execute(stmt)).scalars())
+
+
+SHIPPING = "How much does shipping cost?"
+RETURNS = "What is your return policy?"
+OFF_TOPIC = "Will it rain tomorrow?"
+
+
+def faq_tool_messages(model, call: int = 1) -> list[ToolMessage]:
+    return [m for m in model.seen_inputs[call] if isinstance(m, ToolMessage)]
+
+
+async def test_faq_turn_emits_citations_before_end(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(SHIPPING), index=0)
+            + tool_call_chunks("c2", "query_faq", faq_args(RETURNS), index=1),
+            text("Shipping is free over $50 [1]. Returns within 30 days [4]."),
+        ]
+    )
+    checker, checked = recording_checker()
+    service = await make_faq_service(session_factory, model, self_checker=checker)
+    events = await collect(service, conversation_id, "shipping cost and returns?")
+
+    assert isinstance(events[-1], Citations)
+    assert isinstance(events[-2], TextDelta)
+    citations = events[-1].items
+    assert [c.n for c in citations] == list(range(1, len(citations) + 1))
+    assert checked == [("shipping cost and returns?", ["c1", "c2"])]
+
+    # The follow-up and the persisted ToolMessages carry the renumbered evidence.
+    first, second = (json.loads(m.content)["items"] for m in faq_tool_messages(model))
+    assert [c.to_dict() for c in citations] == first + second
+    assert second[0]["n"] == len(first) + 1
+    rows = await stored(session_factory)
+    assert [json.loads(r.content)["items"] for r in rows if r.role == "tool"] == [first, second]
+    assert await pool_rows(session_factory) == []
+
+
+async def test_refusal_turn_persists_pool_row(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_faq", faq_args(OFF_TOPIC)), text("I cannot confirm that.")]
+    )
+    checker, checked = recording_checker()
+    service = await make_faq_service(session_factory, model, self_checker=checker)
+    events = await collect(service, conversation_id, "will it rain tmrw??")
+
+    assert not [e for e in events if isinstance(e, Citations)]
+    assert checked == []  # low confidence only: nothing for the self-check to judge
+    rows = await pool_rows(session_factory)
+    assert len(rows) == 1
+    assert rows[0].raw_question == "will it rain tmrw??"
+    assert rows[0].conversation_id == conversation_id
+    assert rows[0].source == "retrieval_low_conf"
+    assert rows[0].reason.startswith(f"{OFF_TOPIC}: top1 rerank score 0.00 < threshold 0.50")
+
+
+async def test_self_check_refusal_persists_pool_row(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(SHIPPING), index=0)
+            + tool_call_chunks("c2", "query_faq", faq_args(RETURNS), index=1),
+            text("Shipping is free over $50 [1]."),
+        ]
+    )
+    checker, _ = recording_checker({"c2": FaqCheck("c2", False, "Evidence does not answer it.")})
+    service = await make_faq_service(session_factory, model, self_checker=checker)
+    events = await collect(service, conversation_id, "shipping and returns?")
+
+    first, second = (json.loads(m.content)["items"] for m in faq_tool_messages(model))
+    # The refused call's evidence was shown to the model, so its numbers stay in the mapping.
+    assert [c.to_dict() for c in events[-1].items] == first + second
+    assert isinstance(model.seen_inputs[1][-1], SystemMessage)
+    assert RETURNS in model.seen_inputs[1][-1].content
+    rows = await pool_rows(session_factory)
+    assert [(r.source, r.reason) for r in rows] == [("self_check", f"{RETURNS}: Evidence does not answer it.")]
+
+
+async def test_citation_numbers_match_tool_messages_with_refused_middle_call(session_factory, conversation_id):
+    payment = "Which payment methods do you accept?"
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(SHIPPING), index=0)
+            + tool_call_chunks("c2", "query_faq", faq_args(RETURNS), index=1)
+            + tool_call_chunks("c3", "query_faq", faq_args(payment), index=2),
+            text("Shipping is free over $50 [1]."),
+        ]
+    )
+    checker, _ = recording_checker({"c2": FaqCheck("c2", False, "Not covered.")})
+    service = await make_faq_service(session_factory, model, self_checker=checker)
+    events = await collect(service, conversation_id, "shipping, returns and payment?")
+
+    seen_ns = [i["n"] for m in faq_tool_messages(model) for i in json.loads(m.content)["items"]]
+    cited_ns = [c.n for c in events[-1].items]
+    assert set(seen_ns) == set(cited_ns)
+    assert cited_ns == list(range(1, len(seen_ns) + 1))  # contiguous: no gap for the refused middle call
+
+
+async def test_aborted_refusal_turn_writes_no_pool_row(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(OFF_TOPIC)),
+            [AIMessageChunk(content="I cannot "), AIMessageChunk(content="confirm that.")],
+        ],
+        fail_on_call=1,
+    )
+    service = await make_faq_service(session_factory, model)
+    with pytest.raises(RuntimeError, match="upstream boom"):
+        await collect(service, conversation_id, "will it rain?")
+    assert await pool_rows(session_factory) == []
+    assert await stored(session_factory) == []
+
+
+async def test_tool_error_writes_no_pool_row(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_faq", faq_args(SHIPPING)), text("The FAQ is down, sorry.")]
+    )
+    checker, checked = recording_checker()
+    service = await make_faq_service(
+        session_factory, model, self_checker=checker, reranker=FakeReranker(fail=True)
+    )
+    events = await collect(service, conversation_id, "shipping cost?")
+    assert ToolStatus("c1", "query_faq", "done", False) in events
+    assert json.loads(faq_tool_messages(model)[0].content)["ok"] is False
+    assert checked == []
+    assert not [e for e in events if isinstance(e, Citations)]
+    assert await pool_rows(session_factory) == []
+    assert len(await stored(session_factory)) == 4
+
+
+async def test_refusal_instruction_not_persisted(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_faq", faq_args(OFF_TOPIC)), text("I cannot confirm that.")]
+    )
+    service = await make_faq_service(session_factory, model)
+    await collect(service, conversation_id, "will it rain?")
+
+    follow_up = model.seen_inputs[1]
+    assert isinstance(follow_up[-1], SystemMessage)
+    assert OFF_TOPIC in follow_up[-1].content
+    assert isinstance(follow_up[-2], ToolMessage)
+    rows = await stored(session_factory)
+    assert [r.role for r in rows] == ["user", "assistant", "tool", "assistant"]
+    history = await MessageRepository(session_factory).load_history(conversation_id)
+    assert len(history) == 4
+    assert not any(isinstance(m, SystemMessage) for m in history)
+
+
+async def test_no_self_check_without_faq(session_factory, conversation_id):
+    model = ToolScriptedChatModel(responses=[tool_call_chunks("c1", "lookup", "{}"), text("Done")])
+    checker, checked = recording_checker()
+    service = await make_faq_service(session_factory, model, self_checker=checker)
+    events = await collect(service, conversation_id)
+    assert checked == []
+    assert not [e for e in events if isinstance(e, Citations)]
+    assert not any(isinstance(m, SystemMessage) for m in model.seen_inputs[1][1:])
+    assert await pool_rows(session_factory) == []
+
+
+async def test_earlier_turn_citations_do_not_collide_with_this_turn(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(SHIPPING)),
+            text("Shipping is free over $50 [2]."),
+            tool_call_chunks("c2", "query_faq", faq_args(RETURNS)),
+            text("Returns within 30 days [1]."),
+        ]
+    )
+    service = await make_faq_service(session_factory, model)
+    await collect(service, conversation_id, "shipping cost?")
+    events = await collect(service, conversation_id, "and returns?")
+
+    for seen in (model.seen_inputs[2], model.seen_inputs[3]):
+        old_tool = next(m for m in seen if isinstance(m, ToolMessage))
+        old_items = json.loads(old_tool.content)["items"]
+        assert old_items and all("n" not in i and "ref" in i for i in old_items)
+        old_answers = [m for m in seen if isinstance(m, AIMessage) and not m.tool_calls]
+        assert [m.content for m in old_answers] == ["Shipping is free over $50."]
+
+    # This turn's evidence is numbered from 1 and the citations event maps it.
+    current = json.loads(faq_tool_messages(model, 3)[-1].content)["items"]
+    assert [i["n"] for i in current] == list(range(1, len(current) + 1))
+    assert [c.n for c in events[-1].items] == [i["n"] for i in current]
+
+    # What is stored is unchanged: the history transform is for the model input only.
+    rows = await stored(session_factory)
+    first_tool = next(r for r in rows if r.role == "tool")
+    assert all("n" in i for i in json.loads(first_tool.content)["items"])
+    assert any(r.content == "Shipping is free over $50 [2]." for r in rows)

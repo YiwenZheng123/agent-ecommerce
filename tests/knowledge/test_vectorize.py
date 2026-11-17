@@ -103,3 +103,18 @@ async def test_status_when_store_down(session_factory):
     store.fail = True
     st = await kb_status(session_factory, store)
     assert st.milvus_count is None and st.consistent is False and st.total == 2
+
+
+async def test_vectorize_writes_text_and_category(session_factory):
+    drafts = [
+        ChunkDraft("specs", "Does the K8 support Mac?", "Yes.", "Sec", "spec", False, "doc#0:a", "electronics"),
+        ChunkDraft("returns", "Can I return it?", "Within 30 days.", "Sec", None, False, "doc#0:b"),
+    ]
+    await ingest_drafts(session_factory, drafts)
+    store = FakeVectorStore()
+    await vectorize_pending(session_factory, FakeEmbedder(), store)
+    by_text = {r.text: r for r in store.rows.values()}
+    k8 = by_text[vector_text("specs", "Does the K8 support Mac?", "Yes.")]
+    assert (k8.product_category, k8.content_type) == ("electronics", "spec")
+    ret = by_text[vector_text("returns", "Can I return it?", "Within 30 days.")]
+    assert (ret.product_category, ret.content_type) == ("general", "")

@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-kb-dedup demo
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-kb-dedup demo
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -13,8 +13,8 @@ help:
 	@echo make test-kb-real  - run the tests that need Docker MySQL, Milvus or the GPU (real knowledge-base backends)
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
-	@echo make kb-init-db    - create the ch03 knowledge tables on the running MySQL (skips existing ones)
-	@echo make kb-model      - download the BGE-M3 model into F:/models/bge-m3
+	@echo make kb-init-db    - create the ch03/ch04 tables and add the product_category column on the running MySQL (skips what exists)
+	@echo make kb-model      - download the BGE-M3 and bge-reranker-v2-m3 models into F:/models
 	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
 	@echo make kb-build      - add new chunks from data/kb materials and manual entries as pending (only adds: edited or removed sources need kb-rebuild)
 	@echo make kb-vectorize  - embed pending chunks into Milvus (GPU)
@@ -27,6 +27,9 @@ help:
 	@echo make eval-tool     - run the tool-selection eval only
 	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
+	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
+	@echo make eval-rag      - run the four-strategy RAG eval and write evals/reports/rag-*.md + .json (needs MySQL, Milvus, GPU; costs API calls)
+	@echo make eval-rag-cases - validate evals/rag_cases.jsonl labels against the KB (needs MySQL)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
 
@@ -69,8 +72,17 @@ eval-kb:
 eval-kb-mining:
 	uv run python -m evals.run_kb_mining_eval
 
+eval-rag:
+	uv run python -m evals.run_rag_eval
+
+eval-rag-cases:
+	uv run python -m evals.check_rag_cases
+
 eval-kb-dedup:
 	uv run python -m evals.run_kb_dedup_probe
+
+eval-rewrite:
+	uv run python -m evals.run_rewrite_eval
 
 demo:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1

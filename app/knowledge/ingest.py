@@ -59,6 +59,7 @@ async def ingest_drafts_in_session(session: AsyncSession, drafts: list[ChunkDraf
             section_path=d.section_path,
             content_type=d.content_type,
             is_key_clause=d.is_key_clause,
+            product_category=d.product_category,
             vectorize_status="pending",
         )
         for d in fresh
