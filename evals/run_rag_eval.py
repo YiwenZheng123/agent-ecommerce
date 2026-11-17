@@ -27,12 +27,12 @@ Writes evals/reports/rag-<YYYYmmdd-HHMMSS>.md and .json.
 import argparse
 import asyncio
 import json
+import logging
 import random
-import re
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -52,25 +52,26 @@ from app.services.chat_service import _INVALID_ARGS, _TOO_MANY_CALLS, has_tool_m
 from app.services.faq_turn import FAQ_TOOL, assess, build_follow_up, renumber
 from app.tools.registry import ToolContext, ToolResult
 from evals.rag_metrics import (
-    RetrievalScore,
+    CaseRecord,
+    GenerationRecord,
+    RetrievalRecord,
     aggregate,
     case_retrieval,
     citation_valid,
+    generation_metrics,
+    promise_scope,
     rank_of,
-    recommend,
-    sweep,
+    threshold_sweep,
 )
 
 CASES = Path(__file__).parent / "rag_cases.jsonl"
 REPORTS = Path(__file__).parent / "reports"
 BUCKETS = ("A_policy", "B_model", "C_colloquial", "D_out_of_kb", "E_multi")
 DIFFICULTIES = ("easy", "medium", "hard")
-THRESHOLDS = [round(0.05 * i, 2) for i in range(1, 17)]  # 0.05 .. 0.80
-PROMISE_BUCKETS = ("A_policy", "E_multi")
-PROMISE_TOPIC = re.compile(r"refund|money back|deliver|shipping|\bship|arriv", re.IGNORECASE)
 RETRY_ATTEMPTS = 4
 RETRY_BASE_SECONDS = 2.0
 JUDGE_PARSE_ATTEMPTS = 2
+REWRITER_LOGGER = "app.knowledge.query"  # where build_rewriter logs its fallbacks
 
 KNOWN_LIMITATIONS = [
     "The after-sales manual's \"Regional delivery fees and times\" section is split into 7 chunks that share one "
@@ -161,12 +162,42 @@ async def with_retry(fn: Callable[[], Awaitable[Any]]) -> Any:
 # ---------------------------------------------------------------- shared rewrite
 
 
+class _RewriteFallbackCounter(logging.Handler):
+    """Counts the production rewriter's fallbacks: it logs "query rewrite failed ..." or "query rewrite returned an
+    unusable result ..." at WARNING and returns the raw question instead of raising."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage().startswith("query rewrite"):
+            self.count += 1
+
+
 class RewriteCache:
-    """One rewrite per distinct question, shared by every strategy (and by concurrent callers)."""
+    """One rewrite per distinct question, shared by every strategy (and by concurrent callers).
+
+    A fallback (upstream error or unusable rewrite -> raw question) is cached and shared by the four strategies too,
+    so it is counted (`fallbacks`) and shown in the report header.
+    """
 
     def __init__(self, rewriter: Callable[[str], Awaitable[str]]) -> None:
         self._rewriter = rewriter
         self._tasks: dict[str, asyncio.Task] = {}
+        self._counter = _RewriteFallbackCounter()
+        logging.getLogger(REWRITER_LOGGER).addHandler(self._counter)
+
+    @property
+    def rewrites(self) -> int:
+        return len(self._tasks)
+
+    @property
+    def fallbacks(self) -> int:
+        return self._counter.count
+
+    def close(self) -> None:
+        logging.getLogger(REWRITER_LOGGER).removeHandler(self._counter)
 
     async def __call__(self, question: str) -> str:
         task = self._tasks.get(question)
@@ -195,41 +226,6 @@ class StrategyKnowledge:
             rewrite=False,
             gate=True,  # the pipeline applies the gate to hybrid_rerank only
         )
-
-
-# ---------------------------------------------------------------- per-case records
-
-
-@dataclass
-class RetrievalRecord:
-    score: RetrievalScore | None  # None for D cases
-    ranks: list[int | None]
-    top_score: float | None  # hybrid_rerank gate input: min over sub-queries of the top-1 score (None = no item)
-    top_sections: list[list[str]]  # first 3 labels per sub-query, for the miss list
-
-
-@dataclass
-class GenerationRecord:
-    status: str  # "answered" | "refused" | "not_retrieved" | "tool_failed" | "error"
-    faq_calls: int = 0
-    refused_calls: int = 0
-    refusals: list[dict] = field(default_factory=list)
-    answer: str = ""
-    citations: list[dict] = field(default_factory=list)
-    citation_valid: bool | None = None
-    faithful: bool | None = None
-    promise_violation: bool | None = None
-    judge_reason: str = ""
-    error: str = ""
-
-
-@dataclass
-class CaseRecord:
-    case: dict
-    tool_call: dict = field(default_factory=dict)  # the shared main-model step: faq questions / other tools / text
-    retrieval: dict[str, RetrievalRecord] = field(default_factory=dict)
-    generation: dict[str, GenerationRecord] = field(default_factory=dict)
-    errors: list[str] = field(default_factory=list)
 
 
 def _label(e) -> str:
@@ -373,17 +369,25 @@ class RagEval:
             record.faithful = verdict.faithful
             record.promise_violation = verdict.promise_violation
             record.judge_reason = verdict.reason.strip()
-            if strategy == "hybrid_rerank" and not verdict.faithful and self._ledger is not None:
-                await self._ledger.record_fabrication(
-                    eval_id=case["id"],
-                    bucket=case["bucket"],
-                    query=query,
-                    answer=answer,
-                    reason=record.judge_reason,
-                    citations=record.citations,
-                    judge_model=self._judge_model,
-                )
         return record
+
+    async def record_ledger(self, rec: CaseRecord, strategy: str) -> None:
+        """hybrid_rerank fabrication -> faith_cases. A DB error is logged on the case; the verdict stays."""
+        g = rec.generation.get(strategy)
+        if strategy != "hybrid_rerank" or self._ledger is None or g is None or g.faithful is not False:
+            return
+        try:
+            await self._ledger.record_fabrication(
+                eval_id=rec.case["id"],
+                bucket=rec.case["bucket"],
+                query=rec.case["query"],
+                answer=g.answer,
+                reason=g.judge_reason,
+                citations=g.citations,
+                judge_model=self._judge_model,
+            )
+        except Exception as exc:
+            rec.errors.append(f"faith_cases ledger write: {_err(exc)}")
 
     # ---- one case
 
@@ -415,6 +419,8 @@ class RagEval:
             except Exception as exc:
                 rec.errors.append(f"generation/{strategy}: {_err(exc)}")
                 rec.generation[strategy] = GenerationRecord("error", error=_err(exc))
+                continue
+            await self.record_ledger(rec, strategy)
         return rec
 
     async def run(self, cases: list[dict], concurrency: int) -> list[CaseRecord]:
@@ -439,52 +445,12 @@ class RagEval:
 # ---------------------------------------------------------------- aggregation
 
 
-def _rate(num: int, den: int) -> float | None:
-    return num / den if den else None
-
-
-def generation_metrics(recs: list[CaseRecord], strategy: str) -> dict:
-    gens = [(r, r.generation[strategy]) for r in recs if strategy in r.generation]
-    retrieved = [(r, g) for r, g in gens if g.status in ("answered", "refused")]
-    answered = [(r, g) for r, g in retrieved if g.status == "answered" and g.faithful is not None]
-    d = [g for r, g in retrieved if r.case["bucket"] == "D_out_of_kb"]
-    in_kb = [g for r, g in retrieved if r.case["bucket"] != "D_out_of_kb"]
-    e = [g for r, g in retrieved if r.case["bucket"] == "E_multi"]
-    promise = [g for r, g in answered if promise_scope(r.case)]
-    return {
-        "judged": len(answered),
-        "faithfulness": _rate(sum(g.faithful for _, g in answered), len(answered)),
-        "citation_validity": _rate(sum(bool(g.citation_valid) for _, g in answered), len(answered)),
-        "d_refusal": _rate(sum(g.refused_calls > 0 for g in d), len(d)),
-        "false_refusal": _rate(sum(g.refused_calls > 0 for g in in_kb), len(in_kb)),
-        "e_partial_refusal": sum(0 < g.refused_calls < g.faq_calls for g in e),
-        "promise_checked": len(promise),
-        "promise_violations": sum(bool(g.promise_violation) for g in promise),
-        "not_retrieved": sum(g.status == "not_retrieved" for _, g in gens),
-        "errors": sum(g.status in ("error", "tool_failed") for _, g in gens),
-    }
-
-
-def promise_scope(case: dict) -> bool:
-    return case["bucket"] in PROMISE_BUCKETS and bool(PROMISE_TOPIC.search(case["query"]))
-
-
 def metrics(recs: list[CaseRecord], strategy: str, generation: bool) -> dict:
     scores = [r.retrieval[strategy].score for r in recs if strategy in r.retrieval and r.retrieval[strategy].score]
     out = {"retrieval": aggregate(scores)}
     if generation:
         out["generation"] = generation_metrics(recs, strategy)
     return out
-
-
-def threshold_sweep(recs: list[CaseRecord]) -> dict | None:
-    rr = [r for r in recs if "hybrid_rerank" in r.retrieval]
-    in_kb = [r.retrieval["hybrid_rerank"].top_score or 0.0 for r in rr if r.case["bucket"] != "D_out_of_kb"]
-    out = [r.retrieval["hybrid_rerank"].top_score or 0.0 for r in rr if r.case["bucket"] == "D_out_of_kb"]
-    if not in_kb or not out:
-        return None
-    rows = sweep(in_kb, out, THRESHOLDS)
-    return {"n_in_kb": len(in_kb), "n_out": len(out), "rows": [asdict(r) for r in rows], "recommended": recommend(rows)}
 
 
 # ---------------------------------------------------------------- report
@@ -555,6 +521,8 @@ def build_report(recs: list[CaseRecord], meta: dict) -> tuple[str, dict]:
         f"- Strategies: {', '.join(strategies)}; concurrency {meta['concurrency']}; "
         f"current KB_RERANK_MIN_SCORE {meta['min_rerank_score']:.2f}",
         f"- KB: {meta['kb_rows']} done chunks; elapsed {meta['elapsed_seconds']:.0f}s",
+        f"- Query rewrites: {meta['rewrites']} distinct questions, **{meta['rewrite_fallbacks']} fell back to the raw "
+        "question** (upstream error or unusable rewrite; a fallback is shared by all four strategies)",
         "",
         "Retrieval metrics cover A/B/C/E (n = cases); a case with several expect elements is recalled only when all "
         "are hit (`R@10 any`: at least one; E cases: each sub-query against its own result list)."
@@ -602,8 +570,14 @@ def build_report(recs: list[CaseRecord], meta: dict) -> tuple[str, dict]:
                 for r in sweep_result["rows"]
             ),
             "",
-            f"**Recommended KB_RERANK_MIN_SCORE: {sweep_result['recommended']:.2f}** (highest D block rate with "
-            "false refusal <= 5%; ties go to the lower threshold).",
+            (
+                f"**Recommended KB_RERANK_MIN_SCORE: {sweep_result['recommended']:.2f} (FALLBACK)**: no threshold "
+                "keeps false refusal <= 5%, so this is the threshold with the lowest false refusal (ties go to the "
+                "lower threshold); its D block rate was not the criterion."
+                if sweep_result["fallback"]
+                else f"**Recommended KB_RERANK_MIN_SCORE: {sweep_result['recommended']:.2f}** (highest D block rate "
+                "with false refusal <= 5%; ties go to the lower threshold)."
+            ),
         ]
     else:
         md.append("n/a (needs hybrid_rerank and both in-KB and D cases)")
@@ -786,6 +760,8 @@ async def main(argv: list[str] | None = None) -> int:
         print(f"{len(cases)} cases x {len(strategies)} strategies, generation {'on' if generation else 'off'}")
         recs = await runner.run(cases, max(1, args.concurrency))
         elapsed = time.monotonic() - started
+        rewrites, rewrite_fallbacks = rewrite.rewrites, rewrite.fallbacks
+        rewrite.close()
     finally:
         await engine.dispose()
 
@@ -802,6 +778,8 @@ async def main(argv: list[str] | None = None) -> int:
         "min_rerank_score": settings.kb_rerank_min_score,
         "kb_rows": kb_rows,
         "elapsed_seconds": elapsed,
+        "rewrites": rewrites,
+        "rewrite_fallbacks": rewrite_fallbacks,
     }
     md, data = build_report(recs, meta)
     REPORTS.mkdir(parents=True, exist_ok=True)

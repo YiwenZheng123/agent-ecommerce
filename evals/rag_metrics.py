@@ -1,14 +1,19 @@
-"""Pure metric functions of the ch04 RAG eval (spec 9.2): recall / MRR, threshold sweep, citation validity."""
+"""Pure metric functions of the ch04 RAG eval (spec 9.2): recall / MRR, threshold sweep, citation validity,
+and the aggregation of the runner's per-case records (generation denominators, promise scope, sweep input)."""
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from types import SimpleNamespace
 
 from app.knowledge.pipeline import Evidence
 from evals.run_kb_eval import _matches
 
 MAX_FALSE_REFUSAL = 0.05
+THRESHOLDS = [round(0.05 * i, 2) for i in range(1, 17)]  # 0.05 .. 0.80
+D_BUCKET = "D_out_of_kb"
+PROMISE_BUCKETS = ("A_policy", "E_multi")
+PROMISE_TOPIC = re.compile(r"refund|money back|deliver|shipping|\bship|arriv", re.IGNORECASE)
 _CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
@@ -81,12 +86,10 @@ def sweep(
 def recommend(rows: Sequence[SweepRow]) -> float:
     """Highest block rate among thresholds with a false-refusal rate <= 5%; ties go to the lower threshold.
 
-    When no threshold qualifies, the one with the lowest false-refusal rate (then the lowest threshold).
+    When no threshold qualifies, the one with the lowest false-refusal rate (then the lowest threshold);
+    `recommend_detail` says which of the two rules picked it.
     """
-    eligible = [r for r in rows if r.false_refusal_rate <= MAX_FALSE_REFUSAL + 1e-9]
-    if eligible:
-        return max(eligible, key=lambda r: (r.block_rate, -r.threshold)).threshold
-    return min(rows, key=lambda r: (r.false_refusal_rate, r.threshold)).threshold
+    return recommend_detail(rows).threshold
 
 
 def cited_numbers(answer: str) -> set[int]:
@@ -96,3 +99,112 @@ def cited_numbers(answer: str) -> set[int]:
 def citation_valid(answer: str, numbers: set[int]) -> bool:
     """True when every [n] (or [n, m]) marker in the answer is one of the evidence numbers given."""
     return cited_numbers(answer) <= numbers
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    threshold: float
+    fallback: bool  # True: no threshold kept false refusal <= 5%; the lowest-false-refusal one was taken instead
+
+
+def recommend_detail(rows: Sequence[SweepRow]) -> Recommendation:
+    eligible = [r for r in rows if r.false_refusal_rate <= MAX_FALSE_REFUSAL + 1e-9]
+    if eligible:
+        return Recommendation(max(eligible, key=lambda r: (r.block_rate, -r.threshold)).threshold, fallback=False)
+    return Recommendation(min(rows, key=lambda r: (r.false_refusal_rate, r.threshold)).threshold, fallback=True)
+
+
+# ---------------------------------------------------------------- per-case records of the eval runner
+
+
+@dataclass
+class RetrievalRecord:
+    score: RetrievalScore | None  # None for D cases
+    ranks: list[int | None]
+    top_score: float | None  # hybrid_rerank gate input: min over sub-queries of the top-1 score (None = no item)
+    top_sections: list[list[str]]  # first 3 labels per sub-query, for the miss list
+
+
+@dataclass
+class GenerationRecord:
+    status: str  # "answered" | "refused" | "not_retrieved" | "tool_failed" | "error"
+    faq_calls: int = 0
+    refused_calls: int = 0
+    refusals: list[dict] = field(default_factory=list)
+    answer: str = ""
+    citations: list[dict] = field(default_factory=list)
+    citation_valid: bool | None = None
+    faithful: bool | None = None
+    promise_violation: bool | None = None
+    judge_reason: str = ""
+    error: str = ""
+
+
+@dataclass
+class CaseRecord:
+    case: dict
+    tool_call: dict = field(default_factory=dict)  # the shared main-model step: faq questions / other tools / text
+    retrieval: dict[str, RetrievalRecord] = field(default_factory=dict)
+    generation: dict[str, GenerationRecord] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------- aggregation over case records
+
+
+def _rate(num: int, den: int) -> float | None:
+    return num / den if den else None
+
+
+def promise_scope(case: dict) -> bool:
+    """Spec 8.4: promise violations are checked on A / E cases asking about refunds or delivery."""
+    return case["bucket"] in PROMISE_BUCKETS and bool(PROMISE_TOPIC.search(case["query"]))
+
+
+def generation_metrics(recs: Sequence[CaseRecord], strategy: str) -> dict:
+    """Generation-segment rates of one strategy.
+
+    Denominators: faithfulness / citation validity over judged answers (fully refused, not-retrieved and failed
+    cases excluded); D refusal over retrieved D cases; false refusal over retrieved non-D cases. A case counts as
+    refused when any of its query_faq calls was refused.
+    """
+    gens = [(r, r.generation[strategy]) for r in recs if strategy in r.generation]
+    retrieved = [(r, g) for r, g in gens if g.status in ("answered", "refused")]
+    answered = [(r, g) for r, g in retrieved if g.status == "answered" and g.faithful is not None]
+    d = [g for r, g in retrieved if r.case["bucket"] == D_BUCKET]
+    in_kb = [g for r, g in retrieved if r.case["bucket"] != D_BUCKET]
+    e = [g for r, g in retrieved if r.case["bucket"] == "E_multi"]
+    promise = [g for r, g in answered if promise_scope(r.case)]
+    return {
+        "judged": len(answered),
+        "faithfulness": _rate(sum(bool(g.faithful) for _, g in answered), len(answered)),
+        "citation_validity": _rate(sum(bool(g.citation_valid) for _, g in answered), len(answered)),
+        "d_refusal": _rate(sum(g.refused_calls > 0 for g in d), len(d)),
+        "false_refusal": _rate(sum(g.refused_calls > 0 for g in in_kb), len(in_kb)),
+        "e_partial_refusal": sum(0 < g.refused_calls < g.faq_calls for g in e),
+        "promise_checked": len(promise),
+        "promise_violations": sum(bool(g.promise_violation) for g in promise),
+        "not_retrieved": sum(g.status == "not_retrieved" for _, g in gens),
+        "errors": sum(g.status in ("error", "tool_failed") for _, g in gens),
+    }
+
+
+def threshold_sweep(recs: Sequence[CaseRecord], thresholds: Iterable[float] = THRESHOLDS) -> dict | None:
+    """KB_RERANK_MIN_SCORE sweep from the hybrid_rerank top scores: in-KB = non-D cases, out-of-KB = D cases.
+
+    A case without any item scores 0.0 (always refused). None when either side is empty.
+    """
+    rr = [r for r in recs if "hybrid_rerank" in r.retrieval]
+    in_kb = [r.retrieval["hybrid_rerank"].top_score or 0.0 for r in rr if r.case["bucket"] != D_BUCKET]
+    out = [r.retrieval["hybrid_rerank"].top_score or 0.0 for r in rr if r.case["bucket"] == D_BUCKET]
+    if not in_kb or not out:
+        return None
+    rows = sweep(in_kb, out, thresholds)
+    rec = recommend_detail(rows)
+    return {
+        "n_in_kb": len(in_kb),
+        "n_out": len(out),
+        "rows": [asdict(r) for r in rows],
+        "recommended": rec.threshold,
+        "fallback": rec.fallback,
+    }
