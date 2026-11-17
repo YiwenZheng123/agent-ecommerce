@@ -7,3 +7,4 @@ __pycache__/
 .scratch/
 data/kb/manual/
 evals/reports/
+data/checkpoints.sqlite*

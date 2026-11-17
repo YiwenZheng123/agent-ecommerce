@@ -1,0 +1,94 @@
+import logging
+from typing import TypedDict
+
+from langchain_core.messages import AnyMessage, HumanMessage
+from langgraph.config import get_stream_writer
+
+logger = logging.getLogger("app.graph")
+
+INTENTS: tuple[str, ...] = (
+    "logistics",
+    "order",
+    "product_inquiry",
+    "refund_return",
+    "after_sales",
+    "complaint",
+    "chitchat",
+)
+UNKNOWN = "unknown"
+
+ROUTE_OF: dict[str, str] = {
+    "product_inquiry": "knowledge",
+    "refund_return": "knowledge",
+    "logistics": "business",
+    "order": "business",
+    "after_sales": "business",
+    UNKNOWN: "business",
+    "complaint": "complaint",
+    "chitchat": "chitchat",
+}
+
+
+class TurnState(TypedDict):
+    # Persisted across turns by the checkpointer; replaced wholesale by log_turn.
+    messages: list[AnyMessage]
+    # Per-turn inputs.
+    conversation_id: int
+    user_id: str
+    user_message: str
+    prev_ai_message: str
+    # Per-turn products, reset by turn_input at every turn.
+    resolved_message: str
+    intent: str
+    route: str
+    citations: list[dict]
+    standard_question: str
+    top_score: float | None
+    retrieval_status: str | None
+    gate: str | None
+    human_options: list[str]
+    ticket_draft: dict | None
+    agent_steps: int
+    agent_tokens: int
+    stop_reason: str | None
+    trace: list[str]
+    turn_messages: list[AnyMessage]
+    low_confidence: list[dict]
+
+
+def turn_input(
+    conversation_id: int, user_id: str, user_message: str, prev_ai_message: str
+) -> dict:
+    """Turn inputs plus defaults for every per-turn field (no `messages`)."""
+    return {
+        "conversation_id": conversation_id,
+        "user_id": user_id,
+        "user_message": user_message,
+        "prev_ai_message": prev_ai_message,
+        "resolved_message": "",
+        "intent": "",
+        "route": "",
+        "citations": [],
+        "standard_question": "",
+        "top_score": None,
+        "retrieval_status": None,
+        "gate": None,
+        "human_options": [],
+        "ticket_draft": None,
+        "agent_steps": 0,
+        "agent_tokens": 0,
+        "stop_reason": None,
+        "trace": [],
+        "turn_messages": [HumanMessage(user_message)],
+        "low_confidence": [],
+    }
+
+
+def visit(state: TurnState, node: str) -> dict:
+    logger.info("node=%s conversation=%s", node, state.get("conversation_id"))
+    return {"trace": [*state["trace"], node]}
+
+
+def emit(event: dict) -> None:
+    """Send a custom stream event: delta / tool / citations / options."""
+    get_stream_writer()(event)

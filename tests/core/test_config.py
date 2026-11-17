@@ -45,6 +45,10 @@ ENV_VARS = [
     "KB_SYNONYMS_FILE",
     "KB_TOOL_TIMEOUT_SECONDS",
     "JUDGE_MODEL",
+    "CHECKPOINT_DB_PATH",
+    "AGENT_MAX_STEPS",
+    "AGENT_TOKEN_BUDGET",
+    "INTENT_TIMEOUT_SECONDS",
 ]
 
 
@@ -171,6 +175,23 @@ def test_ch04_bounds(monkeypatch):
         Settings(_env_file=None)
     monkeypatch.delenv("KB_RERANK_TOP_K")
     for name in ("KB_REWRITE_TIMEOUT_SECONDS", "KB_SELF_CHECK_TIMEOUT_SECONDS"):
+        monkeypatch.setenv(name, "0")
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+        monkeypatch.delenv(name)
+
+
+def test_ch05_defaults():
+    s = Settings(llm_api_key="k", _env_file=None)
+    assert s.checkpoint_db_path == "data/checkpoints.sqlite"
+    assert s.agent_max_steps == 5
+    assert s.agent_token_budget == 8000
+    assert s.intent_timeout_seconds == 8
+
+
+def test_ch05_bounds(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    for name in ("AGENT_MAX_STEPS", "AGENT_TOKEN_BUDGET", "INTENT_TIMEOUT_SECONDS"):
         monkeypatch.setenv(name, "0")
         with pytest.raises(ValidationError):
             Settings(_env_file=None)
