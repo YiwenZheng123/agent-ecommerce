@@ -10,6 +10,9 @@ To change a switch on the Mechanical Keyboard K8, unplug the keyboard, pull the 
 ### How do I clean the keyboard?
 Unplug the Mechanical Keyboard K8, pull the keycaps with a keycap puller and use compressed air or a soft brush to remove dust. Never pour liquid onto the keyboard.
 
+### Does the K8 work with a Mac?
+Yes, the Mechanical Keyboard K8 works with both macOS and Windows. Press Fn+Tab for 3 seconds to switch between the Mac and Windows key layouts.
+
 ## Wireless Mouse M3
 <!-- product_category: electronics -->
 
