@@ -146,6 +146,55 @@
   .typing span:nth-child(3) { animation-delay: .3s; }
   @keyframes bounce { 0%, 60%, 100% { transform: none; opacity: .5 } 30% { transform: translateY(-4px); opacity: 1 } }
 
+  /* Citation markers [n] and their source popover */
+  .cite {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 5px; margin: 0 1px;
+    font-size: 11px; font-weight: 600; line-height: 1; vertical-align: 2px;
+    border: 0; border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent);
+  }
+  .cite:hover, .cite[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); }
+  .cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .cite-pop {
+    position: fixed; z-index: 20; width: min(380px, calc(100vw - 24px));
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(16, 24, 40, .18); padding: 12px 14px;
+    font-size: 13.5px;
+  }
+  .cite-pop .src { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .cite-pop .num {
+    flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px;
+    display: grid; place-items: center; font-size: 11.5px; font-weight: 600;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  .cite-pop .path { font-size: 12px; color: var(--muted); line-height: 1.35; }
+  .cite-pop .q { font-weight: 600; margin: 4px 0; }
+  .cite-pop .a { white-space: pre-wrap; max-height: 220px; overflow-y: auto; }
+  .cite-pop .close {
+    margin-left: auto; border: 0; background: transparent; color: var(--muted);
+    font-size: 18px; line-height: 1; padding: 0 2px;
+  }
+  .cite-pop .err { color: var(--danger); }
+
+  /* Satisfaction feedback under each answer (front-end only) */
+  .agent .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .fb { display: inline-flex; align-items: center; gap: 4px; }
+  .fb button {
+    border: 1px solid var(--border); background: var(--surface);
+    border-radius: 8px; padding: 1px 6px; font-size: 13px; line-height: 1.4;
+    filter: grayscale(1); opacity: .75;
+  }
+  .fb button:hover:not(:disabled) { filter: none; opacity: 1; border-color: var(--accent); }
+  .fb button.on {
+    filter: none; opacity: 1;
+    border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .fb button:disabled { cursor: default; }
+  .fb button:disabled:not(.on) { opacity: .35; }
+  .fb .done { color: var(--ok); font-size: 11.5px; }
+
   .empty { text-align: center; color: var(--muted); padding: 48px 12px 12px; }
   .empty h2 { color: var(--text); font-size: 20px; margin: 0 0 6px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
@@ -246,11 +295,24 @@
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
   }
-  // Minimal, safe Markdown: escape first, then paragraphs, lists, bold, italics, code.
-  function renderMarkdown(text) {
+  // [n], [1][3] and [1, 3] become clickable markers, but only for numbers this answer's
+  // citations event actually carried; anything else stays plain text.
+  function citeMarkers(html, cites) {
+    if (!cites) return html;
+    return html.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (whole, nums) => {
+      const list = nums.split(",").map((n) => n.trim());
+      if (!list.every((n) => cites[n])) return whole;
+      return list.map((n) =>
+        `<button type="button" class="cite" data-n="${n}" aria-expanded="false" aria-label="Source ${n}">${n}</button>`
+      ).join("");
+    });
+  }
+  // Minimal, safe Markdown: escape first, then paragraphs, lists, bold, italics, code, citations.
+  function renderMarkdown(text, cites) {
     const lines = escapeHtml(text).split("\n");
     let html = "", list = null, para = [];
-    const flushPara = () => { if (para.length) { html += "<p>" + inline(para.join("<br>")) + "</p>"; para = []; } };
+    const fmt = (s) => citeMarkers(inline(s), cites);
+    const flushPara = () => { if (para.length) { html += "<p>" + fmt(para.join("<br>")) + "</p>"; para = []; } };
     const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
     for (const line of lines) {
       const ul = line.match(/^\s*[-*•]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
@@ -258,7 +320,7 @@
         flushPara();
         const tag = ul ? "ul" : "ol";
         if (list !== tag) { closeList(); html += `<${tag}>`; list = tag; }
-        html += "<li>" + inline((ul || ol)[1]) + "</li>";
+        html += "<li>" + fmt((ul || ol)[1]) + "</li>";
       } else if (line.trim() === "") {
         flushPara(); closeList();
       } else {
@@ -314,9 +376,28 @@
     thread.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => send(b.textContent)));
   }
 
+  function citeMap(msg) {
+    if (!msg.citations || !msg.citations.length) return null;
+    const map = {};
+    msg.citations.forEach((c) => { map[String(c.n)] = c; });
+    return map;
+  }
+  // 👍 / 👎 under a finished answer: one click lights the choice, shows a note and locks.
+  // Front-end only for now: the choice lives on the message in localStorage, nothing is sent.
+  function feedbackHtml(msg) {
+    const opt = (val, emoji, label) => {
+      const on = msg.feedback === val;
+      return `<button type="button" data-fb="${val}" class="${on ? "on" : ""}" aria-pressed="${on}"`
+        + ` aria-label="${label}" title="${label}"${msg.feedback ? " disabled" : ""}>${emoji}</button>`;
+    };
+    return `<span class="fb">${opt("up", "👍", "Helpful")}${opt("down", "👎", "Not helpful")}`
+      + `${msg.feedback ? '<span class="done">Feedback received</span>' : ""}</span>`;
+  }
+
   function messageRow(msg) {
     const row = document.createElement("div");
     row.className = "row " + (msg.role === "user" ? "user" : "agent");
+    row._msg = msg;
     if (msg.role !== "user") {
       row.innerHTML = `<div class="avatar" aria-hidden="true">A</div>`;
     }
@@ -342,10 +423,15 @@
       bubble.innerHTML = toolBadges(msg.tools)
         + `<span class="typing" aria-label="Ava is typing"><span></span><span></span><span></span></span>`;
     } else {
-      bubble.innerHTML = toolBadges(msg.tools) + renderMarkdown(msg.text);
+      bubble.innerHTML = toolBadges(msg.tools) + renderMarkdown(msg.text, citeMap(msg));
       if (msg.pending) bubble.lastElementChild?.classList.add("cursor");
     }
-    meta.textContent = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
+    const stamp = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
+    if (msg.role !== "user" && !msg.pending && !msg.error && msg.text) {
+      meta.innerHTML = feedbackHtml(msg) + `<span>${escapeHtml(stamp)}</span>`;
+    } else {
+      meta.textContent = stamp;
+    }
   }
   function renderAll() {
     thread.innerHTML = "";
@@ -451,6 +537,9 @@
             else reply.tools.push({ ...ev.data });
             fillRow(row, reply);
             scrollToBottom(false);
+          } else if (ev.event === "citations" && ev.data && Array.isArray(ev.data.citations)) {
+            reply.citations = ev.data.citations;
+            fillRow(row, reply);
           } else if (ev.event === "done") {
             finished = true;
           } else if (ev.event === "error") {
@@ -472,7 +561,7 @@
       reply.ts = Date.now();
       // A failed or stopped turn is not stored on the server, so keep the error visible
       // but drop the partial text from the transcript to mirror server-side history.
-      if (reply.error) { reply.text = ""; reply.tools = []; }
+      if (reply.error) { reply.text = ""; reply.tools = []; reply.citations = []; }
       fillRow(row, reply);
       controller = null;
       setBusy(false);
@@ -517,6 +606,80 @@
     state = { userId: state.userId, conversationId: null, messages: [] };
     save(); renderAll(); input.focus();
   });
+
+  // ---------- citations popover & feedback ----------
+  const chunkCache = new Map(); // chunk_id -> Promise<chunk JSON>
+  let pop = null, popBtn = null;
+  function closePop() {
+    if (pop) pop.remove();
+    if (popBtn) popBtn.setAttribute("aria-expanded", "false");
+    pop = null; popBtn = null;
+  }
+  function placePop() {
+    if (!pop || !popBtn) return;
+    const r = popBtn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
+    const below = r.bottom + 8, above = r.top - h - 8;
+    pop.style.left = left + "px";
+    pop.style.top = (below + h > window.innerHeight - 12 && above > 12 ? above : below) + "px";
+  }
+  function fetchChunk(id) {
+    if (!chunkCache.has(id)) {
+      chunkCache.set(id, fetch(`/api/kb/chunks/${id}`).then((r) => {
+        if (!r.ok) throw new Error(r.status === 404 ? "This source is no longer in the knowledge base." : `HTTP ${r.status}`);
+        return r.json();
+      }).catch((e) => { chunkCache.delete(id); throw e; }));
+    }
+    return chunkCache.get(id);
+  }
+  function openPop(btn, cite) {
+    closePop();
+    popBtn = btn; btn.setAttribute("aria-expanded", "true");
+    pop = document.createElement("div");
+    pop.className = "cite-pop"; pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", `Source ${cite.n}`);
+    pop.innerHTML = `
+      <div class="src"><span class="num">${escapeHtml(String(cite.n))}</span>
+        <span class="path">${escapeHtml(cite.section_path || "Knowledge base")}</span>
+        <button type="button" class="close" aria-label="Close">×</button></div>
+      <div class="q">${escapeHtml(cite.question || "")}</div>
+      <div class="a">Loading the original text…</div>`;
+    document.body.append(pop);
+    pop.querySelector(".close").addEventListener("click", closePop);
+    placePop();
+    const target = pop;
+    fetchChunk(cite.chunk_id).then((c) => {
+      if (pop !== target) return;
+      pop.querySelector(".path").textContent = c.section_path || cite.section_path || "Knowledge base";
+      pop.querySelector(".q").textContent = (c.questions || cite.question || "").split("\n")[0];
+      pop.querySelector(".a").textContent = c.answer;
+      placePop();
+    }).catch((e) => {
+      if (pop !== target) return;
+      const a = pop.querySelector(".a"); a.classList.add("err"); a.textContent = e.message || "Couldn't load the source.";
+    });
+  }
+  thread.addEventListener("click", (e) => {
+    const cite = e.target.closest(".cite");
+    if (cite) {
+      e.stopPropagation();
+      if (popBtn === cite) return closePop();
+      const msg = cite.closest(".row")?._msg, c = msg && citeMap(msg)?.[cite.dataset.n];
+      if (c) openPop(cite, c);
+      return;
+    }
+    const fb = e.target.closest(".fb button");
+    if (fb && !fb.disabled) {
+      const row = fb.closest(".row"), msg = row?._msg;
+      if (!msg || msg.feedback) return;
+      msg.feedback = fb.dataset.fb; // lock: one choice per answer
+      save(); fillRow(row, msg);
+    }
+  });
+  document.addEventListener("click", (e) => { if (pop && !pop.contains(e.target)) closePop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop) { const b = popBtn; closePop(); b?.focus(); } });
+  messagesEl.addEventListener("scroll", closePop);
+  window.addEventListener("resize", placePop);
 
   // ---------- health ----------
   async function checkHealth() {
