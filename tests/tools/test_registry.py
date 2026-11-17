@@ -247,3 +247,10 @@ def test_duplicate_register_raises():
     reg, _ = make_registry()
     with pytest.raises(ValueError):
         reg.register(reg.bind_schemas()[0])
+
+
+def test_get_returns_registered_tool():
+    reg, _ = make_registry()
+    assert reg.get("echo").name == "echo"
+    with pytest.raises(KeyError):
+        reg.get("missing")

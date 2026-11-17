@@ -76,6 +76,10 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._tools)
 
+    def get(self, name: str) -> BaseTool:
+        """The registered tool by name (read-only lookup); KeyError if it is not registered."""
+        return self._tools[name]
+
     def bind_schemas(self) -> list[BaseTool]:
         return list(self._tools.values())
 

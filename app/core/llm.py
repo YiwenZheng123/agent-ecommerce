@@ -4,7 +4,7 @@ from app.core.config import Settings
 
 
 def get_chat_model(
-    settings: Settings, *, temperature: float | None = None
+    settings: Settings, *, temperature: float | None = None, stream_usage: bool = False
 ) -> ChatOpenAI:
     return ChatOpenAI(
         model=settings.llm_model,
@@ -13,4 +13,6 @@ def get_chat_model(
         timeout=settings.llm_timeout,
         extra_body=settings.llm_extra_body,
         temperature=settings.llm_temperature if temperature is None else temperature,
+        # Streamed responses carry usage_metadata only when this is on (the agent's token budget uses it).
+        stream_usage=stream_usage,
     )
