@@ -183,10 +183,10 @@ class RetrievalPipeline:
         return PipelineResult(question, standard, bm25_query, strategy, status, items, top_score)
 
     async def route_scores(
-        self, question: str, *, product_category: str | None = None
+        self, question: str, *, product_category: str | None = None, rewrite: bool = True
     ) -> dict[int, dict[str, float | None]]:
         """Per chunk: dense / bm25 / rrf / rerank score (None where that route did not return it). For /kb self-test."""
-        standard, bm25_query, expr = await self._understand(question, True, product_category)
+        standard, bm25_query, expr = await self._understand(question, rewrite, product_category)
         limit = self._fusion_top_k
         dense = await asyncio.to_thread(self._dense, standard, expr, limit)
         bm25 = await asyncio.to_thread(self._store.search_bm25, bm25_query, limit, expr)

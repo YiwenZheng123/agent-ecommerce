@@ -281,10 +281,18 @@
   <!-- 6. Retrieval self-test -->
   <section id="search">
     <h2>Retrieval self-test</h2>
-    <p class="desc">Shows every hit with its similarity score, before the online score threshold is applied.</p>
+    <p class="desc">Runs one retrieval strategy and shows every hit with each route's score (— means that route did not return the chunk). Status is the confidence gate's verdict; # is the evidence number the assistant would see.</p>
     <div class="row">
       <label class="field grow">Question
         <input type="text" id="searchQuery" maxlength="200" placeholder="e.g. how much is postage?">
+      </label>
+      <label class="field">Strategy
+        <select id="searchStrategy">
+          <option value="hybrid_rerank" selected>hybrid_rerank (online)</option>
+          <option value="hybrid">hybrid</option>
+          <option value="dense">dense</option>
+          <option value="bm25">bm25</option>
+        </select>
       </label>
       <label class="field">Top-K
         <input type="number" id="searchTopK" min="1" max="20" value="5" style="width:80px">
@@ -298,7 +306,12 @@
       <button class="chip" type="button">warranty</button>
     </div>
     <div class="actions" style="margin-top:8px"><span class="msg" id="searchMsg"></span></div>
-    <div class="chunks" id="searchHits"></div>
+    <div class="table-wrap" id="searchTable" hidden>
+      <table>
+        <thead><tr><th>#</th><th>ID</th><th>Chunk</th><th>Dense</th><th>BM25</th><th>RRF</th><th>Rerank</th></tr></thead>
+        <tbody id="searchHits"></tbody>
+      </table>
+    </div>
   </section>
 </main>
 
@@ -528,15 +541,26 @@
 
   // --- search ---------------------------------------------------------------
   async function search() {
-    const hits = await api("POST", "/api/kb/search", {
+    const r = await api("POST", "/api/kb/search", {
       query: $("searchQuery").value.trim(),
       top_k: Number($("searchTopK").value) || 5,
+      strategy: $("searchStrategy").value,
     });
-    setMsg($("searchMsg"), hits.length ? `${hits.length} hits` : "No hits.");
-    $("searchHits").replaceChildren(...hits.map((h) => chunkCard(
-      { ...h, is_table: h.answer.trimStart().startsWith("|") },
-      [el("span", { class: "badge", text: `id ${h.id}` }), el("span", { class: "badge ok", text: `score ${h.score.toFixed(3)}` })],
-    )));
+    const top = r.top_score == null ? "—" : r.top_score.toFixed(3);
+    setMsg($("searchMsg"), `${r.items.length} hits · status ${r.status} · top ${top} · rewritten: "${r.standard_question}"`
+      + (r.bm25_query !== r.standard_question ? ` · BM25 query: "${r.bm25_query}"` : ""));
+    const score = (v) => el("td", { class: "num", text: v == null ? "—" : v.toFixed(3) });
+    $("searchHits").replaceChildren(...r.items.map((h) => el("tr", {}, [
+      el("td", { class: "num", text: h.n ?? "—" }),
+      el("td", { class: "num", text: h.chunk_id }),
+      el("td", { class: "wrap" }, [
+        el("div", { class: "msg", text: [h.section_path, h.product_category].filter(Boolean).join(" · ") }),
+        el("div", { text: h.question, style: "font-weight:600" }),
+        el("div", { text: h.answer.length > 240 ? h.answer.slice(0, 240) + "…" : h.answer }),
+      ]),
+      score(h.scores.dense), score(h.scores.bm25), score(h.scores.rrf), score(h.scores.rerank),
+    ])));
+    $("searchTable").hidden = !r.items.length;
   }
   $("searchBtn").addEventListener("click", () => run($("searchBtn"), $("searchMsg"), search, { busyLabel: "Searching…" }));
   $("searchQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") $("searchBtn").click(); });

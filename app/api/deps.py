@@ -11,7 +11,10 @@ from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.mining import build_llm_extractor
-from app.knowledge.retriever import KnowledgeRetriever
+from app.knowledge.pipeline import RetrievalPipeline
+from app.knowledge.query import Rewriter, Synonyms, build_rewriter
+from app.knowledge.reranker import BgeReranker
+from app.knowledge.self_check import build_self_checker
 from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
 from app.prompts.customer_service import build_chat_prompt
@@ -61,14 +64,39 @@ def get_vector_store() -> MilvusVectorStore:
 
 
 @lru_cache
-def get_retriever() -> KnowledgeRetriever:
+def get_reranker() -> BgeReranker:
+    """Loads bge-reranker-v2-m3 onto the GPU (seconds); preloaded by the lifespan when KB_PRELOAD is true."""
     settings = get_settings()
-    return KnowledgeRetriever(
+    return BgeReranker(settings.reranker_model_dir, settings.embedding_device, settings.hf_home)
+
+
+@lru_cache
+def get_rewriter() -> Rewriter:
+    settings = get_settings()
+    return build_rewriter(get_chat_model(settings, temperature=0), settings.llm_structured_output_method)
+
+
+@lru_cache
+def get_synonyms() -> Synonyms:
+    return Synonyms.load(get_settings().kb_synonyms_file)
+
+
+@lru_cache
+def get_pipeline() -> RetrievalPipeline:
+    settings = get_settings()
+    return RetrievalPipeline(
         get_session_factory(),
         get_embedder(),
         get_vector_store(),
-        top_k=settings.kb_top_k,
-        min_score=settings.kb_min_score,
+        get_reranker(),
+        get_rewriter(),
+        get_synonyms(),
+        dense_top_k=settings.kb_dense_top_k,
+        sparse_top_k=settings.kb_sparse_top_k,
+        rrf_k=settings.kb_rrf_k,
+        fusion_top_k=settings.kb_fusion_top_k,
+        rerank_top_k=settings.kb_rerank_top_k,
+        min_rerank_score=settings.kb_rerank_min_score,
     )
 
 
@@ -84,6 +112,7 @@ def get_knowledge_service() -> KnowledgeService:
         extractor=build_llm_extractor(
             get_chat_model(settings, temperature=0), settings.llm_structured_output_method
         ),
+        pipeline=get_pipeline(),
     )
 
 
@@ -105,7 +134,10 @@ def get_chat_service() -> ChatService:
         history_token_budget=settings.history_token_budget,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
-        knowledge=get_retriever(),
+        knowledge=get_pipeline(),
+        self_checker=build_self_checker(
+            get_chat_model(settings, temperature=0), settings.llm_structured_output_method
+        ),
     )
 
 

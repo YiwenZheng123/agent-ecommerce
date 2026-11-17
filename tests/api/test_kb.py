@@ -10,11 +10,12 @@ from app.api.deps import get_knowledge_service
 from app.core.config import Settings
 from app.knowledge.ingest import IngestResult
 from app.knowledge.mining import MinedPair, Transcript
+from app.knowledge.pipeline import RetrievalPipeline
 from app.knowledge.service import KnowledgeService
 from app.knowledge.summary import build_lines, vectorize_lines
 from app.knowledge.vectorize import VectorizeResult
 from tests.api.conftest import _clear_caches
-from tests.knowledge.fakes import POSTAGE_ALIASES, FakeEmbedder, FakeVectorStore
+from tests.knowledge.fakes import POSTAGE_ALIASES, FakeEmbedder, FakeVectorStore, make_fake_pipeline
 
 FAQ = """<!-- content_type: faq -->
 # FAQ
@@ -71,6 +72,7 @@ class KbEnv:
     service: KnowledgeService
     store: FakeVectorStore
     docs: Path
+    pipeline: RetrievalPipeline
 
 
 class _HeldLock:
@@ -96,16 +98,19 @@ def kb(monkeypatch, tmp_path, session_factory):
     (docs / "history_seed.sql").write_text(HISTORY_SEED, encoding="utf-8")
     (manual / "old.md").write_text("<!-- content_type: manual -->\n# Old\n\nOld manual entry.\n", encoding="utf-8")
     store = FakeVectorStore()
+    embedder = FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES)
+    pipeline = make_fake_pipeline(session_factory, embedder=embedder, store=store)
     service = KnowledgeService(
         session_factory,
-        FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES),
+        embedder,
         store,
         Settings(llm_api_key="sk-test", kb_docs_dir=str(docs), _env_file=None),
         extractor=VoucherExtractor(),
+        pipeline=pipeline,
     )
     app = create_app()
     app.dependency_overrides[get_knowledge_service] = lambda: service
-    yield KbEnv(TestClient(app), service, store, docs)
+    yield KbEnv(TestClient(app), service, store, docs, pipeline)
     _clear_caches()
 
 
@@ -165,10 +170,17 @@ def test_manual_then_search(kb):
     again = kb.client.post("/api/kb/preview", json={"text": MANUAL_TEXT, "content_type": "manual"})
     assert [c["duplicate"] for c in again.json()] == [True, True]
 
-    hits = kb.client.post("/api/kb/search", json={"query": "postage", "top_k": 3})
+    hits = kb.client.post("/api/kb/search", json={"query": "postage", "top_k": 3, "strategy": "dense"})
     assert hits.status_code == 200
-    assert hits.json()[0]["answer"] == "Shipping is free over $50, otherwise $5.99 per order."
-    assert {"id", "score", "section_path", "content_type", "questions", "category"} <= set(hits.json()[0])
+    body = hits.json()
+    assert set(body) == {"standard_question", "bm25_query", "status", "top_score", "items"}
+    assert body["standard_question"] == "postage"  # the fake rewriter returns the question unchanged
+    assert len(body["items"]) <= 3
+    top = body["items"][0]
+    assert top["answer"] == "Shipping is free over $50, otherwise $5.99 per order."
+    assert set(top) >= {"chunk_id", "section_path", "question", "answer", "product_category", "scores"}
+    assert set(top["scores"]) == {"dense", "bm25", "rrf", "rerank"}
+    assert top["scores"]["dense"] is not None and top["scores"]["rrf"] is not None
 
 
 @pytest.mark.parametrize(
@@ -430,3 +442,62 @@ def test_manual_with_outdated_schema_keeps_pending_with_rebuild_note(kb):
     assert body["vectorized"] is False
     assert any("make kb-rebuild" in line for line in body["log"])
     assert not any("not reachable" in line for line in body["log"])
+
+
+def _build_and_vectorize(kb) -> None:
+    kb.client.post("/api/kb/build")
+    kb.client.post("/api/kb/vectorize", json={"limit": None})
+
+
+def test_get_chunk_ok(kb):
+    _build_and_vectorize(kb)
+    items = kb.client.post("/api/kb/search", json={"query": "delivery fee", "strategy": "dense"}).json()["items"]
+    chunk_id = next(h["chunk_id"] for h in items if h["answer"] == "Standard delivery costs 4.99 USD.")
+    r = kb.client.get(f"/api/kb/chunks/{chunk_id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body) == {
+        "id", "section_path", "questions", "answer", "content_type", "product_category", "prev_chunk_id", "next_chunk_id"
+    }
+    assert body["id"] == chunk_id
+    assert body["answer"] == "Standard delivery costs 4.99 USD."
+    assert body["questions"].splitlines()[0] == "How much is shipping?"
+    assert (body["content_type"], body["product_category"]) == ("faq", "general")
+
+
+def test_get_chunk_404_for_pending_and_missing(kb):
+    kb.client.post("/api/kb/build")  # the rows exist but are still pending
+    pending_id = kb.client.get("/api/kb/status").json()["total"]  # ids start at 1, so the last one exists
+    for chunk_id in (pending_id, 999_999):
+        r = kb.client.get(f"/api/kb/chunks/{chunk_id}")
+        assert (r.status_code, r.json()) == (404, {"detail": "Chunk not found."}), chunk_id
+
+
+def test_search_strategy_param(kb, monkeypatch):
+    _build_and_vectorize(kb)
+    seen: list[dict] = []
+    real_run = kb.pipeline.run
+
+    async def spy(question, **kwargs):
+        seen.append(kwargs)
+        return await real_run(question, **kwargs)
+
+    monkeypatch.setattr(kb.pipeline, "run", spy)
+    r = kb.client.post(
+        "/api/kb/search", json={"query": "does the k8 keyboard work on mac", "strategy": "bm25", "rewrite": False}
+    )
+    assert r.status_code == 200
+    assert (seen[0]["strategy"], seen[0]["rewrite"], seen[0]["product_category"]) == ("bm25", False, None)
+
+    kb.client.post("/api/kb/search", json={"query": "shipping", "product_category": "electronics"})
+    assert (seen[1]["strategy"], seen[1]["rewrite"], seen[1]["product_category"]) == (
+        "hybrid_rerank", True, "electronics"
+    )
+
+
+def test_search_rejects_unknown_strategy(kb):
+    for payload in (
+        {"query": "shipping", "strategy": "rerank_only"},
+        {"query": "shipping", "product_category": "general"},  # the caller never asks for "general"
+    ):
+        assert kb.client.post("/api/kb/search", json=payload).status_code == 422, payload

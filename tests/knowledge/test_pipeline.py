@@ -180,6 +180,20 @@ async def test_route_scores(session_factory):
     assert all(set(s) == {"dense", "bm25", "rrf", "rerank"} for s in scores.values())
 
 
+async def test_route_scores_without_rewrite_skips_the_rewriter(session_factory):
+    calls: list[str] = []
+
+    async def rewriter(question: str) -> str:
+        calls.append(question)
+        return question
+
+    pipeline, *_ = await build(session_factory, rewriter=rewriter)
+    assert await pipeline.route_scores("laptop battery warranty", rewrite=False)
+    assert calls == []
+    await pipeline.route_scores("laptop battery warranty")
+    assert calls == ["laptop battery warranty"]
+
+
 async def test_hybrid_fills_rerank_top_k_despite_non_done_ids(session_factory):
     pipeline, emb, store, _ = await build(session_factory, rerank_top_k=3)
     pending = await ingest_drafts(
