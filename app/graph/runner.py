@@ -1,11 +1,12 @@
 """Runs the workflow graph once per chat turn over the checkpointer (spec 5.3, 5.4, 9, 10)."""
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, AnyMessage
 from langgraph.graph.state import CompiledStateGraph
@@ -15,7 +16,7 @@ from app.graph.state import turn_input
 from app.knowledge.citations import Citation
 from app.repositories.messages import MessageRepository
 from app.services.chat_service import Citations, TextDelta, ToolStatus
-from app.tools.registry import ToolRegistry
+from app.tools.registry import ToolContext, ToolRegistry
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,17 @@ class Options:
     """Suggested follow-ups for the turn (subset of ["human", "ticket"]); sent before `done`."""
 
     options: list[str]
+
+
+@dataclass(frozen=True)
+class TicketOutcome:
+    """Result of the user-triggered ticket button (spec 8.4)."""
+
+    status: Literal["created", "no_option", "failed"]
+    ticket_no: str | None = None
+    ticket_type: str | None = None
+    existing: bool = False
+    error: str | None = None
 
 
 GraphEvent = TextDelta | ToolStatus | Citations | Options
@@ -90,3 +102,35 @@ class GraphRunner:
                     event = to_event(part["data"])
                     if event is not None:
                         yield event
+
+    async def create_ticket(self, conversation_id: int, user_id: str) -> TicketOutcome:
+        """Create the ticket the last turn offered; the offer is consumed on success (spec 8.4)."""
+        async with self._locks.setdefault(conversation_id, asyncio.Lock()):
+            config: dict[str, Any] = {"configurable": {"thread_id": str(conversation_id)}}
+            values = (await self._graph.aget_state(config)).values
+            draft = values.get("ticket_draft")
+            if "ticket" not in values.get("human_options", []) or draft is None:
+                return TicketOutcome("no_option")
+            call = {
+                "id": "ticket_button",
+                "name": "create_ticket",
+                "args": {"description": draft["description"], "ticket_type": draft["ticket_type"]},
+                "type": "tool_call",
+            }
+            context = ToolContext(conversation_id, self._session_factory, self._max_results, user_id, None)
+            result = await self._registry.execute(call, context)
+            payload = json.loads(result.content)
+            if not result.ok:
+                return TicketOutcome("failed", error=payload.get("error"))
+            ticket_no = payload["ticket_no"]
+            reply = AIMessage(f"A support ticket {ticket_no} has been created for this conversation.")
+            # State has no reducers: write the full history. as_node="log_turn" is the node that owns `messages`.
+            await self._graph.aupdate_state(
+                config,
+                {"messages": [*values.get("messages", []), reply], "human_options": [], "ticket_draft": None},
+                as_node="log_turn",
+            )
+            await self._messages.append_turn(conversation_id, [reply])
+            return TicketOutcome(
+                "created", ticket_no, payload["ticket_type"], existing=bool(payload.get("existing"))
+            )

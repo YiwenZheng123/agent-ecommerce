@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.api.deps import get_embedder, get_engine, get_reranker, get_vector_store
-from app.api.routes import chat, extract, health, kb
+from app.api.routes import chat, extract, health, kb, tickets
 from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
 
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="E-Commerce Customer Service API", lifespan=lifespan)
     app.include_router(health.router)
     app.include_router(chat.router)
+    app.include_router(tickets.router)
     app.include_router(extract.router)
     app.include_router(kb.router)
 
