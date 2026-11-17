@@ -469,7 +469,7 @@
     }
     fillOptions(row, msg);
     const stamp = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
-    if (msg.role !== "user" && !msg.pending && !msg.error && msg.text) {
+    if (msg.role !== "user" && !msg.agent && !msg.pending && !msg.error && msg.text) {
       meta.innerHTML = feedbackHtml(msg) + `<span>${escapeHtml(stamp)}</span>`;
     } else {
       meta.textContent = stamp;
@@ -580,7 +580,9 @@
     msg.optState.human = "done"; fillOptions(row, msg);
     const sys = { role: "system", text: "You've been transferred to a human agent.", ts: Date.now() };
     state.messages.push(sys); thread.append(messageRow(sys)); scrollToBottom(true); save();
+    const owner = state;
     setTimeout(() => {
+      if (state !== owner) return; // New chat replaced the conversation: drop the late bubble
       const kitty = { role: "assistant", agent: "Kitty", text: "Hi, I'm Kitty from customer service. How can I help you today?", ts: Date.now() };
       state.messages.push(kitty); thread.append(messageRow(kitty)); scrollToBottom(true); save();
     }, 1000);
