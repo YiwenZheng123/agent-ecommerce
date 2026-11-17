@@ -79,6 +79,8 @@ Checkpointer 三选一（用户选 B）：A `InMemorySaver`（自带但重启即
 | `chitchat` 闲聊 | `chitchat` | `chitchat_reply`：固定话术，不调模型 |
 
 - 退款退货：先检索政策再交给 Agent，Agent 仍可自己调订单 / 物流工具。
+- 证据弱一律兜底、不进 Agent（用户 2026-11-17 确认维持原规则）。为减少「要实时数据的问题被分到知识类」，意图定义在 §11 里明确：**问商品价格 / 库存归 `order`**（Agent 调 `query_product`），**问某个具体订单的退款 / 退货进度归 `after_sales`**（Agent 调订单工具）；`refund_return` 只含退款退货政策与流程。误分流的少数情况按兜底处理并记入低置信度池。
+- **店铺通用政策归 `product_inquiry`**（用户 2026-11-17 在验收后定）：运费 / 邮费、配送时效政策、支付方式、发票、保修等店铺政策问题，七类里原本没有会走知识库的归属，验收时发现 "How much is postage?" 被判成物流 / 订单、不再检索；用户选择把 `product_inquiry` 放宽为「商品与店铺政策咨询」。注意区分：**商品本身的价格 / 库存仍归 `order`**，运费等店铺政策归 `product_inquiry`。
 - 意图识别失败（超时、非法 JSON、不在枚举内）：我的决定——按 `business` 处理（进 Agent，Agent 能追问；不会白跑检索，也不会把真问题当闲聊打发），日志记 `intent=unknown`。
 
 ## 5. 架构
@@ -115,6 +117,7 @@ class TurnState(TypedDict):
     conversation_id: int
     user_id: str
     user_message: str
+    prev_ai_message: str             # 上一轮最后一条无 tool_calls 的助手回复文本（无则 ""），runner 从 checkpoint 取出传入，供意图识别用
     # 每轮产物（每轮入口重置为默认值，见下）
     resolved_message: str            # 指代消解结果（本章 = user_message）
     intent: str                      # 七类之一或 "unknown"
@@ -229,7 +232,7 @@ builder 可微调措辞，含义不变。兜底话术附带选项 `["human", "ti
 - 从 checkpointer 读该会话当前 State：`human_options` 不含 `ticket` 或无 `ticket_draft` → 409 `No ticket option is available for this conversation.`（防止前端伪造或点过期按钮）。
 - 通过 `ToolRegistry.execute` 调 ch02 的 `create_ticket`（`ticket_type`、`description` 来自 `ticket_draft`），沿用其「同会话同类型已有待处理工单则返回已有」和每日上限逻辑；返回 `{"ticket_no", "ticket_type", "existing"}`；工具返回 `ok=false` → 422 带其错误信息；数据库不可用 → 503。
 - 建单成功后：往 checkpointer State 的 `messages` 追加一条 `AIMessage("A support ticket {ticket_no} has been created for this conversation.")`（`aupdate_state`），并写入 MySQL `messages`，让后续对话里 Agent 知道已建单。
-- 不改 `conversations.status`（转人工是前端模拟，不落库）。
+- 「转人工」按钮不改 `conversations.status`（纯前端模拟，不落库）。「建工单」沿用 ch02 `create_ticket` 的原有行为：`TicketRepository.create` 在同一事务里把会话标为 `escalated`（ch02 测试已断言；该状态不拦截后续聊天）。本章不改这一行为。
 
 ## 9. 日志记录节点 `log_turn`
 
@@ -257,8 +260,8 @@ builder 可微调措辞，含义不变。兜底话术附带选项 `["human", "ti
 ## 11. 意图识别与指代消解（最简版）
 
 - `resolve_reference`：`resolved_message = user_message`，原样透传，留接口给下一步。
-- `classify_intent`：一个简单 prompt（`app/prompts/intent.py`），输入本轮消息（本章不看历史），用 `with_structured_output`（沿用 `LLM_STRUCTURED_OUTPUT_METHOD`）输出 JSON `{"intent": "<七类之一>"}`，`temperature=0`，超时 `INTENT_TIMEOUT_SECONDS=8`。prompt 里给每类一句定义和 1–2 个例子，说明「物流 = 包裹 / 发货 / 追踪；订单 = 订单状态 / 内容 / 金额；售后 = 已收货后的维修 / 换货 / 质量问题处理进度；退款退货 = 退款退货政策与流程；商品咨询 = 商品规格 / 用法 / 兼容 / 价格」。
-- 验证（替代 TDD）：新建 `evals/intent_cases.jsonl`，每类 ≥10 条、共 ≥70 条，英文为主、约 20% 中文（含验收用例原句），`make eval-intent` 跑准确率和混淆矩阵，报告写 `evals/reports/intent-*.md`。目标：总体准确率 ≥ 90%，`complaint` 与 `chitchat` 两类召回 = 100%（这两类误判代价最大：前者用户被晾着，后者白花或漏答）。达不到就改 prompt 重跑，并在 dev-notes 记录。
+- `classify_intent`：一个简单 prompt（`app/prompts/intent.py`），输入本轮消息 + 上一条助手回复 `prev_ai_message`（只看这一条，不看更早历史；用户 2026-11-17 选定，用来接住「Agent 追问 → 用户只回 1001 / 一个手机号」这种短回答），用 `with_structured_output`（沿用 `LLM_STRUCTURED_OUTPUT_METHOD`）输出 JSON `{"intent": "<七类之一>"}`，`temperature=0`，超时 `INTENT_TIMEOUT_SECONDS=8`。prompt 里给每类一句定义和 1–2 个例子，说明「物流 = 某个包裹 / 订单的发货与追踪；订单 = 订单状态 / 内容 / 金额，以及商品价格、库存；售后 = 已收货后的维修 / 换货 / 质量问题，以及某个具体订单的退款 / 退货进度；退款退货 = 退款退货政策与流程；商品咨询 = 商品规格 / 用法 / 兼容 / 保养 / 出行，以及店铺通用政策（运费、配送时效政策、支付方式、发票、保修）——不含商品价格库存」；并说明「若上一条助手回复在追问订单号 / 手机号等信息，用户的简短回答归入那次追问所属的意图」。
+- 验证（替代 TDD）：新建 `evals/intent_cases.jsonl`，每类 ≥10 条、共 ≥70 条，英文为主、约 20% 中文（含验收用例原句），另含 ≥8 条带 `prev_ai_message` 的追问短回答样例、≥4 条商品价格 / 库存样例（期望 `order`）、≥3 条具体订单退款进度样例（期望 `after_sales`）、≥6 条店铺通用政策样例（运费 / 支付 / 发票 / 保修 / 配送时效，期望 `product_inquiry`），`make eval-intent` 跑准确率和混淆矩阵，报告写 `evals/reports/intent-*.md`。目标：总体准确率 ≥ 90%，`complaint` 与 `chitchat` 两类召回 = 100%（这两类误判代价最大：前者用户被晾着，后者白花或漏答）。达不到就改 prompt 重跑，并在 dev-notes 记录。
 
 ## 12. 配置新增（`.env.example` 第 5 章段落）
 
@@ -268,7 +271,7 @@ builder 可微调措辞，含义不变。兜底话术附带选项 `["human", "ti
 
 - 单测（fake LLM / fake pipeline / sqlite 内存库，沿用 `tests/fakes.py` 风格）：
   - 裸循环：无工具直接收敛；一次工具后收敛；超步数停止。
-  - 分流：七类意图各自走到预期出口；`unknown` 走 business。
+  - 分流：七类意图各自走到预期出口；`unknown` 走 business；第二轮调用时 `prev_ai_message` 为上一轮最后的助手回复。
   - 闸：sufficient → agent；low_confidence → fallback 且产生低置信度行；检索故障 → error 且不入池。
   - Agent：一次工具收敛；两步（订单 → 物流）；`max_steps` 与 `token_budget` 强制收尾；`offer_human_options` 写 State 不写库；Agent 工具集不含 `create_ticket` / `query_faq`。
   - 投诉 / 闲聊：零模型调用（fake model 断言未被调用，意图识别除外）、正确选项。
