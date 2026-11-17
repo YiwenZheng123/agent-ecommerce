@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,6 +15,17 @@ from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
 
 WEB_DIR = Path(__file__).parent / "web"
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def configure_app_logging() -> None:
+    """Send app.* INFO lines (graph node / turn summaries) to stderr; idempotent, root and uvicorn untouched."""
+    app_logger = logging.getLogger("app")
+    app_logger.setLevel(logging.INFO)
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter(LOG_FORMAT))
+        app_logger.addHandler(handler)
 
 
 @asynccontextmanager
@@ -43,6 +55,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     get_settings()  # fail fast at startup if configuration (e.g. LLM_API_KEY) is missing
+    configure_app_logging()
     app = FastAPI(title="E-Commerce Customer Service API", lifespan=lifespan)
     app.include_router(health.router)
     app.include_router(chat.router)
