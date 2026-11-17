@@ -819,3 +819,29 @@ Is there anything else I can help you with?
 
 RESULT: PASS: tool events query_order then query_logistics in separate agent steps (trace agent_llm>agent_tools>agent_llm>agent_tools>agent_llm); turn line agent_steps=3 tools=query_order,query_logistics stop_reason=answered.
 
+
+
+=== Shop-policy routing fix ===
+Shop-wide policy questions now classify as product_inquiry and go through node=retrieve (live, real upstream).
+
+--- scripts/payloads/chat_postage.json (SSE answer, deltas joined; citations event follows)
+Standard delivery costs 4.99 USD, and orders over 50 USD qualify for free standard delivery [1].
+['event: conversation', 'event: citations']
+
+--- scripts/payloads/chat_postage_zh.json (SSE answer, deltas joined; citations event follows)
+Standard delivery costs 4.99 USD, and orders over 50 USD qualify for free standard delivery [1]. The exact charge for international orders is shown at checkout [10].
+
+Is there anything else I can help you with?
+['event: conversation', 'event: citations']
+
+--- server log (conversation=900121 English, 900122 Chinese)
+2026-11-17 18:58:30,507 INFO app.graph: node=classify_intent conversation=900121
+2026-11-17 18:58:31,417 INFO app.graph: node=route conversation=900121
+2026-11-17 18:58:31,418 INFO app.graph: node=retrieve conversation=900121
+2026-11-17 18:58:34,555 INFO app.graph: node=log_turn conversation=900121
+2026-11-17 18:58:34,563 INFO app.graph: turn conversation=900121 intent=product_inquiry route=knowledge trace=resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9856 agent_steps=1 agent_tokens=2721 stop_reason=answered tools= options= latency_ms=4063
+2026-11-17 18:58:34,628 INFO app.graph: node=classify_intent conversation=900122
+2026-11-17 18:58:35,397 INFO app.graph: node=route conversation=900122
+2026-11-17 18:58:35,398 INFO app.graph: node=retrieve conversation=900122
+2026-11-17 18:58:37,500 INFO app.graph: node=log_turn conversation=900122
+2026-11-17 18:58:37,507 INFO app.graph: turn conversation=900122 intent=product_inquiry route=knowledge trace=resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9856 agent_steps=1 agent_tokens=2741 stop_reason=answered tools= options= latency_ms=2875

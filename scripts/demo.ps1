@@ -7,11 +7,11 @@ Write-Host "=== 1) Logistics lookup: expect a query_logistics tool frame (order 
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_logistics.json"
 Write-Host ""
 
-Write-Host "=== 2) Policy question: expect a query_faq tool frame that hits ('return') ==="
+Write-Host "=== 2) Policy question: expect node=retrieve in the server log (query_faq is no longer an agent tool, so no tool frame) and a return-policy answer with [n] citations ==="
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_faq.json"
 Write-Host ""
 
-Write-Host "=== 3) Postage question (keyword miss in ch02; answered from the ch03 knowledge base now) ==="
+Write-Host "=== 3) Postage question (keyword miss in ch02; ch05: classified product_inquiry, so expect node=retrieve in the server log and the 4.99 USD / free over 50 USD answer with [n] citations) ==="
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage.json"
 Write-Host ""
 
@@ -22,11 +22,11 @@ Write-Host ""
 # ---------------------------------------------------------------------------------------------
 # Chapter 3: knowledge base (needs make db-up, `make kb-build` + `make kb-vectorize` once, BGE-M3 on GPU)
 # ---------------------------------------------------------------------------------------------
-Write-Host "=== ch03-1) Chinese postage question: expect query_faq (English keyword) and 4.99 USD / free over 50 USD ==="
+Write-Host "=== ch03-1) Chinese postage question: expect node=retrieve in the server log and the 4.99 USD / free over 50 USD answer with [n] citations ==="
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage_zh.json"
 Write-Host ""
 
-Write-Host "=== ch03-2) 'How much is postage?' again: the retrieval-backed query_faq now answers it ==="
+Write-Host "=== ch03-2) 'How much is postage?' again: ch05: the retrieve node answers it (node=retrieve in the server log, [n] citations) ==="
 curl.exe -s -N -X POST "$base/api/chat/stream" -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_postage.json"
 Write-Host ""
 

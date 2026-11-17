@@ -3,9 +3,9 @@
 A FastAPI + LangChain + SQLAlchemy (async) backend for an English-language e-commerce support agent.
 It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), stores
 conversations in MySQL, lets the model call tools (orders, logistics, products, FAQ, tickets) in a
-single tool round per turn, streams replies and tool progress over SSE, and can extract a structured
+a LangGraph workflow (intent routing, forced retrieval, a ReAct agent), streams replies and tool progress over SSE, and can extract a structured
 after-sales ticket from free text. Chapter 3 adds a knowledge base: policy documents and mined
-conversation Q&A are chunked, embedded with BGE-M3 into Milvus, and `query_faq` now retrieves from it.
+conversation Q&A are chunked, embedded with BGE-M3 into Milvus, and retrieval over it feeds the answers (in chapter 5 the workflow's `retrieve` node calls it, not an agent tool).
 Chapter 4 makes retrieval hybrid (BGE-M3 dense + Milvus BM25, RRF fusion, `bge-reranker-v2-m3` reranking,
 product-category filter, query rewrite and synonym expansion), makes answers cite their evidence with `[n]`
 markers, refuses when the evidence is weak (and logs the question for later), and adds a four-strategy
@@ -381,8 +381,9 @@ Captured output with the matching server log lines: `dev-notes/ch05-demo-output.
 - Intent and reference resolution are minimal: one classification call per turn, and `resolve_reference` passes the
   message through unchanged (no rewriting of "that order" and the like; only the agent sees the history).
 - The intent eval is in-sample: the prompt was tuned on the same labelled set, so its 100% accuracy says little about
-  unseen phrasing. For example, short shipping-cost questions such as `How much is postage?` are classified
-  `logistics` / `order` and go to the business agent, which asks for an order instead of answering from the knowledge base.
+  unseen phrasing. Shop-wide policy questions (postage, delivery-time policy, payment methods, invoices, warranty) are
+  routed to `product_inquiry` (the "product and shop policy" intent), so `How much is postage?` is retrieved from the
+  knowledge base; a product's price / stock stays `order`.
 - The confidence gate is minimal: a single threshold on the top-1 rerank score (`KB_RERANK_MIN_SCORE`); the chapter 4
   self-check is not part of the knowledge exit.
 - Human handoff is simulated in the front end (a timer and a canned message); nothing reaches a real agent.
