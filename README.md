@@ -1,4 +1,4 @@
-# E-Commerce Customer-Service Chat Backend (Chapter 3: Knowledge Base / RAG)
+# E-Commerce Customer-Service Chat Backend (Chapter 4: Advanced RAG)
 
 A FastAPI + LangChain + SQLAlchemy (async) backend for an English-language e-commerce support agent.
 It talks to any OpenAI-compatible upstream (`ChatOpenAI(base_url, model, api_key)`), stores
@@ -6,13 +6,18 @@ conversations in MySQL, lets the model call tools (orders, logistics, products, 
 single tool round per turn, streams replies and tool progress over SSE, and can extract a structured
 after-sales ticket from free text. Chapter 3 adds a knowledge base: policy documents and mined
 conversation Q&A are chunked, embedded with BGE-M3 into Milvus, and `query_faq` now retrieves from it.
+Chapter 4 makes retrieval hybrid (BGE-M3 dense + Milvus BM25, RRF fusion, `bge-reranker-v2-m3` reranking,
+product-category filter, query rewrite and synonym expansion), makes answers cite their evidence with `[n]`
+markers, refuses when the evidence is weak (and logs the question for later), and adds a four-strategy
+RAG eval with per-bucket Recall / MRR / Faithfulness numbers.
 
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/health` | Liveness check: `{"status": "ok", "knowledge": ...}`. `status` is always `"ok"`; `knowledge` is `ok` (Milvus reachable and holds vectors), `empty` (reachable but no vectors: run the chapter 3 setup steps), `unavailable` (Milvus down) or `not_loaded` (the store was not created in this process, e.g. `KB_PRELOAD=false`). |
-| POST | `/api/chat/stream` | Body `{"conversation_id": null or int, "user_id": "...", "message": "..."}`. `conversation_id: null` starts a new conversation; an unknown or foreign conversation returns 404 before streaming. SSE frames: `event: conversation` `{"conversation_id"}` first, then any of `data: {"delta"}` (text) and `event: tool` `{"call_id", "name", "status": "running" or "done", "ok"}`, and finally `event: done` `{"conversation_id"}`. On upstream failure an `event: error` `{"error"}` is sent instead of `done` and the turn is not saved. |
+| POST | `/api/chat/stream` | Body `{"conversation_id": null or int, "user_id": "...", "message": "..."}`. `conversation_id: null` starts a new conversation; an unknown or foreign conversation returns 404 before streaming. SSE frames: `event: conversation` `{"conversation_id"}` first, then any of `data: {"delta"}` (text) and `event: tool` `{"call_id", "name", "status": "running" or "done", "ok"}`, then (chapter 4, only when the turn used FAQ evidence) `event: citations` `{"citations": [{"n", "chunk_id", "section_path", "question"}]}`, and finally `event: done` `{"conversation_id"}`. On upstream failure an `event: error` `{"error"}` is sent instead of `done` and the turn is not saved. |
+| GET | `/api/kb/chunks/{id}` | Chapter 4: the source behind a citation `[n]`: `{id, section_path, questions, answer, content_type, product_category, prev_chunk_id, next_chunk_id}`; 404 when the chunk does not exist or is not vectorized (`done`). |
 | POST | `/api/extract` | Body `{"text": "..."}`. Returns an `AfterSalesTicket` JSON: `order_id`, `request_type`, `expected_solution`, `reason`, `missing_fields`. |
 
 ## Tools
@@ -22,7 +27,7 @@ conversation Q&A are chunked, embedded with BGE-M3 into Milvus, and `query_faq` 
 | `query_order` | Look up an order by order ID or phone number. |
 | `query_logistics` | Shipping status and tracking events for an order. |
 | `query_product` | Search products by keyword and/or category (max `TOOL_MAX_RESULTS` rows, then `truncated`). |
-| `query_faq` | Semantic search over the knowledge base (same `keyword` input and output contract as chapter 2; the keyword is turned into a vector query). |
+| `query_faq` | Hybrid search over the knowledge base. Chapter 4 contract: input `question` (the customer's question as asked, 1-300 chars, model numbers allowed) and optional `product_category`; output numbered evidence (see the chapter 4 section below). |
 | `create_ticket` | Open a support ticket (`after_sales`, `complaint` or `inquiry`); only when the customer explicitly asks. |
 
 Orders, logistics and products are deterministic mock data; tickets live in MySQL. FAQ answers come from the knowledge base (MySQL `knowledge_chunks` + Milvus), not from the chapter 2 MySQL `faq` table.
@@ -31,7 +36,7 @@ Handy inputs for trying them out:
 - Orders `1001`-`1020`; the phone number is `"1380000"` + the order ID (order 1001 is `13800001001`). Order 1001 is always in transit.
 - Order lookups are scoped to the requesting `user_id`. Orders `1001`-`1010` are shared demo orders that every user owns; `1011`-`1020` belong to `customer-a` (odd IDs) and `customer-b` (even IDs). Asking for someone else's order, by order ID or phone, gets the same `found: false` reply as an unknown order, so order IDs cannot be probed. Try `"user_id": "customer-a"` with order 1011.
 - `electronics` has 14 products, so `Show me your electronics` shows the more-than-10 truncation.
-- FAQ: `What is your return policy?` and `How much is postage?` both hit through the knowledge base (in chapter 2 the postage question missed on purpose; retrieval fixes it). Chinese questions work too: the model extracts an English keyword first (`邮费是多少` -> `postage`).
+- FAQ: `What is your return policy?` and `How much is postage?` both hit through the knowledge base (in chapter 2 the postage question missed on purpose; retrieval fixes it). Since chapter 4 questions with model numbers reach the tool too (`Can I take the Power Bank 20000mAh on a plane?`), and `Do you offer gift wrapping?` (not in the knowledge base) gets an explicit refusal with a ticket offer. Chapter 4 is English-only (knowledge base, questions and replies).
 
 ## Setup
 
@@ -125,11 +130,152 @@ After an interrupted rebuild or vectorize, `make kb-status` shows `pending > 0, 
 
 - New messages in a conversation that was already mined are not re-mined; each conversation is mined once.
 - `/kb` and `/api/kb/*` have no authentication (admin tooling for local use; do not expose the port).
-- Retrieval is dense-only (single route: BGE-M3 dense vectors, no sparse/BM25 or reranker).
+- ~~Retrieval is dense-only~~ Resolved in chapter 4: hybrid dense + BM25 retrieval with RRF fusion and a cross-encoder reranker (see below).
 - The mining privacy guard is a strict heuristic: it errs on the side of discarding Q&A that look like they contain personal data.
-- The `KB_MIN_SCORE=0.45` floor is a trade-off: a few off-topic queries still pass (`store pickup`, `weather forecast`, `price match` in the eval) and 2 of 40 rephrased in-KB queries are dropped (`too small`, `smashed in transit`). The eval sweep recommends 0.48 for stricter blocking at the same in-KB recall.
+- (Chapter 3 only; `KB_MIN_SCORE` is deprecated since chapter 4, which gates on the rerank score `KB_RERANK_MIN_SCORE`.) The `KB_MIN_SCORE=0.45` floor is a trade-off: a few off-topic queries still pass (`store pickup`, `weather forecast`, `price match` in the eval) and 2 of 40 rephrased in-KB queries are dropped (`too small`, `smashed in transit`). The eval sweep recommends 0.48 for stricter blocking at the same in-KB recall.
 - Mining assumes a single runner: a second `mine` is rejected as busy within one process (the API server or one CLI run). The lock is per process, so don't run CLI and API mining at the same time.
 - Conversations of the eval harness (`user_id` `eval-user`) are never mined.
+
+## Chapter 4 upgrade (from a chapter 3 setup)
+
+Same off-C: rules as chapter 3 (set `$env:TEMP='F:\caches\tmp'; $env:TMP='F:\caches\tmp'` first). The Milvus collection schema
+changed (a BM25 sparse field and `product_category`), so the knowledge base must be rebuilt once:
+
+1. `make db-up` (MySQL and Milvus healthy).
+2. `make kb-model` downloads `BAAI/bge-reranker-v2-m3` into `F:/models/bge-reranker-v2-m3` (it re-checks BGE-M3 too; files already there are not downloaded again).
+3. `make kb-init-db` creates the chapter 4 tables (`low_confidence_questions`, `faith_cases`) and adds the
+   `knowledge_chunks.product_category` column; it skips what exists and is safe to repeat.
+4. `make kb-rebuild` drops the old collection and `knowledge_chunks` and rebuilds everything (including the new chapter 4
+   product guides and specifications) with the new schema; `make kb-status` should then show `pending 0, consistent yes`
+   (the dev KB has 106 chunks). `make kb-build` alone is not enough: the old collection has no BM25 field.
+5. Copy the chapter 4 block of `.env.example` into `.env` (all values have working defaults).
+
+## Chapter 4: hybrid retrieval, reranking, citations and evals
+
+### Architecture
+
+```mermaid
+flowchart LR
+  U[user message] --> CS[ChatService]
+  CS -->|model decides to call| T[query_faq<br/>question + product_category?]
+  T --> P[RetrievalPipeline]
+  P --> RW[rewrite LLM<br/>colloquial -> standard question]
+  RW --> SY[synonym table<br/>expands the BM25 query only]
+  SY --> HS[Milvus hybrid_search<br/>dense Top-50 + BM25 Top-50<br/>filter: product_category<br/>RRF k=60 -> 50]
+  HS --> MY[(MySQL done rows)]
+  MY --> RR[bge-reranker-v2-m3<br/>-> Top-10]
+  RR -->|top1 < threshold| LOW[insufficient evidence]
+  RR --> ORD[edge ordering + numbers n]
+  ORD --> T
+  T --> CS
+  CS --> SC[self-check LLM<br/>useful? reason]
+  SC -->|false| REF[refuse + log self_check]
+  LOW --> REF2[refuse + log retrieval_low_conf]
+  SC -->|true| GEN[final answer with n markers]
+  GEN -->|SSE citations event| FE[chat page]
+```
+
+- The main model still decides per turn whether to call `query_faq`; order, logistics and product lookups never run retrieval.
+- `RetrievalPipeline` is shared by `query_faq`, `POST /api/kb/search` and the eval. The four strategies (`dense`, `bm25`,
+  `hybrid`, `hybrid_rerank`) differ only in recall / fusion / rerank; production uses `hybrid_rerank`, and only it has the
+  confidence gate (top-1 rerank score below `KB_RERANK_MIN_SCORE` means "no reliable evidence").
+- The BM25 route uses Milvus' built-in `english` analyzer (lower-case, stemming, stop words), so `k8` matches `K8` and
+  `20000mAh` stays one token. Synonyms (`data/kb/synonyms.json`) are appended to the BM25 query only; each chunk is stored once.
+- Edge ordering: after reranking `r1 >= r2 >= ... >= r10` the evidence is laid out `r1, r3, r5, r7, r9, r10, r8, r6, r4, r2`
+  (strongest first and last, weakest in the middle) and numbered 1-10 in that order. Several `query_faq` calls in one turn
+  are renumbered so every `n` is unique within the turn.
+- Failures: a rewrite or self-check failure falls back (raw question / treated as useful) with a warning; a reranker or
+  Milvus failure is a tool error ("The lookup service is temporarily unavailable."), never a silent downgrade and never a
+  low-confidence entry. `/health` reports `knowledge: unavailable` when the reranker did not load.
+
+### `query_faq` contract
+
+Input: `question` (the customer's question as asked, in English, 1-300 characters, digits and model numbers allowed; do
+not reduce it to keywords) and optional `product_category` (`electronics`, `apparel`, `home`, `beauty`, `sports`, `books`;
+the filter always includes `general` chunks). Output:
+
+```json
+{"ok": true, "evidence": "sufficient", "standard_question": "...",
+ "items": [{"n": 1, "question": "...", "answer": "...", "section_path": "...", "chunk_id": 615}]}
+{"ok": true, "evidence": "low_confidence", "standard_question": "...", "top_score": 0.01, "threshold": 0.3,
+ "items": [], "message": "No reliable FAQ evidence."}
+```
+
+The order of `items` is the edge-ordered order and `n` is the citation number. The chapter 2 / 3 keyword contract is gone.
+
+### Answers, citations and refusals
+
+- Sentences that use FAQ evidence end with `[n]`; only numbers from this turn's evidence are allowed. Before `done` the
+  stream sends `event: citations` with `{"citations": [{"n", "chunk_id", "section_path", "question"}]}` (every number the
+  model saw this turn); `GET /api/kb/chunks/{chunk_id}` returns the source text and section path behind a marker.
+- With sufficient evidence a self-check LLM judges, per `query_faq` call, whether the evidence answers that sub-question.
+  Low confidence or `useful=false` makes the model refuse that part explicitly (no guessing from general knowledge, no
+  `[n]`) and offer a support ticket; the other parts of a multi-question turn are still answered.
+- Each refusal logs the customer's raw words to `low_confidence_questions` with `source` `retrieval_low_conf` (reason:
+  top-1 rerank score vs. threshold and the standard question) or `self_check` (the self-check's reason), at most one row
+  per source per turn, written only when the turn completes. Eval runs never write to this table.
+- The system prompt forbids promises: policy time frames may be quoted, but no specific refund or delivery dates, no
+  guarantees, compensation, discounts or stock / restock dates.
+- `/kb`: the search box has a strategy switch and shows the dense / BM25 / RRF / rerank score of every hit.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `make kb-model` | Download BGE-M3 and `bge-reranker-v2-m3` into `F:/models`. |
+| `make kb-init-db` | Create the chapter 3 + 4 tables and add `knowledge_chunks.product_category` (skips what exists). |
+| `make kb-build` / `make kb-rebuild` | As in chapter 3; `kb-rebuild` is required once after upgrading (new collection schema). |
+| `make eval-rag` | Four-strategy RAG eval over `evals/rag_cases.jsonl` (191 cases, buckets A policy / B model number / C colloquial / D out of KB / E multi-question); writes `evals/reports/rag-<timestamp>.md` + `.json`. Flags (call the module directly): `uv run python -m evals.run_rag_eval --strategies dense,hybrid_rerank --buckets A,D --no-generation --limit N --concurrency 4`. Needs MySQL, Milvus, the GPU and the upstream; `hybrid_rerank` fabrications are upserted into `faith_cases`. |
+| `make eval-rag-cases` | Validate the eval-set labels against the knowledge base (ids, bucket sizes, every `expect` matches a `done` chunk). |
+| `make eval-rewrite` | Query-rewrite prompt eval on the tuned and held-out sets (target pass rate >= 90% each). |
+
+### Eval results
+
+Full run of 2026-11-16 (191 cases, judge = main model `deepseek-v4-flash`, 0 rewrite fallbacks, 0 errors; full report in
+`dev-notes/ch04-eval-report.md`). Retrieval columns cover the 161 in-KB cases (A/B/C/E); D refusal covers the 30 out-of-KB cases.
+
+| Strategy | R@5 | R@10 | MRR | Faithfulness | Citation valid | D refusal | False refusal |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `dense` | 98.8% | 100.0% | 0.974 | 97.7% | 100.0% | 100.0% | 6.4% |
+| `bm25` | 90.1% | 95.7% | 0.887 | 99.2% | 100.0% | 100.0% | 12.1% |
+| `hybrid` | 96.9% | 98.8% | 0.924 | 98.5% | 100.0% | 100.0% | 3.5% |
+| `hybrid_rerank` | 100.0% | 100.0% | 0.983 | 98.4% | 100.0% | 100.0% | 9.9% |
+
+- B bucket (model numbers): `bm25` Recall@10 is 100.0%, the same as `dense` (acceptance 2).
+- `dense` already reaches Recall@10 100% on this 106-chunk knowledge base, so `hybrid_rerank` can only tie it there; its gain
+  shows in R@5 (100.0% vs 98.8%) and MRR (0.983 vs 0.974). Plain `hybrid` is below `dense`: BM25 noise pulls weak matches
+  into the RRF list, and the reranker removes it.
+- Threshold sweep (hybrid_rerank): at 0.05 the gate blocks 76.7% of D cases with 2.5% false refusals; at the current 0.30
+  it blocks 90.0% with 9.3%. Out-of-KB questions about products that are in the KB (e.g. the power bank's wattage) score
+  up to 0.73, so the gate alone cannot block them; the self-check does (D refusal 100% end to end).
+- Not retrieved: in 22 cases the main model did not call `query_faq` (it asked for an order number or used `query_product`);
+  they are left out of the generation denominators.
+
+### Configuration (chapter 4)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KB_DENSE_TOP_K` / `KB_SPARSE_TOP_K` | `50` / `50` | Candidates from the dense and the BM25 route. |
+| `KB_RRF_K` | `60` | RRF constant. |
+| `KB_FUSION_TOP_K` | `50` | Candidates kept after fusion and sent to the reranker. |
+| `KB_RERANK_TOP_K` | `10` | Evidence items after reranking. |
+| `KB_RERANK_MIN_SCORE` | `0.3` | Confidence gate on the top-1 rerank score (0-1). Provisional: the 2026-11-16 sweep recommends 0.05 (false refusal <= 5%); the default has not been changed yet. |
+| `RERANKER_MODEL_NAME` / `RERANKER_MODEL_DIR` | `BAAI/bge-reranker-v2-m3` / `F:/models/bge-reranker-v2-m3` | Reranker (fp16 on `cuda:0`, loaded in the API process; with `KB_PRELOAD=true` at startup). |
+| `KB_SYNONYMS_FILE` | `data/kb/synonyms.json` | Synonym groups for BM25 query expansion. |
+| `KB_TOOL_TIMEOUT_SECONDS` | `20` | Timeout of one `query_faq` call (rewrite + retrieval + rerank). |
+| `JUDGE_MODEL` | (empty = `LLM_MODEL`) | Faithfulness judge of `make eval-rag`. |
+| `KB_TOP_K`, `KB_MIN_SCORE` | | Deprecated (chapter 3 dense-only); kept so old `.env` files still load. |
+
+### Known limitations (chapter 4)
+
+- Every FAQ turn costs two extra LLM calls (rewrite and self-check), roughly 1-2 s more latency.
+- The faithfulness judge defaults to the same model as the one under test (`JUDGE_MODEL` empty), so it can share its blind spots.
+- Satisfaction feedback (thumbs up / down) is front-end only: nothing is stored or sent to the server.
+- `faith_cases` has no admin page: rows are written by `make eval-rag`, statuses are changed in SQL for now.
+- The rewriter may drop a stated duration or product type from the question (held-out rewrite case TX-900).
+- Regional-delivery labelling is lenient: the chunker splits the regional delivery fees table into 7 chunks and the eval accepts any of them as a hit, so recall on those cases is slightly optimistic.
+- The rewrite only sees the current sentence (no coreference or multi-turn rewriting).
+- Retrieval, questions and answers are English-only.
 
 ## Run
 
@@ -148,7 +294,7 @@ make test        # unit tests (in-memory SQLite, no upstream calls)
 make test-mysql  # tests that need the Docker MySQL
 make test-kb-real # tests that need Docker MySQL, Milvus or the GPU
 make eval        # tool, extraction and prompt evals (real upstream, costs API calls)
-make demo        # acceptance calls, ch02 and ch03 (server must be running)
+make demo        # acceptance calls, ch02, ch03 and ch04 (server must be running)
 make help        # list all targets
 ```
 
@@ -162,7 +308,12 @@ With MySQL up (`make db-up`) and the server running on port 8000, from the repo 
 powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
 ```
 
-The script ends with a chapter 3 section (needs the KB built and vectorized, and BGE-M3 on the GPU): the Chinese postage question (`scripts/payloads/chat_postage_zh.json`), `How much is postage?` again, `POST /api/kb/search` (`scripts/payloads/kb_search_postage.json`) and `GET /api/kb/status`. Note that the headline `postage` query scores 0.491 against the `KB_MIN_SCORE` floor of 0.45, so it passes with little margin.
+The script ends with a chapter 3 section (needs the KB built and vectorized, and BGE-M3 on the GPU): the Chinese postage question (`scripts/payloads/chat_postage_zh.json`), `How much is postage?` again, `POST /api/kb/search` (`scripts/payloads/kb_search_postage.json`) and `GET /api/kb/status`. Note that the headline `postage` query scores 0.491 against the `KB_MIN_SCORE` floor of 0.45, so it passes with little margin (chapter 3 numbers; chapter 4 retrieval no longer uses that floor).
+
+The chapter 4 section (needs the KB rebuilt with the chapter 4 schema and both models on the GPU) runs the three acceptance checks:
+`POST /api/kb/search` with `strategy: "bm25"` for `does the k8 keyboard work on mac` (`scripts/payloads/kb_search_bm25_k8.json`; top-1 is a Mechanical Keyboard K8 section),
+the model-number question `Can I take the Power Bank 20000mAh on a plane?` (`chat_model_number.json`; the answer carries `[n]`, the stream an `event: citations`, and the script then fetches the first cited chunk with `GET /api/kb/chunks/{id}`),
+and `Do you offer gift wrapping?` (`chat_out_of_kb.json`; explicit refusal plus a ticket offer), followed by the newest `low_confidence_questions` row read with `docker compose exec mysql`. Captured output: `dev-notes/ch04-demo-output.txt`.
 
 To reproduce an interrupted vectorize without hand-timing Ctrl+C, see `scripts/kb_interrupt_demo.py` (slows embedding and sends SIGINT in-process). In PowerShell, from the repo root:
 
