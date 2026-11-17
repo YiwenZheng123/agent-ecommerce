@@ -150,7 +150,7 @@ def test_ch04_defaults():
     assert s.kb_rrf_k == 60
     assert s.kb_fusion_top_k == 50
     assert s.kb_rerank_top_k == 10
-    assert s.kb_rerank_min_score == 0.3
+    assert s.kb_rerank_min_score == 0.05
     assert s.reranker_model_name == "BAAI/bge-reranker-v2-m3"
     assert s.reranker_model_dir == "F:/models/bge-reranker-v2-m3"
     assert s.kb_synonyms_file == "data/kb/synonyms.json"

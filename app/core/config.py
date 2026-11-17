@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     kb_rrf_k: int = Field(default=60, gt=0)
     kb_fusion_top_k: int = Field(default=50, gt=0)
     kb_rerank_top_k: int = Field(default=10, gt=0)
-    kb_rerank_min_score: float = Field(default=0.3, ge=0, le=1)
+    kb_rerank_min_score: float = Field(default=0.05, ge=0, le=1)
     reranker_model_name: str = "BAAI/bge-reranker-v2-m3"
     reranker_model_dir: str = "F:/models/bge-reranker-v2-m3"
     kb_synonyms_file: str = "data/kb/synonyms.json"

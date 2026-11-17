@@ -197,7 +197,7 @@ the filter always includes `general` chunks). Output:
 ```json
 {"ok": true, "evidence": "sufficient", "standard_question": "...",
  "items": [{"n": 1, "question": "...", "answer": "...", "section_path": "...", "chunk_id": 615}]}
-{"ok": true, "evidence": "low_confidence", "standard_question": "...", "top_score": 0.01, "threshold": 0.3,
+{"ok": true, "evidence": "low_confidence", "standard_question": "...", "top_score": 0.01, "threshold": 0.05,
  "items": [], "message": "No reliable FAQ evidence."}
 ```
 
@@ -231,25 +231,28 @@ The order of `items` is the edge-ordered order and `n` is the citation number. T
 
 ### Eval results
 
-Full run of 2026-11-16 (191 cases, judge = main model `deepseek-v4-flash`, 0 rewrite fallbacks, 0 errors; full report in
-`dev-notes/ch04-eval-report.md`). Retrieval columns cover the 161 in-KB cases (A/B/C/E); D refusal covers the 30 out-of-KB cases.
+Full run of 2026-11-16 at the calibrated `KB_RERANK_MIN_SCORE=0.05` (191 cases, judge = main model `deepseek-v4-flash`,
+0 rewrite fallbacks, 0 errors; full report in `dev-notes/ch04-eval-report.md`). Retrieval columns cover the 161 in-KB
+cases (A/B/C/E); D refusal covers the 30 out-of-KB cases. The confidence gate applies to `hybrid_rerank` only.
 
 | Strategy | R@5 | R@10 | MRR | Faithfulness | Citation valid | D refusal | False refusal |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `dense` | 98.8% | 100.0% | 0.974 | 97.7% | 100.0% | 100.0% | 6.4% |
-| `bm25` | 90.1% | 95.7% | 0.887 | 99.2% | 100.0% | 100.0% | 12.1% |
-| `hybrid` | 96.9% | 98.8% | 0.924 | 98.5% | 100.0% | 100.0% | 3.5% |
-| `hybrid_rerank` | 100.0% | 100.0% | 0.983 | 98.4% | 100.0% | 100.0% | 9.9% |
+| `dense` | 98.8% | 100.0% | 0.974 | 99.2% | 100.0% | 100.0% | 5.0% |
+| `bm25` | 90.7% | 96.3% | 0.887 | 98.4% | 100.0% | 100.0% | 10.7% |
+| `hybrid` | 97.5% | 99.4% | 0.924 | 99.2% | 100.0% | 100.0% | 5.0% |
+| `hybrid_rerank` | 100.0% | 100.0% | 0.987 | 98.5% | 100.0% | 100.0% | 6.4% |
 
 - B bucket (model numbers): `bm25` Recall@10 is 100.0%, the same as `dense` (acceptance 2).
 - `dense` already reaches Recall@10 100% on this 106-chunk knowledge base, so `hybrid_rerank` can only tie it there; its gain
-  shows in R@5 (100.0% vs 98.8%) and MRR (0.983 vs 0.974). Plain `hybrid` is below `dense`: BM25 noise pulls weak matches
-  into the RRF list, and the reranker removes it.
-- Threshold sweep (hybrid_rerank): at 0.05 the gate blocks 76.7% of D cases with 2.5% false refusals; at the current 0.30
-  it blocks 90.0% with 9.3%. Out-of-KB questions about products that are in the KB (e.g. the power bank's wattage) score
-  up to 0.73, so the gate alone cannot block them; the self-check does (D refusal 100% end to end).
-- Not retrieved: in 22 cases the main model did not call `query_faq` (it asked for an order number or used `query_product`);
-  they are left out of the generation denominators.
+  shows in R@5 (100.0% vs 98.8%), MRR (0.987 vs 0.974) and rank-1 hits. Plain `hybrid` is below `dense`: BM25 noise pulls
+  weak matches into the RRF list, and the reranker removes it.
+- Threshold sweep (hybrid_rerank): at 0.05 the gate blocks 76.7% of D cases with 1.9-2.5% false refusals over three runs
+  (one retrieval-only run gave 73.3% / 1.9%, because the rewrite is not deterministic); 0.30 blocks 90.0% with about 9%.
+  Out-of-KB questions about products that are in the KB (e.g. the power bank's wattage) score up to 0.73, so the gate
+  alone cannot block them; the self-check does (D refusal 100% end to end). Lowering the gate from 0.30 to 0.05 cut
+  `hybrid_rerank`'s end-to-end false refusal from 9.9% to 6.4% (two full runs).
+- Not retrieved: in 22-23 cases the main model did not call `query_faq` (it asked for an order number or used
+  `query_product`); they are left out of the generation denominators.
 
 ### Configuration (chapter 4)
 
@@ -259,7 +262,7 @@ Full run of 2026-11-16 (191 cases, judge = main model `deepseek-v4-flash`, 0 rew
 | `KB_RRF_K` | `60` | RRF constant. |
 | `KB_FUSION_TOP_K` | `50` | Candidates kept after fusion and sent to the reranker. |
 | `KB_RERANK_TOP_K` | `10` | Evidence items after reranking. |
-| `KB_RERANK_MIN_SCORE` | `0.3` | Confidence gate on the top-1 rerank score (0-1). Provisional: the 2026-11-16 sweep recommends 0.05 (false refusal <= 5%); the default has not been changed yet. |
+| `KB_RERANK_MIN_SCORE` | `0.05` | Confidence gate on the top-1 rerank score (0-1), calibrated by `make eval-rag` (2026-11-16 sweep): the gate blocks 76.7% of out-of-KB (D) questions with 2.5% false refusals; the rest of D is caught by the self-check. |
 | `RERANKER_MODEL_NAME` / `RERANKER_MODEL_DIR` | `BAAI/bge-reranker-v2-m3` / `F:/models/bge-reranker-v2-m3` | Reranker (fp16 on `cuda:0`, loaded in the API process; with `KB_PRELOAD=true` at startup). |
 | `KB_SYNONYMS_FILE` | `data/kb/synonyms.json` | Synonym groups for BM25 query expansion. |
 | `KB_TOOL_TIMEOUT_SECONDS` | `20` | Timeout of one `query_faq` call (rewrite + retrieval + rerank). |

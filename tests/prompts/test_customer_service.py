@@ -73,3 +73,9 @@ def test_prompt_has_low_confidence_and_negative_knowledge_rules():
     assert "support ticket" in text
     assert "restock" in text
     assert "never promise a delivery date" in text.lower()
+
+
+def test_prompt_routes_shipping_status_to_query_logistics():
+    text = _system_text()
+    assert "has shipped" in text
+    assert "call query_logistics" in text
