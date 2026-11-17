@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.api.deps import get_embedder, get_engine, get_reranker, get_vector_store
 from app.api.routes import chat, extract, health, kb
@@ -16,8 +17,9 @@ WEB_DIR = Path(__file__).parent / "web"
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    if get_settings().kb_preload:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    if settings.kb_preload:
         # Load BGE-M3 and the reranker up front; a missing/broken model fails startup (fail fast).
         await asyncio.to_thread(get_embedder)
         await asyncio.to_thread(get_reranker)
@@ -27,7 +29,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         check = asyncio.create_task(warn_if_knowledge_empty(store))
     else:
         check = None
-    yield
+    checkpoint_path = Path(settings.checkpoint_db_path)
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    # The saver lives as long as the app; the graph runner is built over it on first use (get_graph_runner).
+    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as saver:
+        app.state.checkpointer = saver
+        yield
     if check is not None and not check.done():
         check.cancel()
     if get_engine.cache_info().currsize:

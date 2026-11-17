@@ -1,9 +1,9 @@
 import json
-from dataclasses import dataclass
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 
 import pytest
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessageChunk
 from langchain_core.runnables import RunnableLambda
 
 from app.api.deps import (
@@ -12,6 +12,7 @@ from app.api.deps import (
     get_embedder,
     get_engine,
     get_extract_service,
+    get_graph_runner,
     get_knowledge_service,
     get_pipeline,
     get_registry,
@@ -21,15 +22,12 @@ from app.api.deps import (
     get_synonyms,
     get_vector_store,
 )
-from app.core.config import Settings, get_settings
-from app.prompts.customer_service import build_chat_prompt
+from app.core.config import get_settings
+from app.graph.runner import GraphEvent
 from app.repositories.conversations import ConversationRepository
-from app.repositories.messages import MessageRepository
 from app.schemas.extraction import AfterSalesTicket, RequestType
-from app.services.chat_service import ChatService
+from app.services.chat_service import TextDelta
 from app.services.extract_service import ExtractService
-from app.tools import build_registry
-from tests.fakes import ToolScriptedChatModel
 from tests.knowledge.fakes import make_fake_pipeline
 
 TICKET = AfterSalesTicket(
@@ -62,9 +60,25 @@ def parse_sse(text: str) -> list[tuple[str | None, dict]]:
 
 
 @dataclass
+class FakeGraphRunner:
+    """Stands in for GraphRunner in API tests: replays scripted events, optionally raises after them."""
+
+    events: list[GraphEvent]
+    fail: Exception | None = None
+    calls: list[tuple[int, str, str]] = field(default_factory=list)
+
+    async def stream_turn(self, conversation_id: int, message: str, *, user_id: str) -> AsyncIterator[GraphEvent]:
+        self.calls.append((conversation_id, message, user_id))
+        for event in self.events:
+            yield event
+        if self.fail is not None:
+            raise self.fail
+
+
+@dataclass
 class Env:
     client: TestClient
-    model: ToolScriptedChatModel
+    runner: FakeGraphRunner
     session_factory: object
 
 
@@ -93,35 +107,23 @@ def make_env(monkeypatch, tmp_path, session_factory):
     monkeypatch.setenv("KB_PRELOAD", "false")  # never load BGE-M3 in API tests
     _clear_caches()
 
-    def _make(responses=None, fail_on_call=None, extract_chain=None, knowledge=None) -> Env:
+    def _make(events=None, fail=None, extract_chain=None) -> Env:
         from app.main import create_app  # lazy: module-level app needs the key
 
         app = create_app()
-        if responses is None:
-            responses = [[AIMessageChunk(content="Hel"), AIMessageChunk(content="lo")]]
-        model = ToolScriptedChatModel(responses=responses, fail_on_call=fail_on_call)
-        settings = Settings(llm_api_key="sk-test")
+        if events is None:
+            events = [TextDelta("Hel"), TextDelta("lo")]
+        runner = FakeGraphRunner(events=events, fail=fail)
         pipeline = make_fake_pipeline(session_factory)
-        service = ChatService(
-            model,
-            build_registry(settings),
-            build_chat_prompt("Acme Store", "Ava"),
-            MessageRepository(session_factory),
-            session_factory,
-            history_token_budget=2000,
-            max_results=settings.tool_max_results,
-            max_calls_per_turn=settings.tool_max_calls_per_turn,
-            knowledge=knowledge if knowledge is not None else pipeline,
-        )
         extract = ExtractService(extract_chain or RunnableLambda(lambda _: TICKET))
         app.dependency_overrides[get_session_factory] = lambda: session_factory
         app.dependency_overrides[get_conversation_repository] = (
             lambda: ConversationRepository(session_factory)
         )
         app.dependency_overrides[get_pipeline] = lambda: pipeline
-        app.dependency_overrides[get_chat_service] = lambda: service
+        app.dependency_overrides[get_graph_runner] = lambda: runner
         app.dependency_overrides[get_extract_service] = lambda: extract
-        return Env(TestClient(app), model, session_factory)
+        return Env(TestClient(app), runner, session_factory)
 
     yield _make
     _clear_caches()
