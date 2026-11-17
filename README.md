@@ -224,7 +224,7 @@ The order of `items` is the edge-ordered order and `n` is the citation number. T
 | --- | --- |
 | `make kb-model` | Download BGE-M3 and `bge-reranker-v2-m3` into `F:/models`. |
 | `make kb-init-db` | Create the chapter 3 + 4 tables and add `knowledge_chunks.product_category` (skips what exists). |
-| `make kb-build` / `make kb-rebuild` | As in chapter 3; `kb-rebuild` is required once after upgrading (new collection schema). |
+| `make kb-build` / `make kb-rebuild` | As in chapter 3; `kb-rebuild` is required once after upgrading (new collection schema). `kb-build` only adds chunks and never updates the `product_category` of existing ones: after changing a category marker in a material run `make kb-rebuild`. |
 | `make eval-rag` | Four-strategy RAG eval over `evals/rag_cases.jsonl` (191 cases, buckets A policy / B model number / C colloquial / D out of KB / E multi-question); writes `evals/reports/rag-<timestamp>.md` + `.json`. Flags (call the module directly): `uv run python -m evals.run_rag_eval --strategies dense,hybrid_rerank --buckets A,D --no-generation --limit N --concurrency 4`. Needs MySQL, Milvus, the GPU and the upstream; `hybrid_rerank` fabrications are upserted into `faith_cases`. |
 | `make eval-rag-cases` | Validate the eval-set labels against the knowledge base (ids, bucket sizes, every `expect` matches a `done` chunk). |
 | `make eval-rewrite` | Query-rewrite prompt eval on the tuned and held-out sets (target pass rate >= 90% each). |
@@ -243,14 +243,19 @@ cases (A/B/C/E); D refusal covers the 30 out-of-KB cases. The confidence gate ap
 | `hybrid_rerank` | 100.0% | 100.0% | 0.987 | 98.5% | 100.0% | 100.0% | 6.4% |
 
 - B bucket (model numbers): `bm25` Recall@10 is 100.0%, the same as `dense` (acceptance 2).
-- `dense` already reaches Recall@10 100% on this 106-chunk knowledge base, so `hybrid_rerank` can only tie it there; its gain
-  shows in R@5 (100.0% vs 98.8%), MRR (0.987 vs 0.974) and rank-1 hits. Plain `hybrid` is below `dense`: BM25 noise pulls
+- `dense` already reaches Recall@10 100% on this 106-chunk knowledge base, so at k=10 the eval set cannot separate the
+  strategies: compare them on R@5 and MRR. `hybrid_rerank`'s gain shows in R@5 (100.0% vs 98.8%), MRR (0.987 vs 0.974)
+  and rank-1 hits. Plain `hybrid` is below `dense`: BM25 noise pulls
   weak matches into the RRF list, and the reranker removes it.
 - Threshold sweep (hybrid_rerank): at 0.05 the gate blocks 76.7% of D cases with 1.9-2.5% false refusals over three runs
   (one retrieval-only run gave 73.3% / 1.9%, because the rewrite is not deterministic); 0.30 blocks 90.0% with about 9%.
   Out-of-KB questions about products that are in the KB (e.g. the power bank's wattage) score up to 0.73, so the gate
   alone cannot block them; the self-check does (D refusal 100% end to end). Lowering the gate from 0.30 to 0.05 cut
   `hybrid_rerank`'s end-to-end false refusal from 9.9% to 6.4% (two full runs).
+- These numbers are in-sample: `KB_RERANK_MIN_SCORE`, the synonym groups and the rewrite prompt were tuned on the same
+  191 cases, so expect somewhat lower figures on unseen questions.
+- The report header counts rewrite fallbacks and self-check fail-opens (failed or timed-out self-check calls, which
+  count every lookup as useful); a non-zero fail-open count means some D refusals in that run were not tested.
 - Not retrieved: in 22-23 cases the main model did not call `query_faq` (it asked for an order number or used
   `query_product`); they are left out of the generation denominators.
 
@@ -265,13 +270,24 @@ cases (A/B/C/E); D refusal covers the 30 out-of-KB cases. The confidence gate ap
 | `KB_RERANK_MIN_SCORE` | `0.05` | Confidence gate on the top-1 rerank score (0-1), calibrated by `make eval-rag` (2026-11-16 sweep): the gate blocks 76.7% of out-of-KB (D) questions with 2.5% false refusals; the rest of D is caught by the self-check. |
 | `RERANKER_MODEL_NAME` / `RERANKER_MODEL_DIR` | `BAAI/bge-reranker-v2-m3` / `F:/models/bge-reranker-v2-m3` | Reranker (fp16 on `cuda:0`, loaded in the API process; with `KB_PRELOAD=true` at startup). |
 | `KB_SYNONYMS_FILE` | `data/kb/synonyms.json` | Synonym groups for BM25 query expansion. |
-| `KB_TOOL_TIMEOUT_SECONDS` | `20` | Timeout of one `query_faq` call (rewrite + retrieval + rerank). |
+| `KB_TOOL_TIMEOUT_SECONDS` | `20` | Timeout of one `query_faq` call (rewrite + retrieval + rerank). A timed-out `query_faq` is not retried (a Milvus connection error still is). |
+| `KB_REWRITE_TIMEOUT_SECONDS` | `5` | Timeout of the query-rewrite LLM call; on timeout (or any failure) the original question is searched. |
+| `KB_SELF_CHECK_TIMEOUT_SECONDS` | `10` | Timeout of the self-check LLM call; on timeout (or any failure) every FAQ lookup counts as useful (fail open). |
 | `JUDGE_MODEL` | (empty = `LLM_MODEL`) | Faithfulness judge of `make eval-rag`. |
 | `KB_TOP_K`, `KB_MIN_SCORE` | | Deprecated (chapter 3 dense-only); kept so old `.env` files still load. |
 
 ### Known limitations (chapter 4)
 
-- Every FAQ turn costs two extra LLM calls (rewrite and self-check), roughly 1-2 s more latency.
+- Every FAQ turn costs two extra LLM calls (rewrite and self-check), roughly 1-2 s more latency. They are bounded by
+  `KB_REWRITE_TIMEOUT_SECONDS` / `KB_SELF_CHECK_TIMEOUT_SECONDS`.
+- At `KB_RERANK_MIN_SCORE=0.05` the gate blocks only part of the out-of-KB questions (76.7% of D); the rest rely on the
+  self-check, which fails open by design (spec 8.1: a broken self-check never refuses an answerable question). When the
+  self-check LLM fails or times out, such questions are answered from weak evidence; fail-opens are logged at WARNING
+  (`self-check failed ...` / `self-check returned no verdict ...`) and counted in the `make eval-rag` report header.
+- `make kb-build` never updates the `product_category` of existing chunks; changing a category marker needs `make kb-rebuild`.
+- The eval numbers are in-sample (threshold, synonyms and rewrite prompt were tuned on the same 191 cases).
+- An empty or missing Milvus collection makes `query_faq` return "The lookup service is temporarily unavailable."
+  (not a low-confidence refusal), so an unbuilt KB never fills the low-confidence pool.
 - The faithfulness judge defaults to the same model as the one under test (`JUDGE_MODEL` empty), so it can share its blind spots.
 - Satisfaction feedback (thumbs up / down) is front-end only: nothing is stored or sent to the server.
 - `faith_cases` has no admin page: rows are written by `make eval-rag`, statuses are changed in SQL for now.
@@ -350,7 +366,6 @@ uv run pytest -m gpu                       # tests that need the local BGE-M3 on
 uv run python -m evals.run_tool_eval       # tool selection (first call only); exit 1 below 0.9 accuracy
 uv run python -m evals.run_extract_eval    # extraction eval, calls the real upstream
 uv run python -m evals.run_prompt_eval     # prompt behavior eval (full turns with tools), judged manually
-uv run python -m evals.run_postage_probe   # runs "How much is postage?" 5 times, records the FAQ keyword
 ```
 
 The evals use an in-memory SQLite database with the seed data, so they do not need Docker, but they do call the real upstream.

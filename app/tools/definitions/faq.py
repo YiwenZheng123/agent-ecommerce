@@ -1,15 +1,15 @@
 """query_faq tool."""
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from langchain_core.tools import InjectedToolArg, tool
 from pydantic import BaseModel, Field, field_validator
 
 from app.knowledge.citations import number_evidence
+from app.knowledge.types import ProductCategory
 from app.knowledge.vector_store import KnowledgeUnavailableError
 
-# "general" is deliberately absent: the model never asks for it, the pipeline adds it to every filter.
-ProductCategory = Literal["electronics", "apparel", "home", "beauty", "sports", "books"]
+__all__ = ["ProductCategory", "QueryFaqArgs", "query_faq"]
 
 
 class QueryFaqArgs(BaseModel):

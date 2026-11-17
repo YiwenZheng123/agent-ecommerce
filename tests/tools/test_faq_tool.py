@@ -148,3 +148,32 @@ async def test_faq_store_down_returns_unavailable(session_factory):
     result = await registry().execute(faq_call(question="postage"), make_ctx(pipeline))
     assert result.ok is False
     assert json.loads(result.content) == UNAVAILABLE
+
+
+class CountingStore(FakeVectorStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.count_calls = 0
+
+    def count(self) -> int:
+        self.count_calls += 1
+        return super().count()
+
+
+async def test_faq_empty_collection_is_unavailable_not_low_confidence(session_factory):
+    store = CountingStore()  # nothing vectorized: the collection is empty (or missing)
+    pipeline = make_fake_pipeline(session_factory, embedder=FakeEmbedder(dim=1024), store=store)
+    result = await registry().execute(faq_call(question="How much is postage?"), make_ctx(pipeline))
+    assert result.ok is False
+    assert json.loads(result.content) == UNAVAILABLE
+    assert store.count_calls == 1  # checked once, and not retried
+
+
+async def test_faq_candidates_below_threshold_stay_low_confidence(session_factory):
+    emb, store = FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES), CountingStore()
+    await seed_kb(session_factory, emb, store, kb_drafts_with_products())
+    pipeline = make_fake_pipeline(session_factory, embedder=emb, store=store, min_rerank_score=0.99)
+    result = await registry().execute(faq_call(question="laptop battery warranty zebra"), make_ctx(pipeline))
+    payload = json.loads(result.content)
+    assert result.ok is True and payload["evidence"] == "low_confidence" and payload["top_score"] < 0.99
+    assert store.count_calls == 0  # candidates were found: no store-level check needed

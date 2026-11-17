@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     reranker_model_dir: str = "F:/models/bge-reranker-v2-m3"
     kb_synonyms_file: str = "data/kb/synonyms.json"
     kb_tool_timeout_seconds: float = Field(default=20, gt=0)
+    kb_rewrite_timeout_seconds: float = Field(default=5, gt=0)
+    kb_self_check_timeout_seconds: float = Field(default=10, gt=0)
     judge_model: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

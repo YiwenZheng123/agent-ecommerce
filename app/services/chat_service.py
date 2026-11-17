@@ -20,7 +20,7 @@ from app.knowledge.pipeline import RetrievalPipeline
 from app.knowledge.self_check import SelfChecker
 from app.memory.trimming import TokenCounter, trim_history
 from app.repositories.messages import MessageRepository
-from app.services.faq_turn import assess, build_follow_up, renumber
+from app.services.faq_turn import assess, build_follow_up, neutralize_history, renumber
 from app.tools.registry import ToolContext, ToolRegistry, ToolResult
 
 _INVALID_ARGS = json.dumps({"ok": False, "error": "Invalid tool arguments (not valid JSON)."})
@@ -105,6 +105,8 @@ class ChatService:
         history = trim_history(
             await self._messages.load_history(conversation_id), self._budget, self._token_counter
         )
+        # Earlier turns' [n] must not collide with this turn's numbering (the stored history keeps them).
+        history = neutralize_history(history)
         base = self._prompt.format_messages(history=history, input=message)
 
         first: AIMessageChunk | None = None

@@ -72,6 +72,7 @@ RETRY_ATTEMPTS = 4
 RETRY_BASE_SECONDS = 2.0
 JUDGE_PARSE_ATTEMPTS = 2
 REWRITER_LOGGER = "app.knowledge.query"  # where build_rewriter logs its fallbacks
+SELF_CHECK_LOGGER = "app.knowledge.self_check"  # where build_self_checker logs its fail-opens
 
 KNOWN_LIMITATIONS = [
     "The after-sales manual's \"Regional delivery fees and times\" section is split into 7 chunks that share one "
@@ -162,17 +163,27 @@ async def with_retry(fn: Callable[[], Awaitable[Any]]) -> Any:
 # ---------------------------------------------------------------- shared rewrite
 
 
-class _RewriteFallbackCounter(logging.Handler):
-    """Counts the production rewriter's fallbacks: it logs "query rewrite failed ..." or "query rewrite returned an
-    unusable result ..." at WARNING and returns the raw question instead of raising."""
+class WarningCounter(logging.Handler):
+    """Counts the WARNING records of one logger whose message starts with `prefix`.
 
-    def __init__(self) -> None:
+    The production rewriter logs "query rewrite ..." once per fallback to the raw question; the self-check logs
+    "self-check ..." once per fail-open (a failed call, or a lookup left without a verdict, counted as useful).
+    """
+
+    def __init__(self, logger_name: str, prefix: str) -> None:
         super().__init__(logging.WARNING)
+        self._logger = logging.getLogger(logger_name)
+        self._prefix = prefix
         self.count = 0
+        self._logger.addHandler(self)
 
     def emit(self, record: logging.LogRecord) -> None:
-        if record.getMessage().startswith("query rewrite"):
+        if record.levelno == logging.WARNING and record.getMessage().startswith(self._prefix):
             self.count += 1
+
+    def close(self) -> None:
+        self._logger.removeHandler(self)
+        super().close()
 
 
 class RewriteCache:
@@ -185,8 +196,7 @@ class RewriteCache:
     def __init__(self, rewriter: Callable[[str], Awaitable[str]]) -> None:
         self._rewriter = rewriter
         self._tasks: dict[str, asyncio.Task] = {}
-        self._counter = _RewriteFallbackCounter()
-        logging.getLogger(REWRITER_LOGGER).addHandler(self._counter)
+        self._counter = WarningCounter(REWRITER_LOGGER, "query rewrite")
 
     @property
     def rewrites(self) -> int:
@@ -197,7 +207,7 @@ class RewriteCache:
         return self._counter.count
 
     def close(self) -> None:
-        logging.getLogger(REWRITER_LOGGER).removeHandler(self._counter)
+        self._counter.close()
 
     async def __call__(self, question: str) -> str:
         task = self._tasks.get(question)
@@ -523,6 +533,12 @@ def build_report(recs: list[CaseRecord], meta: dict) -> tuple[str, dict]:
         f"- KB: {meta['kb_rows']} done chunks; elapsed {meta['elapsed_seconds']:.0f}s",
         f"- Query rewrites: {meta['rewrites']} distinct questions, **{meta['rewrite_fallbacks']} fell back to the raw "
         "question** (upstream error or unusable rewrite; a fallback is shared by all four strategies)",
+        (
+            f"- Self-check fail-opens: **{meta['self_check_fail_opens']}** (failed or timed-out self-check calls and "
+            "lookups left without a verdict, all counted as useful; summed over the strategies)"
+            if generation
+            else "- Self-check: not run (--no-generation)"
+        ),
         "",
         "Retrieval metrics cover A/B/C/E (n = cases); a case with several expect elements is recalled only when all "
         "are hit (`R@10 any`: at least one; E cases: each sub-query against its own result list)."
@@ -722,9 +738,8 @@ async def main(argv: list[str] | None = None) -> int:
 
     from app.db.engine import make_session_factory
     from app.db.models import KnowledgeChunk
-    from app.knowledge.query import build_rewriter
     from app.repositories.faith_cases import FaithCaseRepository
-    from evals.harness import build_chat_parts, build_real_pipeline, build_real_self_checker
+    from evals.harness import build_chat_parts, build_real_pipeline, build_real_rewriter, build_real_self_checker
 
     settings = get_settings()
     strategies = _parse_strategies(args.strategies)
@@ -741,9 +756,7 @@ async def main(argv: list[str] | None = None) -> int:
             kb_rows = await session.scalar(
                 select(func.count()).select_from(KnowledgeChunk).where(KnowledgeChunk.vectorize_status == "done")
             )
-        rewrite = RewriteCache(
-            build_rewriter(get_chat_model(settings, temperature=0), settings.llm_structured_output_method)
-        )
+        rewrite = RewriteCache(build_real_rewriter(settings))
         runner = RagEval(
             settings,
             pipeline,
@@ -756,12 +769,16 @@ async def main(argv: list[str] | None = None) -> int:
             ledger=FaithCaseRepository(session_factory) if generation else None,
             session_factory=session_factory,
         )
+        self_check_fail_opens = WarningCounter(SELF_CHECK_LOGGER, "self-check")
         started = time.monotonic()
         print(f"{len(cases)} cases x {len(strategies)} strategies, generation {'on' if generation else 'off'}")
-        recs = await runner.run(cases, max(1, args.concurrency))
+        try:
+            recs = await runner.run(cases, max(1, args.concurrency))
+        finally:
+            self_check_fail_opens.close()
+            rewrite.close()
         elapsed = time.monotonic() - started
         rewrites, rewrite_fallbacks = rewrite.rewrites, rewrite.fallbacks
-        rewrite.close()
     finally:
         await engine.dispose()
 
@@ -780,6 +797,7 @@ async def main(argv: list[str] | None = None) -> int:
         "elapsed_seconds": elapsed,
         "rewrites": rewrites,
         "rewrite_fallbacks": rewrite_fallbacks,
+        "self_check_fail_opens": self_check_fail_opens.count,
     }
     md, data = build_report(recs, meta)
     REPORTS.mkdir(parents=True, exist_ok=True)

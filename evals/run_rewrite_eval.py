@@ -43,7 +43,11 @@ def check(case: dict, out: str) -> list[str]:
 async def main() -> int:
     settings = get_settings()
     print(f"model: {settings.llm_model}  method: {settings.llm_structured_output_method}")
-    rewrite = build_rewriter(get_chat_model(settings, temperature=0), settings.llm_structured_output_method)
+    rewrite = build_rewriter(
+        get_chat_model(settings, temperature=0),
+        settings.llm_structured_output_method,
+        timeout=settings.kb_rewrite_timeout_seconds,
+    )
 
     failed_set = False
     for name, path in SETS:

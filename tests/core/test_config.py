@@ -155,6 +155,8 @@ def test_ch04_defaults():
     assert s.reranker_model_dir == "F:/models/bge-reranker-v2-m3"
     assert s.kb_synonyms_file == "data/kb/synonyms.json"
     assert s.kb_tool_timeout_seconds == 20
+    assert s.kb_rewrite_timeout_seconds == 5
+    assert s.kb_self_check_timeout_seconds == 10
     assert s.judge_model is None
 
 
@@ -167,3 +169,9 @@ def test_ch04_bounds(monkeypatch):
     monkeypatch.setenv("KB_RERANK_TOP_K", "0")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+    monkeypatch.delenv("KB_RERANK_TOP_K")
+    for name in ("KB_REWRITE_TIMEOUT_SECONDS", "KB_SELF_CHECK_TIMEOUT_SECONDS"):
+        monkeypatch.setenv(name, "0")
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
+        monkeypatch.delenv(name)

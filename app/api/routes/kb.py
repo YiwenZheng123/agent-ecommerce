@@ -18,9 +18,8 @@ from app.knowledge.citations import edge_order
 from app.knowledge.pipeline import Strategy
 from app.knowledge.reranker import RerankerUnavailableError
 from app.knowledge.service import KbBusyError, KnowledgeService, MaterialError
-from app.tools.definitions.faq import ProductCategory
-from app.knowledge.types import ChunkDraft
-from app.knowledge.vector_store import KnowledgeSchemaError, KnowledgeUnavailableError
+from app.knowledge.types import ChunkDraft, ProductCategory
+from app.knowledge.vector_store import KnowledgeEmptyError, KnowledgeSchemaError, KnowledgeUnavailableError
 from app.knowledge.vectorize import VectorizeResult
 
 logger = logging.getLogger(__name__)
@@ -82,8 +81,8 @@ def _errors() -> Iterator[None]:
         raise HTTPException(409, BUSY_DETAIL) from None
     except MaterialError as exc:
         raise HTTPException(422, str(exc)) from None
-    except KnowledgeSchemaError as exc:
-        logger.warning("Knowledge store schema outdated: %s", exc)
+    except (KnowledgeSchemaError, KnowledgeEmptyError) as exc:
+        logger.warning("Knowledge store not usable: %s", exc)
         raise HTTPException(503, str(exc)) from None
     except KnowledgeUnavailableError as exc:
         logger.warning("Knowledge store unavailable: %s", exc)

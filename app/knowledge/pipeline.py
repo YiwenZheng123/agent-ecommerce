@@ -12,7 +12,7 @@ from app.knowledge.embedder import Embedder
 from app.knowledge.query import Rewriter, Synonyms, category_filter
 from app.knowledge.reranker import Reranker
 from app.knowledge.types import vector_text
-from app.knowledge.vector_store import VectorStore
+from app.knowledge.vector_store import KnowledgeEmptyError, VectorStore
 
 Strategy = Literal["dense", "bm25", "hybrid", "hybrid_rerank"]
 STRATEGIES: tuple[Strategy, ...] = get_args(Strategy)
@@ -141,6 +141,10 @@ class RetrievalPipeline:
             hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._fusion_top_k)
         else:
             hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._fusion_top_k)
+        if not hits and await asyncio.to_thread(self._store.count) == 0:
+            # No candidates because there is nothing to search (collection missing or empty): an outage, which
+            # must not reach the low-confidence pool. Checked only on an empty result, so it costs nothing normally.
+            raise KnowledgeEmptyError("The knowledge collection is missing or empty; run `make kb-vectorize`.")
 
         by_id = await self._done_rows([chunk_id for chunk_id, _ in hits])
         # MySQL is the source of truth: ids it lacks as `done` are dropped; retrieval order is kept.

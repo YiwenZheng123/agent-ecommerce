@@ -73,7 +73,11 @@ def get_reranker() -> BgeReranker:
 @lru_cache
 def get_rewriter() -> Rewriter:
     settings = get_settings()
-    return build_rewriter(get_chat_model(settings, temperature=0), settings.llm_structured_output_method)
+    return build_rewriter(
+        get_chat_model(settings, temperature=0),
+        settings.llm_structured_output_method,
+        timeout=settings.kb_rewrite_timeout_seconds,
+    )
 
 
 @lru_cache
@@ -136,7 +140,9 @@ def get_chat_service() -> ChatService:
         max_calls_per_turn=settings.tool_max_calls_per_turn,
         knowledge=get_pipeline(),
         self_checker=build_self_checker(
-            get_chat_model(settings, temperature=0), settings.llm_structured_output_method
+            get_chat_model(settings, temperature=0),
+            settings.llm_structured_output_method,
+            timeout=settings.kb_self_check_timeout_seconds,
         ),
     )
 

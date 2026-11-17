@@ -5,7 +5,7 @@ from app.knowledge.pipeline import STRATEGIES, Evidence, PipelineResult
 from app.knowledge.query import Synonyms
 from app.knowledge.reranker import RerankerUnavailableError
 from app.knowledge.types import ChunkDraft
-from app.knowledge.vector_store import KnowledgeUnavailableError
+from app.knowledge.vector_store import KnowledgeEmptyError, KnowledgeUnavailableError
 from tests.knowledge.fakes import (
     POSTAGE_ALIASES,
     FakeEmbedder,
@@ -206,3 +206,9 @@ async def test_hybrid_fills_rerank_top_k_despite_non_done_ids(session_factory):
     result = await pipeline.run("postage", strategy="hybrid")
     assert not set(pending.chunk_ids) & {e.chunk_id for e in result.items}
     assert len(result.items) == 3
+
+
+async def test_empty_collection_raises_instead_of_low_confidence(session_factory):
+    pipeline = make_fake_pipeline(session_factory, embedder=FakeEmbedder(dim=1024), store=FakeVectorStore())
+    with pytest.raises(KnowledgeEmptyError):
+        await pipeline.run("How much is postage?")

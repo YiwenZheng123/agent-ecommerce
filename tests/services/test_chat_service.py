@@ -563,3 +563,35 @@ async def test_no_self_check_without_faq(session_factory, conversation_id):
     assert not [e for e in events if isinstance(e, Citations)]
     assert not any(isinstance(m, SystemMessage) for m in model.seen_inputs[1][1:])
     assert await pool_rows(session_factory) == []
+
+
+async def test_earlier_turn_citations_do_not_collide_with_this_turn(session_factory, conversation_id):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "query_faq", faq_args(SHIPPING)),
+            text("Shipping is free over $50 [2]."),
+            tool_call_chunks("c2", "query_faq", faq_args(RETURNS)),
+            text("Returns within 30 days [1]."),
+        ]
+    )
+    service = await make_faq_service(session_factory, model)
+    await collect(service, conversation_id, "shipping cost?")
+    events = await collect(service, conversation_id, "and returns?")
+
+    for seen in (model.seen_inputs[2], model.seen_inputs[3]):
+        old_tool = next(m for m in seen if isinstance(m, ToolMessage))
+        old_items = json.loads(old_tool.content)["items"]
+        assert old_items and all("n" not in i and "ref" in i for i in old_items)
+        old_answers = [m for m in seen if isinstance(m, AIMessage) and not m.tool_calls]
+        assert [m.content for m in old_answers] == ["Shipping is free over $50."]
+
+    # This turn's evidence is numbered from 1 and the citations event maps it.
+    current = json.loads(faq_tool_messages(model, 3)[-1].content)["items"]
+    assert [i["n"] for i in current] == list(range(1, len(current) + 1))
+    assert [c.n for c in events[-1].items] == [i["n"] for i in current]
+
+    # What is stored is unchanged: the history transform is for the model input only.
+    rows = await stored(session_factory)
+    first_tool = next(r for r in rows if r.role == "tool")
+    assert all("n" in i for i in json.loads(first_tool.content)["items"])
+    assert any(r.content == "Shipping is free over $50 [2]." for r in rows)

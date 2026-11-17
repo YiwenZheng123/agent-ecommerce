@@ -24,7 +24,7 @@ from app.prompts.mining import MINING_PROMPT
 logger = logging.getLogger(__name__)
 
 SEED_USER_PREFIX = "seed-history-"
-# Conversations created by the eval harness (evals/run_prompt_eval.py, run_postage_probe.py) are never mined:
+# Conversations created by the eval harness (evals/run_prompt_eval.py) are never mined:
 # their answers come from the knowledge base itself and would feed it back into itself.
 EVAL_USER_ID = "eval-user"
 MINED_CONTENT_TYPE = "mined"

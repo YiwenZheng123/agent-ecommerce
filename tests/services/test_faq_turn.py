@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -11,6 +12,7 @@ from app.services.faq_turn import (
     FaqOutcome,
     assess,
     build_follow_up,
+    neutralize_history,
     refusal_instruction,
     renumber,
 )
@@ -173,7 +175,7 @@ async def test_self_check_failure_counts_as_useful(caplog):
 
             return RunnableLambda(run)
 
-    checker = build_self_checker(BrokenStructuredModel(), "function_calling")
+    checker = build_self_checker(BrokenStructuredModel(), "function_calling", timeout=5)
     _, calls, citations = renumber([faq_result("c1", sufficient_payload("Delivery charges?", [1]))])
     checks = await checker("delivery?", calls)
     assert checks == {"c1": FaqCheck("c1", True, "self-check unavailable")}
@@ -185,12 +187,30 @@ async def test_self_check_failure_counts_as_useful(caplog):
     assert [c.n for c in outcome.citations] == [1]
 
 
+async def test_self_check_timeout_fails_open(caplog):
+    class SlowModel:
+        def with_structured_output(self, schema, method=None):
+            async def run(_):
+                await asyncio.sleep(1)
+                return SelfCheckResult(checks=[])
+
+            return RunnableLambda(run)
+
+    checker = build_self_checker(SlowModel(), "function_calling", timeout=0.05)
+    _, calls, _ = renumber([faq_result("c1", sufficient_payload("Delivery charges?", [1]))])
+    with caplog.at_level("WARNING", logger="app.knowledge.self_check"):
+        checks = await checker("delivery?", calls)
+    assert checks == {"c1": FaqCheck("c1", True, "self-check unavailable")}
+    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warned) == 1 and warned[0].startswith("self-check failed")  # one fail-open, counted once
+
+
 async def test_self_check_empty_result_warns(caplog):
     class EmptyModel:
         def with_structured_output(self, schema, method=None):
             return RunnableLambda(lambda _: SelfCheckResult(checks=[]))
 
-    checker = build_self_checker(EmptyModel(), "function_calling")
+    checker = build_self_checker(EmptyModel(), "function_calling", timeout=5)
     _, calls, _ = renumber(
         [
             faq_result("c1", sufficient_payload("Delivery charges?", [1])),
@@ -226,7 +246,7 @@ async def test_self_check_missing_call_id_counts_as_useful(caplog):
             return RunnableLambda(run)
 
     model = PartialModel()
-    checker = build_self_checker(model, "json_schema")
+    checker = build_self_checker(model, "json_schema", timeout=5)
     _, calls, _ = renumber(
         [
             faq_result("c1", sufficient_payload("Mars?", [1])),
@@ -285,3 +305,35 @@ async def test_build_follow_up_appends_refusal_last():
 
     answered = FaqOutcome([Citation(1, 1, None, "q", "a")], [], [])
     assert build_follow_up(base, ai, tool_messages, answered) == [*base, ai, *tool_messages]
+
+
+def test_neutralize_history_renames_faq_numbers_and_strips_markers():
+    faq = {"ok": True, "evidence": "sufficient", "standard_question": "Q?", "items": [item(1, 7), item(2, 8)]}
+    other = {"ok": True, "items": [{"n": 1, "sku": "X"}]}
+    history = [
+        HumanMessage("shipping and stock?"),
+        AIMessage(
+            "",
+            tool_calls=[
+                {"id": "c1", "name": "query_faq", "args": {"question": "Q?"}, "type": "tool_call"},
+                {"id": "c2", "name": "query_product", "args": {}, "type": "tool_call"},
+            ],
+        ),
+        ToolMessage(json.dumps(faq), tool_call_id="c1"),
+        ToolMessage(json.dumps(other), tool_call_id="c2"),
+        ToolMessage("not json", tool_call_id="c1"),
+        AIMessage("Free over $50 [1][2]. Returns in 30 days [1, 3]. Fees apply [2]."),
+    ]
+    out = neutralize_history(history)
+
+    assert [type(m) for m in out] == [type(m) for m in history]
+    assert out[1].tool_calls == history[1].tool_calls
+    items = json.loads(out[2].content)["items"]
+    assert [i.get("ref") for i in items] == [1, 2] and all("n" not in i for i in items)
+    assert out[2].tool_call_id == "c1"
+    assert json.loads(out[3].content) == other  # not a query_faq result: untouched
+    assert out[4].content == "not json"
+    assert out[5].content == "Free over $50. Returns in 30 days. Fees apply."
+    # The input is not modified.
+    assert json.loads(history[2].content)["items"][0]["n"] == 1
+    assert history[5].content.endswith("[2].")

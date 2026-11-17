@@ -11,6 +11,7 @@ from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, load_sql_file, make_session_factory
 from app.db.models import Base
 from app.knowledge.pipeline import RetrievalPipeline
+from app.knowledge.query import Rewriter, build_rewriter
 from app.knowledge.self_check import SelfChecker, build_self_checker
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
@@ -93,7 +94,20 @@ def require_knowledge(store, settings: Settings) -> int:
 
 def build_real_self_checker(settings: Settings) -> SelfChecker:
     """The production per-lookup self-check (same model and settings as the API)."""
-    return build_self_checker(get_chat_model(settings, temperature=0), settings.llm_structured_output_method)
+    return build_self_checker(
+        get_chat_model(settings, temperature=0),
+        settings.llm_structured_output_method,
+        timeout=settings.kb_self_check_timeout_seconds,
+    )
+
+
+def build_real_rewriter(settings: Settings) -> Rewriter:
+    """The production query rewriter (same model, method and timeout as the API)."""
+    return build_rewriter(
+        get_chat_model(settings, temperature=0),
+        settings.llm_structured_output_method,
+        timeout=settings.kb_rewrite_timeout_seconds,
+    )
 
 
 def build_real_pipeline(settings: Settings) -> tuple[RetrievalPipeline, AsyncEngine]:
@@ -105,7 +119,7 @@ def build_real_pipeline(settings: Settings) -> tuple[RetrievalPipeline, AsyncEng
     or the collection is empty, instead of every query_faq call reporting "temporarily unavailable".
     """
     from app.knowledge.embedder import BgeM3Embedder
-    from app.knowledge.query import Synonyms, build_rewriter
+    from app.knowledge.query import Synonyms
     from app.knowledge.reranker import BgeReranker
     from app.knowledge.vector_store import MilvusVectorStore
 
@@ -119,7 +133,7 @@ def build_real_pipeline(settings: Settings) -> tuple[RetrievalPipeline, AsyncEng
         BgeM3Embedder(settings.embedding_model_dir, settings.embedding_device, settings.hf_home),
         store,
         BgeReranker(settings.reranker_model_dir, settings.embedding_device, settings.hf_home),
-        build_rewriter(get_chat_model(settings, temperature=0), settings.llm_structured_output_method),
+        build_real_rewriter(settings),
         Synonyms.load(settings.kb_synonyms_file),
         dense_top_k=settings.kb_dense_top_k,
         sparse_top_k=settings.kb_sparse_top_k,

@@ -3,6 +3,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 CATEGORIES: tuple[str, ...] = (
     "returns",
@@ -28,6 +29,10 @@ PRODUCT_CATEGORIES: tuple[str, ...] = (
     "books",
     "general",
 )
+
+# What the model may pass as query_faq's product_category. "general" is deliberately absent: the model never asks
+# for it, the pipeline adds it to every filter.
+ProductCategory = Literal["electronics", "apparel", "home", "beauty", "sports", "books"]
 
 
 @dataclass(frozen=True)

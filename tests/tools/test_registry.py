@@ -201,6 +201,35 @@ async def test_registry_per_tool_timeout():
     assert json.loads(timed_out.content)["error"] == "The lookup timed out. Please try again later."
 
 
+async def test_timeout_not_retried_when_tool_opts_out():
+    from app.knowledge.vector_store import KnowledgeUnavailableError
+
+    calls = {"slow": 0, "down": 0}
+
+    @tool(args_schema=EchoArgs)
+    async def slow_once(x: str, context: Any = None) -> dict:
+        """Slow, no retry on timeout."""
+        calls["slow"] += 1
+        await asyncio.sleep(1)
+        return {"ok": True}
+
+    @tool(args_schema=EchoArgs)
+    async def down_once(x: str, context: Any = None) -> dict:
+        """Transient backend error, still retried."""
+        calls["down"] += 1
+        raise KnowledgeUnavailableError("milvus is down")
+
+    reg = ToolRegistry(timeout_seconds=0.05, max_retries=2, backoff_seconds=0)
+    reg.register(slow_once, retry_on_timeout=False)
+    reg.register(down_once, retry_on_timeout=False)
+    timed_out = await reg.execute(call("slow_once"), make_ctx())
+    assert json.loads(timed_out.content)["error"] == "The lookup timed out. Please try again later."
+    assert calls["slow"] == 1
+    down = await reg.execute(call("down_once"), make_ctx())
+    assert json.loads(down.content)["error"] == "The lookup service is temporarily unavailable."
+    assert calls["down"] == 3
+
+
 def test_tool_context_knowledge_defaults_to_none():
     assert make_ctx().knowledge is None
 

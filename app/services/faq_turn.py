@@ -1,6 +1,7 @@
 """FAQ side of one chat turn: renumber evidence across query_faq calls, assess it, refuse, pool (spec 8.1-8.3)."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -116,6 +117,45 @@ def refusal_instruction(outcome: FaqOutcome) -> SystemMessage | None:
         "can follow up.\n"
         "Answer every other part of the message as usual, marking sentences that use FAQ evidence with [n]."
     )
+
+
+# "[2]", "[1][3]" (two matches) and "[1, 3]", with the whitespace before the marker.
+_CITATION_MARKER = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
+
+
+def _neutralize_faq_payload(content: str) -> str:
+    try:
+        payload = json.loads(content)
+    except (TypeError, ValueError):
+        return content
+    if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+        return content
+    items = [
+        {("ref" if key == "n" else key): value for key, value in item.items()} if isinstance(item, dict) else item
+        for item in payload["items"]
+    ]
+    return json.dumps({**payload, "items": items})
+
+
+def neutralize_history(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+    """Earlier turns as the model sees them: their citation numbers must not collide with this turn's.
+
+    Past query_faq results get each item's "n" renamed to "ref", past AI answers lose their [n] markers, so every
+    [n] the model reads or writes this turn points at this turn's evidence. Returns copies; the stored history
+    is not changed. query_faq results are recognised through the tool calls of the preceding AI messages.
+    """
+    faq_call_ids: set[str] = set()
+    out: list[BaseMessage] = []
+    for message in messages:
+        if isinstance(message, AIMessage):
+            faq_call_ids |= {c["id"] for c in message.tool_calls if c["name"] == FAQ_TOOL and c["id"]}
+            if isinstance(message.content, str) and _CITATION_MARKER.search(message.content):
+                message = message.model_copy(update={"content": _CITATION_MARKER.sub("", message.content)})
+        elif isinstance(message, ToolMessage) and message.tool_call_id in faq_call_ids:
+            if isinstance(message.content, str):
+                message = message.model_copy(update={"content": _neutralize_faq_payload(message.content)})
+        out.append(message)
+    return out
 
 
 def build_follow_up(

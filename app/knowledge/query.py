@@ -1,5 +1,6 @@
 """Query understanding: synonym expansion (BM25 side), category filter expression, LLM rewriter."""
 
+import asyncio
 import json
 import logging
 import re
@@ -74,12 +75,13 @@ class RewriteResult(BaseModel):
 Rewriter = Callable[[str], Awaitable[str]]
 
 
-def build_rewriter(model: BaseChatModel, method: str) -> Rewriter:
+def build_rewriter(model: BaseChatModel, method: str, *, timeout: float) -> Rewriter:
+    """`timeout` (seconds) bounds the LLM call; a timeout falls back to the original question like any failure."""
     chain = REWRITE_PROMPT | model.with_structured_output(RewriteResult, method=method)
 
     async def rewrite(question: str) -> str:
         try:
-            result = await chain.ainvoke({"question": question})
+            result = await asyncio.wait_for(chain.ainvoke({"question": question}), timeout=timeout)
             if not isinstance(result, RewriteResult):
                 raise TypeError(f"rewrite returned {type(result).__name__}, expected RewriteResult")
         except Exception:

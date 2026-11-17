@@ -1,5 +1,6 @@
 """Per-lookup self-check: is each query_faq call's evidence enough to answer its sub-question (spec 8.1)."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -48,26 +49,38 @@ def render_lookups(calls: list["FaqCall"]) -> str:
     return "\n\n".join(blocks)
 
 
-def build_self_checker(model: BaseChatModel, method: str) -> SelfChecker:
+def build_self_checker(model: BaseChatModel, method: str, *, timeout: float) -> SelfChecker:
+    """`timeout` (seconds) bounds the LLM call; a timeout fails open like any other failure.
+
+    Every fail-open logs exactly one WARNING starting with "self-check" (one per failed call, or one per lookup
+    left without a verdict), so the eval report can count them.
+    """
     chain = SELF_CHECK_PROMPT | model.with_structured_output(SelfCheckResult, method=method)
 
     async def check(raw_question: str, calls: list["FaqCall"]) -> dict[str, FaqCheck]:
         if not calls:
             return {}
         got: dict[str, CallCheck] = {}
+        failed = False
         try:
-            result = await chain.ainvoke({"question": raw_question, "lookups": render_lookups(calls)})
+            result = await asyncio.wait_for(
+                chain.ainvoke({"question": raw_question, "lookups": render_lookups(calls)}), timeout=timeout
+            )
             if not isinstance(result, SelfCheckResult):
                 raise TypeError(f"self-check returned {type(result).__name__}, expected SelfCheckResult")
             got = {c.call_id: c for c in result.checks}
         except Exception:
             # Spec 8.1: a broken self-check never refuses an answerable question.
+            failed = True
             logger.warning("self-check failed; treating every FAQ lookup as useful", exc_info=True)
         checks: dict[str, FaqCheck] = {}
         for call in calls:
             c = got.get(call.call_id)
             if c is None:
-                logger.warning("self-check returned no verdict for lookup %s; treating it as useful", call.call_id)
+                if not failed:
+                    logger.warning(
+                        "self-check returned no verdict for lookup %s; treating it as useful", call.call_id
+                    )
                 checks[call.call_id] = FaqCheck(call.call_id, True, UNAVAILABLE_REASON)
             else:
                 checks[call.call_id] = FaqCheck(call.call_id, c.useful, c.reason.strip())

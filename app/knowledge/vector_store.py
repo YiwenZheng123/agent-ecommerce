@@ -12,6 +12,10 @@ class KnowledgeSchemaError(KnowledgeUnavailableError):
     """The Milvus collection exists but has an outdated schema (no BM25 `sparse` field)."""
 
 
+class KnowledgeEmptyError(KnowledgeUnavailableError):
+    """The Milvus collection is missing or holds no rows: an infrastructure state, not a low-confidence answer."""
+
+
 @dataclass(frozen=True)
 class VectorRow:
     id: int

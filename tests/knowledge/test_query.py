@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -82,26 +83,42 @@ class FakeStructuredModel:
 
 async def test_rewriter_returns_standard_question():
     model = FakeStructuredModel(RewriteResult(standard_question="What are the delivery charges?"))
-    rewrite = build_rewriter(model, "function_calling")
+    rewrite = build_rewriter(model, "function_calling", timeout=5)
     assert await rewrite("my parcel thing cost how much??") == "What are the delivery charges?"
     assert model.schema is RewriteResult and model.method == "function_calling"
     assert "my parcel thing cost how much??" in model.seen[0]
 
 
 async def test_rewriter_falls_back_on_error(caplog):
-    rewrite = build_rewriter(FakeStructuredModel(error=RuntimeError("upstream boom")), "json_schema")
+    rewrite = build_rewriter(FakeStructuredModel(error=RuntimeError("upstream boom")), "json_schema", timeout=5)
     assert await rewrite("where is my stuff") == "where is my stuff"
     assert "rewrite" in caplog.text.lower()
 
 
 @pytest.mark.parametrize("result", [RewriteResult(standard_question="   "), RewriteResult(standard_question="x" * 301)])
 async def test_rewriter_falls_back_on_empty_or_too_long(result):
-    rewrite = build_rewriter(FakeStructuredModel(result), "json_schema")
+    rewrite = build_rewriter(FakeStructuredModel(result), "json_schema", timeout=5)
     assert await rewrite("original question") == "original question"
 
 
+async def test_rewriter_falls_back_on_timeout(caplog):
+    class SlowModel:
+        def with_structured_output(self, schema, method=None):
+            async def run(_):
+                await asyncio.sleep(1)
+                return RewriteResult(standard_question="too late")
+
+            return RunnableLambda(run)
+
+    rewrite = build_rewriter(SlowModel(), "json_schema", timeout=0.05)
+    with caplog.at_level("WARNING", logger="app.knowledge.query"):
+        assert await rewrite("where is my stuff") == "where is my stuff"
+    warned = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warned) == 1 and warned[0].startswith("query rewrite")
+
+
 async def test_rewriter_falls_back_on_wrong_result_type():
-    rewrite = build_rewriter(FakeStructuredModel(result=None), "json_schema")
+    rewrite = build_rewriter(FakeStructuredModel(result=None), "json_schema", timeout=5)
     assert await rewrite("original question") == "original question"
 
 
