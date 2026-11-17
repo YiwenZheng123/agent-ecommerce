@@ -195,6 +195,34 @@
   .fb button:disabled:not(.on) { opacity: .35; }
   .fb .done { color: var(--ok); font-size: 11.5px; }
 
+  /* Workflow options under an answer: Talk to a human / Create a ticket */
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .opts:empty { display: none; }
+  .opt {
+    border: 1px solid var(--accent); background: var(--surface); color: var(--accent);
+    border-radius: 999px; padding: 6px 14px; font-size: 13.5px;
+  }
+  .opt:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+  .opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .opt:disabled { cursor: not-allowed; opacity: .5; border-color: var(--border); color: var(--muted); }
+  .opt.done { opacity: 1; cursor: default; border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+  .opt-note { flex-basis: 100%; font-size: 13px; color: var(--ok); }
+  .opt-note.err { color: var(--danger); }
+  .row.system { justify-content: center; }
+  .sys-line { font-size: 12.5px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 4px 12px; }
+  .agent-name { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 3px 2px; }
+  .overlay {
+    position: fixed; inset: 0; z-index: 30; display: grid; place-items: center;
+    background: rgba(15, 18, 24, .45); padding: 16px;
+  }
+  .dialog {
+    width: min(380px, 100%); background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+    box-shadow: 0 8px 28px rgba(16, 24, 40, .25);
+  }
+  .dialog p { margin: 0 0 16px; font-weight: 600; }
+  .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+
   .empty { text-align: center; color: var(--muted); padding: 48px 12px 12px; }
   .empty h2 { color: var(--text); font-size: 20px; margin: 0 0 6px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
@@ -398,15 +426,28 @@
     const row = document.createElement("div");
     row.className = "row " + (msg.role === "user" ? "user" : "agent");
     row._msg = msg;
+    if (msg.role === "system") {
+      row.className = "row system";
+      row.innerHTML = `<div class="sys-line" role="status"></div>`;
+      row.firstChild.textContent = msg.text;
+      return row;
+    }
     if (msg.role !== "user") {
-      row.innerHTML = `<div class="avatar" aria-hidden="true">A</div>`;
+      row.innerHTML = `<div class="avatar" aria-hidden="true">${msg.agent ? escapeHtml(msg.agent[0]) : "A"}</div>`;
     }
     const wrap = document.createElement("div");
+    if (msg.agent) {
+      const nm = document.createElement("div");
+      nm.className = "agent-name"; nm.textContent = msg.agent;
+      wrap.append(nm);
+    }
     const bubble = document.createElement("div");
     bubble.className = "bubble" + (msg.error ? " error" : "");
+    const opts = document.createElement("div");
+    opts.className = "opts";
     const meta = document.createElement("div");
     meta.className = "meta";
-    wrap.append(bubble, meta);
+    wrap.append(bubble, opts, meta);
     row.append(wrap);
     fillRow(row, msg);
     return row;
@@ -426,6 +467,7 @@
       bubble.innerHTML = toolBadges(msg.tools) + renderMarkdown(msg.text, citeMap(msg));
       if (msg.pending) bubble.lastElementChild?.classList.add("cursor");
     }
+    fillOptions(row, msg);
     const stamp = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
     if (msg.role !== "user" && !msg.pending && !msg.error && msg.text) {
       meta.innerHTML = feedbackHtml(msg) + `<span>${escapeHtml(stamp)}</span>`;
@@ -433,6 +475,125 @@
       meta.textContent = stamp;
     }
   }
+  // Options row (spec 8.3). optState[key] is "busy" | "done" | "expired"; absent = clickable.
+  const OPT_LABELS = { human: "Talk to a human", ticket: "Create a ticket" };
+  function fillOptions(row, msg) {
+    const box = row.querySelector(".opts");
+    if (!box) return;
+    box.innerHTML = "";
+    if (msg.pending || msg.error || !msg.options || !msg.options.length) return;
+    const st = msg.optState || {};
+    for (const key of ["human", "ticket"]) {
+      if (!msg.options.includes(key)) continue;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "opt"; b.dataset.opt = key;
+      const s = st[key];
+      b.textContent = s === "busy" ? "Creating…" : OPT_LABELS[key];
+      if (s === "busy" || s === "done" || s === "expired") b.disabled = true;
+      if (s === "done") { b.classList.add("done"); b.textContent = "✓ " + OPT_LABELS[key]; }
+      if (s === "expired") b.title = "This option has expired";
+      box.append(b);
+    }
+    if (msg.optNote) {
+      const n = document.createElement("div");
+      n.className = "opt-note" + (msg.optNote.error ? " err" : "");
+      n.textContent = msg.optNote.text;
+      box.append(n);
+    }
+  }
+  // A new user message disables every option button that was never clicked.
+  function expireOptions() {
+    thread.querySelectorAll(".row").forEach((row) => {
+      const msg = row._msg;
+      if (!msg || !msg.options) return;
+      msg.optState = msg.optState || {};
+      let changed = false;
+      for (const k of msg.options) if (!msg.optState[k]) { msg.optState[k] = "expired"; changed = true; }
+      if (changed) fillOptions(row, msg);
+    });
+  }
+  function confirmTicket() {
+    return new Promise((resolve) => {
+      const prev = document.activeElement;
+      const ov = document.createElement("div");
+      ov.className = "overlay";
+      ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-label="Create a ticket">
+        <p>Create a support ticket for this conversation?</p>
+        <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button>
+        <button type="button" class="btn primary" data-a="ok">Create</button></div></div>`;
+      const finish = (v) => {
+        document.removeEventListener("keydown", onKey, true);
+        ov.remove(); prev?.focus?.(); resolve(v);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+        else if (e.key === "Tab") {
+          const bs = [...ov.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+          e.preventDefault();
+          bs[(i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length].focus();
+        }
+      };
+      ov.addEventListener("click", (e) => {
+        if (e.target === ov) return finish(false);
+        const a = e.target.closest("button")?.dataset.a;
+        if (a) finish(a === "ok");
+      });
+      document.addEventListener("keydown", onKey, true);
+      document.body.append(ov);
+      ov.querySelector('[data-a="cancel"]').focus();
+    });
+  }
+  async function createTicket(row, msg) {
+    msg.optState = msg.optState || {};
+    if (msg.optState.ticket) return;
+    if (!state.conversationId) return;
+    if (!(await confirmTicket())) return;
+    msg.optState.ticket = "busy"; msg.optNote = null; fillOptions(row, msg);
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(state.conversationId)}/tickets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: state.userId }),
+      });
+      let data = null;
+      try { data = await res.json(); } catch {}
+      if (res.ok && data && data.ticket_no) {
+        msg.optState.ticket = "done";
+        msg.optNote = { text: data.existing
+          ? `You already have an open ticket: ${data.ticket_no}.`
+          : `Ticket ${data.ticket_no} created. Our team will follow up.` };
+      } else {
+        delete msg.optState.ticket;
+        msg.optNote = { error: true, text: (data && typeof data.detail === "string" && data.detail)
+          || `Something went wrong (HTTP ${res.status}). Please try again.` };
+      }
+    } catch {
+      delete msg.optState.ticket;
+      msg.optNote = { error: true, text: "Can't reach the server. Is it running?" };
+    }
+    save(); fillOptions(row, msg);
+  }
+  // Pure front-end simulation: no request is sent.
+  function talkToHuman(row, msg) {
+    msg.optState = msg.optState || {};
+    if (msg.optState.human) return;
+    msg.optState.human = "done"; fillOptions(row, msg);
+    const sys = { role: "system", text: "You've been transferred to a human agent.", ts: Date.now() };
+    state.messages.push(sys); thread.append(messageRow(sys)); scrollToBottom(true); save();
+    setTimeout(() => {
+      const kitty = { role: "assistant", agent: "Kitty", text: "Hi, I'm Kitty from customer service. How can I help you today?", ts: Date.now() };
+      state.messages.push(kitty); thread.append(messageRow(kitty)); scrollToBottom(true); save();
+    }, 1000);
+  }
+  thread.addEventListener("click", (e) => {
+    const ob = e.target.closest(".opt");
+    if (!ob || ob.disabled) return;
+    const row = ob.closest(".row"), msg = row?._msg;
+    if (!msg) return;
+    if (ob.dataset.opt === "human") talkToHuman(row, msg);
+    else if (ob.dataset.opt === "ticket") createTicket(row, msg);
+  });
+
   function renderAll() {
     thread.innerHTML = "";
     if (!state.messages.length) return renderEmpty();
@@ -488,6 +649,7 @@
     input.value = ""; autosize(); updateCounter();
 
     if (!state.messages.length) thread.innerHTML = "";
+    expireOptions();
     const userMsg = { role: "user", text, ts: Date.now() };
     state.messages.push(userMsg);
     thread.append(messageRow(userMsg));
@@ -540,6 +702,8 @@
           } else if (ev.event === "citations" && ev.data && Array.isArray(ev.data.citations)) {
             reply.citations = ev.data.citations;
             fillRow(row, reply);
+          } else if (ev.event === "options" && ev.data && Array.isArray(ev.data.options)) {
+            reply.options = ev.data.options.filter((k) => k in OPT_LABELS);
           } else if (ev.event === "done") {
             finished = true;
           } else if (ev.event === "error") {
@@ -561,7 +725,7 @@
       reply.ts = Date.now();
       // A failed or stopped turn is not stored on the server, so keep the error visible
       // but drop the partial text from the transcript to mirror server-side history.
-      if (reply.error) { reply.text = ""; reply.tools = []; reply.citations = []; }
+      if (reply.error) { reply.text = ""; reply.tools = []; reply.citations = []; reply.options = null; }
       fillRow(row, reply);
       controller = null;
       setBusy(false);
