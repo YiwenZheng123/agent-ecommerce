@@ -106,3 +106,54 @@ async def test_tool_failure_returns_failed_and_keeps_option(seeded_session_facto
     outcome = await runner.create_ticket(cid, "u1")
     assert outcome == TicketOutcome("failed", error="Daily ticket limit reached.")
     assert (await state_of(runner, cid))["human_options"] == ["human", "ticket"]
+
+
+async def test_next_turn_sees_ticket_message(seeded_session_factory, saver):
+    from tests.fakes import ToolScriptedChatModel
+    from tests.graph.test_runner import text
+
+    classifier = RecordingClassifier("complaint", "order")
+    model = ToolScriptedChatModel(responses=[text("Your order is on its way.")])
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=classifier, model=model)
+    cid = await new_conversation(seeded_session_factory)
+    await run(runner, cid, COMPLAINT)
+    outcome = await runner.create_ticket(cid, "u1")
+    expected = f"A support ticket {outcome.ticket_no} has been created for this conversation."
+    await run(runner, cid, "Where is my order?")
+    assert classifier.calls[-1] == ("Where is my order?", expected)
+    assert expected in " ".join(str(m.content) for m in model.seen_inputs[0])
+    assert expected in [m.content for m in (await state_of(runner, cid))["messages"]]
+
+
+async def test_concurrent_double_click_creates_one_ticket(seeded_session_factory, saver):
+    import asyncio
+
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("complaint"))
+    cid = await new_conversation(seeded_session_factory)
+    await run(runner, cid, COMPLAINT)
+    outcomes = await asyncio.gather(runner.create_ticket(cid, "u1"), runner.create_ticket(cid, "u1"))
+    assert sorted(o.status for o in outcomes) == ["created", "no_option"]
+    assert len(await tickets(seeded_session_factory)) == 1
+
+
+async def test_history_write_failure_still_returns_created_and_retry_is_existing(seeded_session_factory, saver):
+    from sqlalchemy.exc import OperationalError
+
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("complaint"))
+    cid = await new_conversation(seeded_session_factory)
+    await run(runner, cid, COMPLAINT)
+    real = runner._messages.append_turn
+
+    async def failing(*args, **kwargs):
+        raise OperationalError("insert", {}, Exception("down"))
+
+    runner._messages.append_turn = failing
+    first = await runner.create_ticket(cid, "u1")
+    assert first.status == "created" and first.ticket_no and first.existing is False
+    assert len(await tickets(seeded_session_factory)) == 1
+    assert (await state_of(runner, cid))["human_options"] == ["human", "ticket"]  # aupdate_state did not run
+    runner._messages.append_turn = real
+    second = await runner.create_ticket(cid, "u1")
+    assert second.status == "created" and second.existing is True
+    assert second.ticket_no == first.ticket_no
+    assert len(await tickets(seeded_session_factory)) == 1

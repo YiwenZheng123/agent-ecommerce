@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
@@ -17,6 +18,8 @@ from app.knowledge.citations import Citation
 from app.repositories.messages import MessageRepository
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 from app.tools.registry import ToolContext, ToolRegistry
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -124,13 +127,20 @@ class GraphRunner:
                 return TicketOutcome("failed", error=payload.get("error"))
             ticket_no = payload["ticket_no"]
             reply = AIMessage(f"A support ticket {ticket_no} has been created for this conversation.")
-            # State has no reducers: write the full history. as_node="log_turn" is the node that owns `messages`.
-            await self._graph.aupdate_state(
-                config,
-                {"messages": [*values.get("messages", []), reply], "human_options": [], "ticket_draft": None},
-                as_node="log_turn",
-            )
-            await self._messages.append_turn(conversation_id, [reply])
+            # The ticket is already committed: a failed follow-up write must not turn this into an error.
+            # History goes to MySQL first; the checkpoint (which clears the options) only follows a successful
+            # write, so a retry hits create_ticket's idempotent "existing" path instead of a 409 or a duplicate.
+            try:
+                await self._messages.append_turn(conversation_id, [reply])
+                # State has no reducers: write the full history. as_node="log_turn" is the node that owns `messages`.
+                await self._graph.aupdate_state(
+                    config,
+                    {"messages": [*values.get("messages", []), reply], "human_options": [], "ticket_draft": None},
+                    as_node="log_turn",
+                )
+            except Exception as exc:
+                # Class only: messages and exception text may hold user data.
+                logger.error("Ticket %s created but recording it failed with %s", ticket_no, type(exc).__name__)
             return TicketOutcome(
                 "created", ticket_no, payload["ticket_type"], existing=bool(payload.get("existing"))
             )

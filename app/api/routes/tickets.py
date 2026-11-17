@@ -38,5 +38,7 @@ async def create_ticket(
         if outcome.error in (UNAVAILABLE_MESSAGE, TIMEOUT_MESSAGE):
             raise HTTPException(503, _UNAVAILABLE_DETAIL)
         raise HTTPException(422, outcome.error or "The ticket could not be created.")
-    assert outcome.ticket_no is not None and outcome.ticket_type is not None
+    if outcome.ticket_no is None or outcome.ticket_type is None:
+        logger.error("Ticket outcome %s is missing its ticket fields", outcome.status)
+        raise HTTPException(500, "The ticket could not be created.")
     return TicketResponse(ticket_no=outcome.ticket_no, ticket_type=outcome.ticket_type, existing=outcome.existing)
