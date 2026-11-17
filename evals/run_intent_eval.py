@@ -19,6 +19,8 @@ from app.graph.state import INTENTS, UNKNOWN
 CASES = Path(__file__).parent / "intent_cases.jsonl"
 REPORTS = Path(__file__).parent / "reports"
 THRESHOLD = 0.9
+MIN_PER_CLASS = 10
+MIN_TOTAL = 70
 PERFECT_RECALL = ("complaint", "chitchat")
 LABELS = (*INTENTS, UNKNOWN)
 
@@ -40,6 +42,11 @@ async def main() -> int:
     )
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
 
+    counts = Counter(c["expect"] for c in cases)
+    if len(cases) < MIN_TOTAL or any(counts[i] < MIN_PER_CLASS for i in INTENTS) or set(counts) - set(INTENTS):
+        print(f"eval set too small or has bad labels: {len(cases)} cases, per class {dict(counts)}")
+        return 1
+
     confusion: Counter = Counter()
     totals: Counter = Counter()
     hits: Counter = Counter()
@@ -57,9 +64,11 @@ async def main() -> int:
     total = sum(totals.values())
     accuracy = sum(hits.values()) / total
     recalls = {i: hits[i] / totals[i] for i in INTENTS if totals[i]}
+    predicted = Counter({i: sum(confusion[(e, i)] for e in INTENTS) for i in INTENTS})
+    precisions = {i: (hits[i] / predicted[i] if predicted[i] else 0.0) for i in INTENTS}
     print(f"\nintent accuracy: {sum(hits.values())}/{total} = {accuracy:.3f} (threshold {THRESHOLD})")
     for i, r in recalls.items():
-        print(f"  recall {i:<16}{hits[i]}/{totals[i]} = {r:.2f}")
+        print(f"  {i:<16}recall {hits[i]}/{totals[i]} = {r:.2f}   precision {hits[i]}/{predicted[i]} = {precisions[i]:.2f}")
     ok = accuracy >= THRESHOLD and all(recalls.get(i, 0) == 1.0 for i in PERFECT_RECALL)
     print("RESULT:", "PASS" if ok else "FAIL")
 
@@ -71,8 +80,11 @@ async def main() -> int:
         f"model: {settings.llm_model}  method: {settings.llm_structured_output_method}",
         f"accuracy: {sum(hits.values())}/{total} = {accuracy:.3f} (threshold {THRESHOLD}); result: {'PASS' if ok else 'FAIL'}",
         "",
-        "## Recall",
-        *[f"- {i}: {hits[i]}/{totals[i]} = {recalls[i]:.2f}" for i in recalls],
+        "## Recall and precision",
+        *[
+            f"- {i}: recall {hits[i]}/{totals[i]} = {recalls[i]:.2f}; precision {hits[i]}/{predicted[i]} = {precisions[i]:.2f}"
+            for i in recalls
+        ],
         "",
         "## Confusion matrix",
         *_confusion_table(confusion),

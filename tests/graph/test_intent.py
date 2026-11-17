@@ -43,12 +43,15 @@ async def test_classifier_out_of_enum_is_unknown(bad, caplog):
     assert "secret user text" not in caplog.text
 
 
-async def test_classifier_error_is_unknown(caplog):
-    classify = build_classifier(FakeStructuredModel(error=RuntimeError("boom")), "json_schema", timeout=5)
+async def test_classifier_error_is_unknown_and_never_logs_user_text(caplog):
+    # Upstream / validation errors can echo the user's message in their text and traceback.
+    boom = ValueError("bad input_value='secret user text' (400 body: secret user text)")
+    classify = build_classifier(FakeStructuredModel(error=boom), "json_schema", timeout=5)
     with caplog.at_level("WARNING"):
         assert await classify("secret user text", "") == "unknown"
-    assert "secret user text" not in caplog.text
     assert any(r.levelname == "WARNING" for r in caplog.records)
+    assert "secret user text" not in caplog.text
+    assert all(r.exc_info is None for r in caplog.records)
 
 
 async def test_classifier_wrong_result_type_is_unknown():

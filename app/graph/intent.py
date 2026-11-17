@@ -31,8 +31,9 @@ def build_classifier(model: BaseChatModel, method: str, *, timeout: float) -> Cl
             )
             if not isinstance(result, IntentResult):
                 raise TypeError(f"classifier returned {type(result).__name__}, expected IntentResult")
-        except Exception:
-            logger.warning("intent classification failed; using unknown", exc_info=True)
+        except Exception as exc:
+            # Type name only: exception text / traceback from the upstream may echo the user's message.
+            logger.warning("intent classification failed (%s); using unknown", type(exc).__name__)
             return UNKNOWN
         if result.intent not in INTENTS:
             logger.warning("intent classification returned a value outside the enum; using unknown")
