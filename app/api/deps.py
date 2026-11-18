@@ -15,7 +15,7 @@ from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import build_classifier
 from app.graph.resolve import build_resolver
-from app.graph.runner import GraphRunner
+from app.graph.runner import GraphRunner, is_offered
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.mining import build_llm_extractor
 from app.knowledge.pipeline import RetrievalPipeline
@@ -27,13 +27,16 @@ from app.knowledge.vector_store import MilvusVectorStore
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
-from app.schemas.chat import ChatRequest
+from app.schemas.chat import ChatRequest, ResumeRequest
 from app.services.chat_service import ChatService
 from app.services.extract_service import ExtractService, build_extraction_chain
 from app.tools import build_registry
 from app.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
+
+NO_PENDING_SELECTION_DETAIL = "No order selection is pending for this conversation."
+ORDER_NOT_OFFERED_DETAIL = "The selected order was not offered for this conversation."
 
 
 @lru_cache
@@ -230,16 +233,40 @@ async def resolve_conversation(
     repo: Annotated[ConversationRepository, Depends(get_conversation_repository)],
 ) -> int:
     """Create a new conversation or verify ownership of an existing one (404 / 503 before streaming)."""
-    try:
-        if request.conversation_id is None:
+    if request.conversation_id is None:
+        try:
             return await repo.create(request.user_id)
-        owned = await repo.get_owned(request.conversation_id, request.user_id)
+        except (OperationalError, InterfaceError):
+            logger.exception("Database unavailable while resolving conversation")
+            raise HTTPException(503, "Database unavailable. Please try again later.") from None
+    return await _owned_conversation(repo, request.conversation_id, request.user_id)
+
+
+async def _owned_conversation(repo: ConversationRepository, conversation_id: int, user_id: str) -> int:
+    try:
+        owned = await repo.get_owned(conversation_id, user_id)
     except (OperationalError, InterfaceError):
         logger.exception("Database unavailable while resolving conversation")
         raise HTTPException(503, "Database unavailable. Please try again later.") from None
     if owned is None:
         raise HTTPException(404, "Conversation not found.")
     return owned
+
+
+async def resolve_pending_selection(
+    request: ResumeRequest,
+    repo: Annotated[ConversationRepository, Depends(get_conversation_repository)],
+    runner: Annotated[GraphRunner, Depends(get_graph_runner)],
+) -> int:
+    """Spec 8.2 checks, in order, before the resume stream opens: ownership (404 / 503), a pending order
+    picker (409), the selected order among the offered ones (422). The runner re-checks under its lock."""
+    conversation_id = await _owned_conversation(repo, request.conversation_id, request.user_id)
+    picker = await runner.pending_picker(conversation_id)
+    if picker is None:
+        raise HTTPException(409, NO_PENDING_SELECTION_DETAIL)
+    if not is_offered(picker, request.order_id):
+        raise HTTPException(422, ORDER_NOT_OFFERED_DETAIL)
+    return conversation_id
 
 
 @lru_cache

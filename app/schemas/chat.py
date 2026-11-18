@@ -11,6 +11,13 @@ class ChatRequest(BaseModel):
     ]
 
 
+class ResumeRequest(BaseModel):
+    conversation_id: Annotated[int, Field(ge=1)]
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    # None: the user only asks about the policy, without picking an order.
+    order_id: str | None = Field(default=None, pattern=r"^\d{4,12}$")
+
+
 class TicketRequest(BaseModel):
     user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 

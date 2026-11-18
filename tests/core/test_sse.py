@@ -4,8 +4,10 @@ from app.core.sse import (
     delta_event,
     done_event,
     error_event,
+    order_picker_event,
     tool_event,
 )
+from app.graph.runner import OrderPicker
 from app.knowledge.citations import Citation
 from app.services.chat_service import ToolStatus
 
@@ -37,7 +39,15 @@ def test_tool_event_done():
 def test_done_event():
     e = done_event(7)
     assert e.event == "done"
-    assert e.data == {"conversation_id": 7}
+    assert e.data == {"conversation_id": 7, "paused": False}
+    assert done_event(7, paused=True).data == {"conversation_id": 7, "paused": True}
+
+
+def test_order_picker_event():
+    orders = [{"order_id": "1003", "status": "delivered", "items": []}]
+    e = order_picker_event(OrderPicker(orders, True, "not_found"))
+    assert e.event == "order_picker"
+    assert e.data == {"orders": orders, "allow_policy_only": True, "reason": "not_found"}
 
 
 def test_error_event():

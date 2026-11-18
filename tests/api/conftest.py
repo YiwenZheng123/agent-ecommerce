@@ -66,6 +66,10 @@ class FakeGraphRunner:
     events: list[GraphEvent]
     fail: Exception | None = None
     calls: list[tuple[int, str, str]] = field(default_factory=list)
+    picker: dict | None = None  # what pending_picker reports (the order-picker interrupt value)
+    resume_events: list[GraphEvent] = field(default_factory=list)
+    resume_fail: Exception | None = None
+    resume_calls: list[tuple[int, str | None, str]] = field(default_factory=list)
 
     async def stream_turn(self, conversation_id: int, message: str, *, user_id: str) -> AsyncIterator[GraphEvent]:
         self.calls.append((conversation_id, message, user_id))
@@ -73,6 +77,18 @@ class FakeGraphRunner:
             yield event
         if self.fail is not None:
             raise self.fail
+
+    async def pending_picker(self, conversation_id: int) -> dict | None:
+        return self.picker
+
+    async def resume_turn(
+        self, conversation_id: int, order_id: str | None, *, user_id: str
+    ) -> AsyncIterator[GraphEvent]:
+        self.resume_calls.append((conversation_id, order_id, user_id))
+        if self.resume_fail is not None:
+            raise self.resume_fail
+        for event in self.resume_events:
+            yield event
 
 
 @dataclass
