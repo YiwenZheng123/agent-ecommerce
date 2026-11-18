@@ -103,9 +103,17 @@ Items: {items}
 Total: {total_amount}
 
 Judge whether this order can be refunded, exchanged or repaired, using only the order data above, \
-your tool results and the Knowledge evidence message. If the customer's question is not about \
-eligibility (for example the progress of a refund, how to ship an exchange, or a repair status), \
-the decision is not_applicable and you answer normally with the order data and tools.
+your tool results and the Knowledge evidence message.
+Eligibility rule: any request to refund or return the order under review, or any question about \
+whether it can be refunded, returned, exchanged or repaired, is an eligibility question. Decide \
+eligible or not_eligible from what you know (order status, dates, the policy's conditions and \
+exclusion lists). When the outcome would depend on a fact you do not have, judge on what you know \
+and mention the relevant conditions in your explanation instead of withholding the verdict.
+Use not_applicable only when the customer's question is not about eligibility at all (for example \
+the progress of an existing refund, how to ship an exchange back, or a repair status); then answer \
+normally with the order data and tools.
+Do not ask for the refund reason: never ask the customer why they want a refund or return. They \
+pick a reason from fixed categories in the refund form that appears when the order is eligible.
 You must call record_refund_verdict exactly once with decision eligible, not_eligible or \
 not_applicable and a one-sentence reason the customer can read. Then explain the conclusion and the \
 reason to the customer and mark policy statements with their [n] evidence numbers. Never promise a \

@@ -410,6 +410,14 @@ def test_refund_message_with_order_has_summary_no_phone():
     assert "not_applicable" in content
 
 
+def test_refund_message_forbids_asking_reason_and_defines_eligibility():
+    content = refund_message(ORDER_1003).content
+    assert "Do not ask for the refund reason" in content
+    assert "is an eligibility question" in content
+    assert "Use not_applicable only when" in content
+    assert "Do not ask for the refund reason" in refund_message(ORDER_1003, picked=True).content
+
+
 def test_refund_message_without_order_forbids_verdict():
     content = refund_message(None).content
     assert "Do not call record_refund_verdict" in content
