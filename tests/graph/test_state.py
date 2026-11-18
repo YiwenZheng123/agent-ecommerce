@@ -15,12 +15,11 @@ INPUT_KEYS = {
     "conversation_id",
     "user_id",
     "user_message",
-    "prev_ai_message",
 }
 
 
 def _input():
-    return turn_input(7, "u1", "hello", "prev")
+    return turn_input(7, "u1", "hello")
 
 
 def test_turn_input_resets_every_per_turn_field():
@@ -40,7 +39,23 @@ def test_turn_input_carries_inputs():
     assert out["conversation_id"] == 7
     assert out["user_id"] == "u1"
     assert out["user_message"] == "hello"
-    assert out["prev_ai_message"] == "prev"
+    assert "prev_ai_message" not in TurnState.__annotations__
+
+
+def test_turn_input_new_ch06_defaults():
+    out = _input()
+    assert out["history_window"] == [] and out["queries"] == []
+    for key in (
+        "intent_confidence",
+        "intent_error",
+        "resolve_error",
+        "order_id",
+        "order",
+        "order_lookup",
+        "refund_verdict",
+        "refund_draft",
+    ):
+        assert out[key] is None, key
 
 
 def test_turn_input_has_no_messages_key():

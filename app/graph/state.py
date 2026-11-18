@@ -36,7 +36,6 @@ class TurnState(TypedDict):
     conversation_id: int
     user_id: str
     user_message: str
-    prev_ai_message: str
     # Per-turn products, reset by turn_input at every turn.
     resolved_message: str
     intent: str
@@ -54,17 +53,24 @@ class TurnState(TypedDict):
     trace: list[str]
     turn_messages: list[AnyMessage]
     low_confidence: list[dict]
+    intent_confidence: float | None
+    intent_error: str | None
+    resolve_error: str | None
+    history_window: list[dict]
+    order_id: str | None
+    order: dict | None
+    order_lookup: str | None
+    queries: list[str]
+    refund_verdict: dict | None
+    refund_draft: dict | None
 
 
-def turn_input(
-    conversation_id: int, user_id: str, user_message: str, prev_ai_message: str
-) -> dict:
+def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
     """Turn inputs plus defaults for every per-turn field (no `messages`)."""
     return {
         "conversation_id": conversation_id,
         "user_id": user_id,
         "user_message": user_message,
-        "prev_ai_message": prev_ai_message,
         "resolved_message": "",
         "intent": "",
         "route": "",
@@ -81,6 +87,16 @@ def turn_input(
         "trace": [],
         "turn_messages": [HumanMessage(user_message)],
         "low_confidence": [],
+        "intent_confidence": None,
+        "intent_error": None,
+        "resolve_error": None,
+        "history_window": [],
+        "order_id": None,
+        "order": None,
+        "order_lookup": None,
+        "queries": [],
+        "refund_verdict": None,
+        "refund_draft": None,
     }
 
 

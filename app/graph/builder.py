@@ -8,6 +8,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from app.graph import nodes
 from app.graph.intent import Classifier
+from app.graph.resolve import Resolver
 from app.graph.state import TurnState
 from app.knowledge.pipeline import RetrievalPipeline
 from app.repositories.messages import MessageRepository
@@ -15,6 +16,8 @@ from app.repositories.messages import MessageRepository
 
 @dataclass
 class GraphDeps:
+    resolver: Resolver
+    history_turns: int
     classifier: Classifier
     pipeline: RetrievalPipeline
     agent: CompiledStateGraph
@@ -33,7 +36,7 @@ def _by_gate(state: TurnState) -> str:
 
 def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> CompiledStateGraph:
     graph = StateGraph(TurnState)
-    graph.add_node("resolve_reference", nodes.resolve_reference)
+    graph.add_node("resolve_reference", nodes.make_resolve_reference(deps.resolver, deps.history_turns))
     graph.add_node("classify_intent", nodes.make_classify_intent(deps.classifier))
     graph.add_node("route", nodes.route)
     graph.add_node("retrieve", nodes.make_retrieve(deps.pipeline))

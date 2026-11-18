@@ -42,7 +42,7 @@ def make_graph(model, session_factory, **overrides):
 
 
 def make_state(message: str = "Where is my order?", **extra) -> dict:
-    return {"messages": [], **turn_input(7, "u1", message, ""), **extra}
+    return {"messages": [], **turn_input(7, "u1", message), **extra}
 
 
 async def ticket_count(session_factory) -> int:

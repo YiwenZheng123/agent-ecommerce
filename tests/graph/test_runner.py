@@ -14,6 +14,7 @@ from app.db.models import Message
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import build_classifier
+from app.graph.resolve import build_resolver
 from app.graph.runner import GraphRunner, Options
 from app.knowledge.citations import Citation
 from app.knowledge.query import build_rewriter
@@ -32,15 +33,30 @@ def text(*parts: str) -> list[AIMessageChunk]:
     return [AIMessageChunk(content=p) for p in parts]
 
 
+async def passthrough_resolver(message: str, window: list[dict]) -> tuple[str, str | None]:
+    return message, None
+
+
+class RecordingResolver:
+    """Passes the message through and records (message, history window)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[dict]]] = []
+
+    async def __call__(self, message: str, window: list[dict]) -> tuple[str, str | None]:
+        self.calls.append((message, window))
+        return message, None
+
+
 class RecordingClassifier:
-    """Returns scripted intents in order (the last one repeats) and records (message, prev_ai_message)."""
+    """Returns scripted intents in order (the last one repeats) and records (message, second argument)."""
 
     def __init__(self, *intents: str) -> None:
         self.intents = list(intents)
         self.calls: list[tuple[str, str]] = []
 
-    async def __call__(self, message: str, prev_ai_message: str) -> str:
-        self.calls.append((message, prev_ai_message))
+    async def __call__(self, message: str, history: str) -> str:
+        self.calls.append((message, history))
         return self.intents[min(len(self.calls), len(self.intents)) - 1]
 
 
@@ -50,7 +66,7 @@ async def saver(tmp_path):
         yield s
 
 
-async def make_runner(session_factory, saver, *, classifier=None, model=None, pipeline=None):
+async def make_runner(session_factory, saver, *, classifier=None, model=None, pipeline=None, resolver=None):
     model = model or ToolScriptedChatModel(responses=[text("Your order is on its way.")])
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
     agent = build_agent_graph(
@@ -66,6 +82,8 @@ async def make_runner(session_factory, saver, *, classifier=None, model=None, pi
     )
     messages = MessageRepository(session_factory)
     deps = GraphDeps(
+        resolver=resolver or passthrough_resolver,
+        history_turns=3,
         classifier=classifier or RecordingClassifier("order"),
         pipeline=pipeline or make_fake_pipeline(session_factory),
         agent=agent,
@@ -111,8 +129,8 @@ async def test_second_turn_sees_first_turn_messages(seeded_session_factory, save
     assert "First answer" in second_input
 
 
-async def test_prev_ai_message_is_last_assistant_reply(seeded_session_factory, saver):
-    classifier = RecordingClassifier("order")
+async def test_resolver_sees_earlier_turn_through_history_window(seeded_session_factory, saver):
+    resolver = RecordingResolver()
     model = ToolScriptedChatModel(
         responses=[
             tool_call_chunks("c1", "query_order", '{"order_id": "1001"}'),
@@ -120,11 +138,20 @@ async def test_prev_ai_message_is_last_assistant_reply(seeded_session_factory, s
             text("Second answer"),
         ]
     )
-    runner, _ = await make_runner(seeded_session_factory, saver, classifier=classifier, model=model)
+    runner, _ = await make_runner(seeded_session_factory, saver, resolver=resolver, model=model)
     cid = await new_conversation(seeded_session_factory)
     await run(runner, cid, "Where is order 1001?")
     await run(runner, cid, "And now?")
-    assert classifier.calls == [("Where is order 1001?", ""), ("And now?", "First answer")]
+    assert resolver.calls == [
+        ("Where is order 1001?", []),
+        (
+            "And now?",
+            [
+                {"role": "user", "text": "Where is order 1001?"},
+                {"role": "assistant", "text": "First answer"},
+            ],
+        ),
+    ]
 
 
 async def test_per_turn_fields_reset(seeded_session_factory, saver):
@@ -185,7 +212,7 @@ async def test_same_conversation_turns_are_serialized(seeded_session_factory, sa
     release = asyncio.Event()
     calls: list[str] = []
 
-    async def slow_classifier(message: str, prev_ai_message: str) -> str:
+    async def slow_classifier(message: str, history: str) -> str:
         calls.append(message)
         entered.set()
         await release.wait()
@@ -266,9 +293,10 @@ class JsonModeScriptedModel(ScriptedChatModel):
 
 async def test_runner_never_streams_internal_llm_tokens(seeded_session_factory, saver):
     intent_model = JsonModeScriptedModel(chunks=['{"intent": "refund', '_return", "note": "INTENT_MARKER"}'])
-    rewrite_model = JsonModeScriptedModel(
-        chunks=['{"standard_question": "What is your return policy?", ', '"note": "REWRITE_MARKER"}']
+    resolve_model = JsonModeScriptedModel(
+        chunks=['{"standard_question": "What is your return policy?", ', '"note": "RESOLVE_MARKER"}']
     )
+    rewrite_model = JsonModeScriptedModel(chunks=['{"standard_question": "x", "note": "REWRITE_MARKER"}'])
     embedder = FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES)
     store = FakeVectorStore()
     await seed_kb(seeded_session_factory, embedder, store)
@@ -281,15 +309,17 @@ async def test_runner_never_streams_internal_llm_tokens(seeded_session_factory, 
     runner, _ = await make_runner(
         seeded_session_factory,
         saver,
+        resolver=build_resolver(resolve_model, "json_mode", timeout=5),
         classifier=build_classifier(intent_model, "json_mode", timeout=5),
         model=ToolScriptedChatModel(responses=[text("You can return it [1].")]),
         pipeline=pipeline,
     )
     cid = await new_conversation(seeded_session_factory)
     events = await run(runner, cid, "can i send it back?")
-    assert intent_model.seen_inputs and rewrite_model.seen_inputs  # both real LLM chains ran
+    assert intent_model.seen_inputs and resolve_model.seen_inputs  # both real LLM chains ran
+    assert rewrite_model.seen_inputs == []  # a resolved message is not rewritten a second time
     assert joined(events) == "You can return it [1]."
-    for marker in ("INTENT_MARKER", "REWRITE_MARKER", "refund", "standard_question"):
+    for marker in ("INTENT_MARKER", "RESOLVE_MARKER", "REWRITE_MARKER", "refund", "standard_question"):
         assert not any(marker in e.text for e in events if isinstance(e, TextDelta))
 
 

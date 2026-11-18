@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from app.graph.intent import Classifier
+from app.graph.resolve import Resolver, history_window
 from app.graph.state import ROUTE_OF, TurnState, emit, visit
 from app.knowledge.citations import number_evidence
 from app.knowledge.pipeline import RetrievalPipeline
@@ -24,19 +25,30 @@ TICKET_DESCRIPTION_MAX = 1000
 AGENT_MARKER = "agent_llm"
 
 
-async def resolve_reference(state: TurnState) -> dict:
-    return {
-        **visit(state, "resolve_reference"),
-        "resolved_message": state["user_message"],
+def make_resolve_reference(resolver: Resolver, history_turns: int) -> Node:
+    async def resolve_reference(state: TurnState) -> dict:
+        trace = visit(state, "resolve_reference")
         # turn_input carries no `messages`: a thread's first turn starts with an empty history.
-        "messages": state.get("messages", []),
-    }
+        messages = state.get("messages", [])
+        window = history_window(messages, history_turns)
+        resolved, error = await resolver(state["user_message"], window)
+        if error is not None:
+            logger.info("resolve_error=%s conversation=%s", error, state["conversation_id"])
+        return {
+            **trace,
+            "resolved_message": resolved,
+            "resolve_error": error,
+            "history_window": window,
+            "messages": messages,
+        }
+
+    return resolve_reference
 
 
 def make_classify_intent(classifier: Classifier) -> Node:
     async def classify_intent(state: TurnState) -> dict:
         trace = visit(state, "classify_intent")
-        intent = await classifier(state["resolved_message"], state["prev_ai_message"])
+        intent = await classifier(state["resolved_message"], "")
         return {**trace, "intent": intent}
 
     return classify_intent
@@ -53,7 +65,7 @@ def make_retrieve(pipeline: RetrievalPipeline) -> Node:
     async def retrieve(state: TurnState) -> dict:
         trace = visit(state, "retrieve")
         # Backend failures propagate: an outage is an error event, never the low-confidence pool (spec 7).
-        result = await pipeline.run(state["resolved_message"])
+        result = await pipeline.run(state["resolved_message"], rewrite=state["resolve_error"] is not None)
         sufficient = result.status == "sufficient"
         return {
             **trace,

@@ -108,17 +108,21 @@ async def test_tool_failure_returns_failed_and_keeps_option(seeded_session_facto
 
 async def test_next_turn_sees_ticket_message(seeded_session_factory, saver):
     from tests.fakes import ToolScriptedChatModel
-    from tests.graph.test_runner import text
+    from tests.graph.test_runner import RecordingResolver, text
 
     classifier = RecordingClassifier("complaint", "order")
+    resolver = RecordingResolver()
     model = ToolScriptedChatModel(responses=[text("Your order is on its way.")])
-    runner, _ = await make_runner(seeded_session_factory, saver, classifier=classifier, model=model)
+    runner, _ = await make_runner(
+        seeded_session_factory, saver, classifier=classifier, resolver=resolver, model=model
+    )
     cid = await new_conversation(seeded_session_factory)
     await run(runner, cid, COMPLAINT)
     outcome = await runner.create_ticket(cid, "u1")
     expected = f"A support ticket {outcome.ticket_no} has been created for this conversation."
     await run(runner, cid, "Where is my order?")
-    assert classifier.calls[-1] == ("Where is my order?", expected)
+    assert resolver.calls[-1][0] == "Where is my order?"
+    assert {"role": "assistant", "text": expected} in resolver.calls[-1][1]
     assert expected in " ".join(str(m.content) for m in model.seen_inputs[0])
     assert expected in [m.content for m in (await state_of(runner, cid))["messages"]]
 

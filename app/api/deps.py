@@ -14,6 +14,7 @@ from app.db.engine import create_engine_from_url, make_session_factory
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import build_classifier
+from app.graph.resolve import build_resolver
 from app.graph.runner import GraphRunner
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.mining import build_llm_extractor
@@ -171,6 +172,12 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         token_budget=settings.agent_token_budget,
     )
     deps = GraphDeps(
+        resolver=build_resolver(
+            get_chat_model(settings, temperature=0),
+            settings.llm_structured_output_method,
+            timeout=settings.resolve_timeout_seconds,
+        ),
+        history_turns=settings.resolve_history_turns,
         classifier=build_classifier(
             get_chat_model(settings, temperature=0),
             settings.llm_structured_output_method,

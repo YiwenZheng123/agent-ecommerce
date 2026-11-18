@@ -9,7 +9,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from langchain_core.messages import AIMessage, AnyMessage
+from langchain_core.messages import AIMessage
 from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -41,14 +41,6 @@ class TicketOutcome:
 
 
 GraphEvent = TextDelta | ToolStatus | Citations | Options
-
-
-def last_assistant_reply(messages: list[AnyMessage]) -> str:
-    """Text of the last AIMessage without tool calls (the previous turn's final reply), or ""."""
-    for message in reversed(messages):
-        if isinstance(message, AIMessage) and not message.tool_calls:
-            return message.text
-    return ""
 
 
 def to_event(data: dict[str, Any]) -> GraphEvent | None:
@@ -88,13 +80,11 @@ class GraphRunner:
             config: dict[str, Any] = {
                 "configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic()}
             }
-            snapshot = await self._graph.aget_state(config)
-            prev_ai_message = last_assistant_reply(snapshot.values.get("messages", []))
             # New input always starts a fresh run from START, even after a failed or cancelled turn;
             # log_turn is the only node that writes the history (resolve_reference merely initialises `messages`
             # to [] on a first turn), so an unfinished turn leaves no history behind.
             stream = self._graph.astream(
-                turn_input(conversation_id, user_id, message, prev_ai_message),
+                turn_input(conversation_id, user_id, message),
                 config,
                 stream_mode="custom",
                 subgraphs=True,  # the agent subgraph's events only reach the parent stream with this

@@ -26,8 +26,12 @@ SHOP, AGENT = "Acme Store", "Ava"
 RETURNS_Q = "What is your return policy?"
 
 
+async def passthrough_resolver(message: str, window: list[dict]) -> tuple[str, str | None]:
+    return message, None
+
+
 def fixed_classifier(intent: str):
-    async def classify(message: str, prev_ai_message: str) -> str:
+    async def classify(message: str, history: str) -> str:
         return intent
 
     return classify
@@ -65,6 +69,8 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
         token_budget=100_000,
     )
     deps = GraphDeps(
+        resolver=passthrough_resolver,
+        history_turns=3,
         classifier=classifier or fixed_classifier(intent),
         pipeline=pipeline or await make_pipeline(session_factory),
         agent=agent,
@@ -78,7 +84,7 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
 async def run_turn(graph, session_factory, message: str) -> tuple[list[dict], dict, int]:
     conversation_id = await ConversationRepository(session_factory).create("u1")
     config: dict[str, Any] = {"configurable": {"thread_id": str(conversation_id)}}
-    events, state = await collect(graph, turn_input(conversation_id, "u1", message, ""), config)
+    events, state = await collect(graph, turn_input(conversation_id, "u1", message), config)
     return events, state, conversation_id
 
 
@@ -239,7 +245,7 @@ async def test_latency_from_turn_started(seeded_session_factory, caplog):
     conversation_id = await ConversationRepository(seeded_session_factory).create("u1")
     config = {"configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic() - 0.05}}
     with caplog.at_level(logging.INFO, logger="app.graph"):
-        await collect(graph, turn_input(conversation_id, "u1", "hi", ""), config)
+        await collect(graph, turn_input(conversation_id, "u1", "hi"), config)
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("turn "))
     latency = int(line.rsplit("latency_ms=", 1)[1])
     assert latency >= 50
@@ -249,8 +255,8 @@ async def test_second_turn_extends_checkpointed_history(seeded_session_factory):
     graph, _ = await make_graph(seeded_session_factory, intent="chitchat")
     conversation_id = await ConversationRepository(seeded_session_factory).create("u1")
     config = {"configurable": {"thread_id": str(conversation_id)}}
-    await collect(graph, turn_input(conversation_id, "u1", "hi", ""), config)
-    _, state = await collect(graph, turn_input(conversation_id, "u1", "hello again", ""), config)
+    await collect(graph, turn_input(conversation_id, "u1", "hi"), config)
+    _, state = await collect(graph, turn_input(conversation_id, "u1", "hello again"), config)
     assert [m.content for m in state["messages"] if isinstance(m, HumanMessage)] == ["hi", "hello again"]
     assert len(state["messages"]) == 4
     assert state["trace"][0] == "resolve_reference"
@@ -269,7 +275,7 @@ async def test_failed_history_write_emits_no_options(seeded_session_factory, mon
     events: list[dict] = []
     with pytest.raises(RuntimeError):
         async for part in graph.astream(
-            turn_input(conversation_id, "u1", "I want to complain", ""),
+            turn_input(conversation_id, "u1", "I want to complain"),
             config,
             stream_mode="custom",
             subgraphs=True,
