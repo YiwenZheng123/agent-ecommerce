@@ -40,6 +40,7 @@ def _confusion_table(confusion: Counter) -> list[str]:
 
 
 async def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
     settings = get_settings()
     print(f"model: {settings.llm_model}")
     gate = settings.intent_min_confidence
@@ -55,6 +56,15 @@ async def main() -> int:
     if len(cases) < MIN_TOTAL or any(counts[i] < MIN_PER_CLASS for i in INTENTS) or set(counts) - set(INTENTS):
         print(f"eval set too small or has bad labels: {len(cases)} cases, per class {dict(counts)}")
         return 1
+
+    ids = [c["id"] for c in cases]
+    keys = [(" ".join(c["message"].lower().split()), json.dumps(c["history"], ensure_ascii=False)) for c in cases]
+    dup_ids = [i for i, n in Counter(ids).items() if n > 1]
+    dup_msgs = [k[0] for k, n in Counter(keys).items() if n > 1]
+    if dup_ids or dup_msgs:
+        print(f"eval set has duplicate ids {dup_ids} or duplicate (message, history) pairs {dup_msgs}")
+        return 1
+    chinese = sum(any("一" <= ch <= "鿿" for ch in c["message"]) for c in cases)
 
     sem = asyncio.Semaphore(CONCURRENCY)
 
@@ -82,7 +92,7 @@ async def main() -> int:
         confusion[(c["expect"], got)] += 1
         raw_confusion[(c["expect"], d.intent)] += 1
         for name, lo, hi in BUCKETS:
-            if lo <= d.confidence < hi:
+            if d.error is None and lo <= d.confidence < hi:
                 bucket_n[name] += 1
                 bucket_ok[name] += d.intent == c["expect"]  # raw correctness: shows what the gate would cost
         if not ok:
@@ -108,6 +118,7 @@ async def main() -> int:
     ok = all(checks.values())
 
     print(f"\nintent accuracy (gate {gate}): {sum(hits.values())}/{total} = {accuracy:.3f}; raw (no gate) {raw_ok}/{total}")
+    print(f"Chinese share: {chinese}/{total} = {chinese / total:.0%}")
     print(f"JSON parse rate: {parse_ok}/{total} = {parse_rate:.3f}")
     for i, r in recalls.items():
         print(f"  {i:<16}recall {hits[i]}/{totals[i]} = {r:.2f}   precision {hits[i]}/{predicted[i]} = {precisions[i]:.2f}")
@@ -120,7 +131,7 @@ async def main() -> int:
     report = [
         f"# Intent eval {stamp}",
         "",
-        f"model: {settings.llm_model}  method: {settings.llm_structured_output_method}  gate: {gate}  cases: {total}",
+        f"model: {settings.llm_model}  method: {settings.llm_structured_output_method}  gate: {gate}  cases: {total}  Chinese: {chinese}/{total} = {chinese / total:.0%}",
         f"accuracy: {sum(hits.values())}/{total} = {accuracy:.3f} (raw, no gate: {raw_ok}/{total}); result: {'PASS' if ok else 'FAIL'}",
         f"JSON parse rate: {parse_ok}/{total} = {parse_rate:.3f}",
         "",
