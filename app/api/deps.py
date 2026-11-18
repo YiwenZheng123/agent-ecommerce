@@ -1,14 +1,20 @@
+import asyncio
 import logging
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
+from app.graph.agent import build_agent_graph
+from app.graph.builder import GraphDeps, build_graph
+from app.graph.intent import build_classifier
+from app.graph.runner import GraphRunner
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.mining import build_llm_extractor
 from app.knowledge.pipeline import RetrievalPipeline
@@ -145,6 +151,54 @@ def get_chat_service() -> ChatService:
             timeout=settings.kb_self_check_timeout_seconds,
         ),
     )
+
+
+def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
+    """Wire the ch05 workflow graph from settings and the process-wide singletons (loads no model eagerly)."""
+    settings = get_settings()
+    session_factory = get_session_factory()
+    registry = get_registry()
+    messages = MessageRepository(session_factory)
+    agent = build_agent_graph(
+        get_chat_model(settings, stream_usage=True),
+        registry,
+        session_factory,
+        shop_name=settings.shop_name,
+        agent_name=settings.agent_name,
+        history_token_budget=settings.history_token_budget,
+        max_results=settings.tool_max_results,
+        max_steps=settings.agent_max_steps,
+        token_budget=settings.agent_token_budget,
+    )
+    deps = GraphDeps(
+        classifier=build_classifier(
+            get_chat_model(settings, temperature=0),
+            settings.llm_structured_output_method,
+            timeout=settings.intent_timeout_seconds,
+        ),
+        pipeline=get_pipeline(),
+        agent=agent,
+        messages=messages,
+        shop_name=settings.shop_name,
+        agent_name=settings.agent_name,
+    )
+    return GraphRunner(build_graph(deps, checkpointer), registry, session_factory, messages, settings.tool_max_results)
+
+
+async def get_graph_runner(request: Request) -> GraphRunner:
+    """Built lazily on first use over the lifespan's checkpointer, then cached on app.state.
+
+    Async so the cache check runs on the event loop; the build (which may load the retrieval models when
+    KB_PRELOAD is false) runs in a thread. If two first requests race, the first stored runner wins, so
+    every request shares one runner and its per-conversation locks.
+    """
+    state = request.app.state
+    runner = getattr(state, "graph_runner", None)
+    if runner is None:
+        built = await asyncio.to_thread(build_graph_runner, state.checkpointer)
+        runner = getattr(state, "graph_runner", None) or built
+        state.graph_runner = runner
+    return runner
 
 
 async def resolve_conversation(

@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     kb_rewrite_timeout_seconds: float = Field(default=5, gt=0)
     kb_self_check_timeout_seconds: float = Field(default=10, gt=0)
     judge_model: str | None = None
+    checkpoint_db_path: str = "data/checkpoints.sqlite"
+    agent_max_steps: int = Field(default=5, ge=1)
+    agent_token_budget: int = Field(default=8000, gt=0)
+    intent_timeout_seconds: float = Field(default=8, gt=0)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

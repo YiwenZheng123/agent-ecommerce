@@ -1,16 +1,18 @@
+"""SSE contract of /api/chat/stream over a fake GraphRunner (graph behaviour: tests/graph/test_runner.py)."""
+
 import asyncio
-import json
+from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessageChunk
-from sqlalchemy import select
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from sqlalchemy.exc import OperationalError
 
+from app.api import deps
 from app.api.deps import get_conversation_repository
-from app.db.models import Message
-from app.knowledge.pipeline import Evidence, PipelineResult
+from app.graph.runner import Options
+from app.knowledge.citations import Citation
+from app.services.chat_service import Citations, TextDelta, ToolStatus
 from tests.api.conftest import parse_sse
-from tests.fakes import tool_call_chunks
 
 ERROR_TEXT = "Upstream model request failed. Please try again later."
 
@@ -34,11 +36,19 @@ def test_new_conversation_frames(env):
     ]
 
 
+def test_request_fields_reach_runner(env):
+    _post(env.client, message="Where is order 1011?", user_id="customer-a")
+    response = _post(env.client, message="And now?", conversation_id=1, user_id="customer-a")
+    assert parse_sse(response.text)[0] == ("conversation", {"conversation_id": 1})
+    assert env.runner.calls == [(1, "Where is order 1011?", "customer-a"), (1, "And now?", "customer-a")]
+
+
 def test_tool_frames_order(make_env):
     env = make_env(
-        responses=[
-            tool_call_chunks("c1", "query_order", '{"order_id": "1001"}'),
-            [AIMessageChunk(content="Shipped.")],
+        events=[
+            ToolStatus("c1", "query_order", "running", None),
+            ToolStatus("c1", "query_order", "done", True),
+            TextDelta("Shipped."),
         ]
     )
     events = parse_sse(_post(env.client).text)
@@ -48,27 +58,44 @@ def test_tool_frames_order(make_env):
     assert events[3][1] == {"delta": "Shipped."}
 
 
-def test_continue_conversation(make_env):
+def test_chat_stream_emits_citations_event(make_env):
     env = make_env(
-        responses=[
-            [AIMessageChunk(content="First answer")],
-            [AIMessageChunk(content="Second answer")],
+        events=[
+            TextDelta("Shipping is free over $50 [1]."),
+            Citations(
+                [
+                    Citation(1, 7, "Delivery", "How much does shipping cost?", "Free over $50."),
+                    Citation(2, 8, "Returns", "Can I return it?", "Within 30 days."),
+                ]
+            ),
         ]
     )
-    _post(env.client, message="My order is 1001")
-    response = _post(env.client, message="Where is it?", conversation_id=1)
-    assert response.status_code == 200
-    assert parse_sse(response.text)[0] == ("conversation", {"conversation_id": 1})
-    second_input = " ".join(str(m.content) for m in env.model.seen_inputs[1])
-    assert "My order is 1001" in second_input
-    assert "First answer" in second_input
+    events = parse_sse(_post(env.client).text)
+    assert [e for e, _ in events] == ["conversation", None, "citations", "done"]
+    assert events[2][1] == {
+        "citations": [
+            {"n": 1, "chunk_id": 7, "section_path": "Delivery", "question": "How much does shipping cost?"},
+            {"n": 2, "chunk_id": 8, "section_path": "Returns", "question": "Can I return it?"},
+        ]
+    }
+
+
+def test_stream_emits_options_before_done(make_env):
+    env = make_env(events=[TextDelta("Sorry to hear that."), Options(["human", "ticket"])])
+    events = parse_sse(_post(env.client).text)
+    assert events == [
+        ("conversation", {"conversation_id": 1}),
+        (None, {"delta": "Sorry to hear that."}),
+        ("options", {"options": ["human", "ticket"]}),
+        ("done", {"conversation_id": 1}),
+    ]
 
 
 def test_unknown_conversation_404(env):
     response = _post(env.client, conversation_id=99)
     assert response.status_code == 404
     assert response.json()["detail"] == "Conversation not found."
-    assert env.model.seen_inputs == []
+    assert env.runner.calls == []
 
 
 def test_other_users_conversation_404(env):
@@ -76,6 +103,7 @@ def test_other_users_conversation_404(env):
     response = _post(env.client, conversation_id=1, user_id="u2")
     assert response.status_code == 404
     assert response.json()["detail"] == "Conversation not found."
+    assert len(env.runner.calls) == 1
 
 
 def test_db_unavailable_503(env):
@@ -93,12 +121,14 @@ def test_db_unavailable_503(env):
 
 
 def test_upstream_failure_error_frame(make_env):
-    env = make_env(fail_on_call=0)
+    env = make_env(events=[TextDelta("Par")], fail=RuntimeError("upstream boom"))
     response = _post(env.client)
     events = parse_sse(response.text)
-    assert events[0] == ("conversation", {"conversation_id": 1})
-    assert events[-1] == ("error", {"error": ERROR_TEXT})
-    assert all(event != "done" for event, _ in events)
+    assert events == [
+        ("conversation", {"conversation_id": 1}),
+        (None, {"delta": "Par"}),
+        ("error", {"error": ERROR_TEXT}),
+    ]
     assert "upstream boom" not in response.text
 
 
@@ -117,52 +147,20 @@ def test_upstream_failure_error_frame(make_env):
 def test_validation_422(env, payload):
     response = env.client.post("/api/chat/stream", json=payload)
     assert response.status_code == 422
-    assert env.model.seen_inputs == []
+    assert env.runner.calls == []
 
 
-class StubPipeline:
-    min_rerank_score = 0.3
-
-    async def run(self, question, *, product_category=None, **kw):
-        items = [
-            Evidence(7, "Delivery", "How much does shipping cost?", "Free over $50.", "faq", "text", "general", 1.0, 0.9),
-            Evidence(8, "Returns", "Can I return it?", "Within 30 days.", "faq", "text", "general", 0.5, 0.4),
-        ]
-        return PipelineResult(question, question, question, "hybrid_rerank", "sufficient", items, 0.9)
-
-
-def test_chat_stream_emits_citations_event(make_env):
-    env = make_env(
-        responses=[
-            tool_call_chunks("c1", "query_faq", '{"question": "How much is shipping?"}'),
-            [AIMessageChunk(content="Shipping is free over $50 [1].")],
-        ],
-        knowledge=StubPipeline(),
-    )
-    events = parse_sse(_post(env.client).text)
-    assert [e for e, _ in events] == ["conversation", "tool", "tool", None, "citations", "done"]
-    assert events[4][1] == {
-        "citations": [
-            {"n": 1, "chunk_id": 7, "section_path": "Delivery", "question": "How much does shipping cost?"},
-            {"n": 2, "chunk_id": 8, "section_path": "Returns", "question": "Can I return it?"},
-        ]
-    }
-
-
-@pytest.mark.parametrize(("user_id", "found"), [("customer-a", True), ("u1", False)])
-def test_request_user_id_drives_order_ownership(make_env, user_id, found):
-    env = make_env(
-        responses=[
-            tool_call_chunks("c1", "query_order", '{"order_id": "1011"}'),
-            [AIMessageChunk(content="Ok.")],
-        ]
-    )
-    assert _post(env.client, user_id=user_id).status_code == 200
-
-    async def tool_rows():
-        async with env.session_factory() as session:
-            stmt = select(Message).where(Message.role == "tool")
-            return list((await session.execute(stmt)).scalars())
-
-    rows = asyncio.run(tool_rows())
-    assert json.loads(rows[0].content)["found"] is found
+def test_lifespan_opens_checkpointer_and_runner_is_built_once(make_env, monkeypatch, tmp_path):
+    env = make_env()
+    app = env.client.app
+    app.dependency_overrides.clear()
+    built = []
+    monkeypatch.setattr(deps, "build_graph_runner", lambda saver: built.append(saver) or object())
+    with env.client:  # runs the lifespan (KB_PRELOAD=false, cwd = tmp_path)
+        saver = app.state.checkpointer
+        assert isinstance(saver, AsyncSqliteSaver)
+        assert (tmp_path / "data" / "checkpoints.sqlite").exists()
+        request = SimpleNamespace(app=app)
+        first = asyncio.run(deps.get_graph_runner(request))
+        assert asyncio.run(deps.get_graph_runner(request)) is first
+        assert built == [saver]

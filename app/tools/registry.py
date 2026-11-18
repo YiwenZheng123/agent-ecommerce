@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 _UNKNOWN_TOOL = "Unknown tool"
 _TIMEOUT = "The lookup timed out. Please try again later."
+TIMEOUT_MESSAGE = _TIMEOUT
 _UNAVAILABLE = "The lookup service is temporarily unavailable."
+UNAVAILABLE_MESSAGE = _UNAVAILABLE
 _INTERNAL = "The lookup failed due to an internal error."
 
 
@@ -75,6 +77,10 @@ class ToolRegistry:
     @property
     def names(self) -> list[str]:
         return list(self._tools)
+
+    def get(self, name: str) -> BaseTool:
+        """The registered tool by name (read-only lookup); KeyError if it is not registered."""
+        return self._tools[name]
 
     def bind_schemas(self) -> list[BaseTool]:
         return list(self._tools.values())

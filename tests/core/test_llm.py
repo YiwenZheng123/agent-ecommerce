@@ -45,3 +45,8 @@ def test_extra_body_passthrough():
     body = {"thinking": {"type": "disabled"}}
     settings = Settings(llm_api_key="sk-test", llm_extra_body=body, _env_file=None)
     assert get_chat_model(settings).extra_body == body
+
+
+def test_stream_usage_default_off_and_passthrough():
+    assert not get_chat_model(make_settings()).stream_usage
+    assert get_chat_model(make_settings(), stream_usage=True).stream_usage is True

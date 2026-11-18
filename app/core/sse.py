@@ -36,6 +36,10 @@ def citations_event(items: list[Citation]) -> ServerSentEvent:
     )
 
 
+def options_event(options: list[str]) -> ServerSentEvent:
+    return ServerSentEvent(event="options", data={"options": options})
+
+
 def done_event(conversation_id: int) -> ServerSentEvent:
     return ServerSentEvent(event="done", data={"conversation_id": conversation_id})
 

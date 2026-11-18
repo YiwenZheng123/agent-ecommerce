@@ -24,6 +24,7 @@ from app.services.faq_turn import assess, build_follow_up, neutralize_history, r
 from app.tools.registry import ToolContext, ToolRegistry, ToolResult
 
 _INVALID_ARGS = json.dumps({"ok": False, "error": "Invalid tool arguments (not valid JSON)."})
+INVALID_ARGS = _INVALID_ARGS  # public alias, reused by the ch05 agent
 _TOO_MANY_CALLS = json.dumps({"ok": False, "error": "Too many tool calls in one turn"})
 
 

@@ -5,17 +5,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app.api.deps import get_chat_service, resolve_conversation
+from app.api.deps import get_graph_runner, resolve_conversation
 from app.core.sse import (
     citations_event,
     conversation_event,
     delta_event,
     done_event,
     error_event,
+    options_event,
     tool_event,
 )
+from app.graph.runner import GraphRunner, Options
 from app.schemas.chat import ChatRequest
-from app.services.chat_service import ChatService, Citations, TextDelta, ToolStatus
+from app.services.chat_service import Citations, TextDelta, ToolStatus
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +30,11 @@ UPSTREAM_ERROR_MESSAGE = "Upstream model request failed. Please try again later.
 async def chat_stream(
     request: ChatRequest,
     conversation_id: Annotated[int, Depends(resolve_conversation)],
-    service: Annotated[ChatService, Depends(get_chat_service)],
+    runner: Annotated[GraphRunner, Depends(get_graph_runner)],
 ) -> AsyncIterator[ServerSentEvent]:
     yield conversation_event(conversation_id)
     try:
-        async for event in service.stream_turn(
+        async for event in runner.stream_turn(
             conversation_id, request.message, user_id=request.user_id
         ):
             if isinstance(event, TextDelta):
@@ -41,6 +43,8 @@ async def chat_stream(
                 yield tool_event(event)
             elif isinstance(event, Citations):
                 yield citations_event(event.items)
+            elif isinstance(event, Options):
+                yield options_event(event.options)
     except Exception:
         logger.exception("Chat stream failed for conversation %s", conversation_id)
         yield error_event(UPSTREAM_ERROR_MESSAGE)

@@ -61,7 +61,7 @@ def renumber(tool_results: list[ToolResult]) -> tuple[list[ToolResult], list[Faq
     return out, calls, citations
 
 
-def _low_conf_reason(payload: dict) -> str:
+def low_conf_reason(payload: dict) -> str:
     question = payload.get("standard_question", "")
     score = payload.get("top_score")
     if score is None:
@@ -88,7 +88,7 @@ async def assess(
     questions: list[str] = []
     for call in faq_calls:
         if call.payload.get("evidence") == "low_confidence":
-            refused.append((call.call_id, LOW_CONF, _low_conf_reason(call.payload)))
+            refused.append((call.call_id, LOW_CONF, low_conf_reason(call.payload)))
             questions.append(call.question)
             continue
         check = checks.get(call.call_id)

@@ -9,3 +9,13 @@ class ChatRequest(BaseModel):
     message: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
     ]
+
+
+class TicketRequest(BaseModel):
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class TicketResponse(BaseModel):
+    ticket_no: str
+    ticket_type: str
+    existing: bool
