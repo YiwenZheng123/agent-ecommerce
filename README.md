@@ -124,7 +124,7 @@ Conversation mining (seed history, run mining, show staging rows), Vectorization
 **Rebuild everything**), and a search box for self-testing retrieval (the same call as `POST /api/kb/search {"query", "top_k"}`).
 The page is driven by `/api/kb/*` (`status`, `materials`, `build`, `vectorize`, `manual`, `seed-history`, `mine`, `staging`, `search`, `rebuild`).
 
-Acceptance (see `dev-notes/ch03-demo-output.txt`): asking `邮费是多少` or `How much is postage?` triggers `query_faq` and the answer
+Acceptance (see `dev-notes/ch03-demo-output.txt`): asking `邮费是多少` or `How much is postage?` is answered from the knowledge base (chapter 3: via `query_faq`; chapter 5: the `retrieve` node) and the answer
 states 4.99 USD with free delivery over 50 USD; `POST /api/kb/search {"query": "postage"}` returns the delivery-charges chunk first.
 After an interrupted rebuild or vectorize, `make kb-status` shows `pending > 0, consistent no`; one **Vectorize pending** click
 (or `make kb-vectorize`) brings it back to `pending 0, consistent yes`.
@@ -389,8 +389,6 @@ Captured output with the matching server log lines: `dev-notes/ch05-demo-output.
 - Human handoff is simulated in the front end (a timer and a canned message); nothing reaches a real agent.
 - Conversation locks are per process (an in-memory lock per conversation): with several workers, two requests for the
   same conversation can interleave.
-- The chapter 2-4 sections of `scripts/demo.ps1` still describe `query_faq` tool frames; under the workflow, knowledge
-  questions are retrieved by the `retrieve` node and stream no `tool` event.
 
 ## Run
 
@@ -443,7 +441,7 @@ It prints the raw SSE for the three acceptance phrases (uses `curl.exe`, not the
 # 1) "Where is my order 1001?" -> event: tool query_logistics running/done, then the streamed answer
 curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_logistics.json"
 
-# 2) "What is your return policy?" -> query_faq hits the "return" FAQ
+# 2) "What is your return policy?" -> node=retrieve in the server log, answer with [n] citations (no tool event)
 curl.exe -s -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" --data-binary "@scripts/payloads/chat_faq.json"
 
 # 3) "How much is postage?" -> answered from the knowledge base (4.99 USD, free over 50 USD)
