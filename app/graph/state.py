@@ -13,19 +13,23 @@ INTENTS: tuple[str, ...] = (
     "refund_return",
     "after_sales",
     "complaint",
+    "human",
     "chitchat",
+    "other",
 )
-UNKNOWN = "unknown"
+OTHER = "other"
 
+# The only intent -> exit table (spec 4.2): five exits.
 ROUTE_OF: dict[str, str] = {
     "product_inquiry": "knowledge",
-    "refund_return": "knowledge",
+    "refund_return": "refund_flow",
+    "after_sales": "refund_flow",
     "logistics": "business",
     "order": "business",
-    "after_sales": "business",
-    UNKNOWN: "business",
-    "complaint": "complaint",
-    "chitchat": "chitchat",
+    "human": "business",
+    "chitchat": "fallback_script",
+    "other": "fallback_script",
+    "complaint": "escalate",
 }
 
 
@@ -55,6 +59,7 @@ class TurnState(TypedDict):
     low_confidence: list[dict]
     intent_confidence: float | None
     intent_error: str | None
+    intent_model: str | None
     resolve_error: str | None
     history_window: list[dict]
     order_id: str | None
@@ -89,6 +94,7 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "low_confidence": [],
         "intent_confidence": None,
         "intent_error": None,
+        "intent_model": None,
         "resolve_error": None,
         "history_window": [],
         "order_id": None,
@@ -98,6 +104,10 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "refund_verdict": None,
         "refund_draft": None,
     }
+
+
+def route_by_intent(state: TurnState) -> str:
+    return ROUTE_OF[state["intent"]]
 
 
 def visit(state: TurnState, node: str) -> dict:

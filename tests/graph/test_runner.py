@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.db.models import Message
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
-from app.graph.intent import build_classifier
+from app.graph.intent import IntentDecision, build_classifier
 from app.graph.resolve import build_resolver
 from app.graph.runner import GraphRunner, Options
 from app.knowledge.citations import Citation
@@ -55,9 +55,9 @@ class RecordingClassifier:
         self.intents = list(intents)
         self.calls: list[tuple[str, str]] = []
 
-    async def __call__(self, message: str, history: str) -> str:
+    async def __call__(self, message: str, history: str) -> IntentDecision:
         self.calls.append((message, history))
-        return self.intents[min(len(self.calls), len(self.intents)) - 1]
+        return IntentDecision(self.intents[min(len(self.calls), len(self.intents)) - 1], 0.9, None, "large")
 
 
 @pytest.fixture
@@ -167,7 +167,7 @@ async def test_per_turn_fields_reset(seeded_session_factory, saver):
     state = await state_of(runner, cid)
     assert state["human_options"] == []
     assert state["ticket_draft"] is None
-    assert "complaint_reply" not in state["trace"]
+    assert "escalate" not in state["trace"]
     assert state["trace"][-1] == "log_turn"
 
 
@@ -212,11 +212,11 @@ async def test_same_conversation_turns_are_serialized(seeded_session_factory, sa
     release = asyncio.Event()
     calls: list[str] = []
 
-    async def slow_classifier(message: str, history: str) -> str:
+    async def slow_classifier(message: str, history: str) -> IntentDecision:
         calls.append(message)
         entered.set()
         await release.wait()
-        return "chitchat"
+        return IntentDecision("chitchat", 0.9, None, "large")
 
     runner, _ = await make_runner(seeded_session_factory, saver, classifier=slow_classifier)
     cid = await new_conversation(seeded_session_factory)
@@ -292,7 +292,7 @@ class JsonModeScriptedModel(ScriptedChatModel):
 
 
 async def test_runner_never_streams_internal_llm_tokens(seeded_session_factory, saver):
-    intent_model = JsonModeScriptedModel(chunks=['{"intent": "refund', '_return", "note": "INTENT_MARKER"}'])
+    intent_model = JsonModeScriptedModel(chunks=['{"intent": "refund', '_return", "confidence": 0.9, "note": "INTENT_MARKER"}'])
     resolve_model = JsonModeScriptedModel(
         chunks=['{"standard_question": "What is your return policy?", ', '"note": "RESOLVE_MARKER"}']
     )
@@ -310,7 +310,7 @@ async def test_runner_never_streams_internal_llm_tokens(seeded_session_factory, 
         seeded_session_factory,
         saver,
         resolver=build_resolver(resolve_model, "json_mode", timeout=5),
-        classifier=build_classifier(intent_model, "json_mode", timeout=5),
+        classifier=build_classifier(intent_model, "json_mode", timeout=5, min_confidence=0.6),
         model=ToolScriptedChatModel(responses=[text("You can return it [1].")]),
         pipeline=pipeline,
     )

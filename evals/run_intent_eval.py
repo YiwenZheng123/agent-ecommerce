@@ -14,7 +14,7 @@ from pathlib import Path
 from app.core.config import get_settings
 from app.core.llm import get_chat_model
 from app.graph.intent import build_classifier
-from app.graph.state import INTENTS, UNKNOWN
+from app.graph.state import INTENTS
 
 CASES = Path(__file__).parent / "intent_cases.jsonl"
 REPORTS = Path(__file__).parent / "reports"
@@ -22,7 +22,7 @@ THRESHOLD = 0.9
 MIN_PER_CLASS = 10
 MIN_TOTAL = 70
 PERFECT_RECALL = ("complaint", "chitchat")
-LABELS = (*INTENTS, UNKNOWN)
+LABELS = INTENTS
 
 
 def _confusion_table(confusion: Counter) -> list[str]:
@@ -39,6 +39,7 @@ async def main() -> int:
         get_chat_model(settings, temperature=0),
         settings.llm_structured_output_method,
         timeout=settings.intent_timeout_seconds,
+        min_confidence=settings.intent_min_confidence,
     )
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
 
@@ -52,7 +53,7 @@ async def main() -> int:
     hits: Counter = Counter()
     misses: list[str] = []
     for c in cases:
-        got = await classify(c["message"], c.get("prev_ai_message", ""))
+        got = (await classify(c["message"], "")).intent
         ok = got == c["expect"]
         totals[c["expect"]] += 1
         hits[c["expect"]] += ok

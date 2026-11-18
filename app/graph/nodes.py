@@ -9,11 +9,11 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from app.graph.intent import Classifier
-from app.graph.resolve import Resolver, history_window
-from app.graph.state import ROUTE_OF, TurnState, emit, visit
+from app.graph.resolve import Resolver, format_history, history_window
+from app.graph.state import OTHER, TurnState, emit, route_by_intent, visit
 from app.knowledge.citations import number_evidence
 from app.knowledge.pipeline import RetrievalPipeline
-from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, HUMAN_OPTIONS_ORDER, chitchat_reply
+from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, OTHER_REPLY, chitchat_reply
 from app.repositories.messages import LowConfidenceRow, MessageRepository
 from app.services.faq_turn import LOW_CONF, low_conf_reason
 
@@ -21,6 +21,8 @@ logger = logging.getLogger("app.graph")
 
 Node = Callable[..., Awaitable[dict]]
 TICKET_DESCRIPTION_MAX = 1000
+# Scripted replies offer the human / ticket pair only (the "refund" option belongs to the refund flow).
+SCRIPT_OPTIONS = ["human", "ticket"]
 # The agent subgraph's LLM node: its presence in `trace` means the turn went through `agent`.
 AGENT_MARKER = "agent_llm"
 
@@ -48,15 +50,23 @@ def make_resolve_reference(resolver: Resolver, history_turns: int) -> Node:
 def make_classify_intent(classifier: Classifier) -> Node:
     async def classify_intent(state: TurnState) -> dict:
         trace = visit(state, "classify_intent")
-        intent = await classifier(state["resolved_message"], "")
-        return {**trace, "intent": intent}
+        decision = await classifier(state["resolved_message"], format_history(state["history_window"]))
+        if decision.error is not None:
+            logger.info("intent_error=%s conversation=%s", decision.error, state["conversation_id"])
+        return {
+            **trace,
+            "intent": decision.intent,
+            "intent_confidence": decision.confidence,
+            "intent_error": decision.error,
+            "intent_model": decision.model,
+        }
 
     return classify_intent
 
 
 async def route(state: TurnState) -> dict:
     trace = visit(state, "route")
-    chosen = ROUTE_OF[state["intent"]]
+    chosen = route_by_intent(state)
     logger.info("route=%s intent=%s conversation=%s", chosen, state["intent"], state["conversation_id"])
     return {**trace, "route": chosen}
 
@@ -101,7 +111,7 @@ def _scripted(state: TurnState, node: str, reply: str, ticket_type: str | None) 
     emit({"type": "delta", "text": reply})
     update: dict[str, Any] = {**trace, "turn_messages": [*state["turn_messages"], AIMessage(reply)]}
     if ticket_type is not None:
-        update["human_options"] = list(HUMAN_OPTIONS_ORDER)
+        update["human_options"] = list(SCRIPT_OPTIONS)
         update["ticket_draft"] = {
             "ticket_type": ticket_type,
             "description": state["user_message"][:TICKET_DESCRIPTION_MAX],
@@ -109,21 +119,22 @@ def _scripted(state: TurnState, node: str, reply: str, ticket_type: str | None) 
     return update
 
 
-async def complaint_reply(state: TurnState) -> dict:
-    return _scripted(state, "complaint_reply", COMPLAINT_REPLY, "complaint")
+async def escalate(state: TurnState) -> dict:
+    return _scripted(state, "escalate", COMPLAINT_REPLY, "complaint")
 
 
 async def fallback_reply(state: TurnState) -> dict:
     return _scripted(state, "fallback_reply", FALLBACK_REPLY, "inquiry")
 
 
-def make_chitchat_reply(shop_name: str, agent_name: str) -> Node:
-    reply = chitchat_reply(shop_name, agent_name)
+def make_fallback_script(shop_name: str, agent_name: str) -> Node:
+    chitchat = chitchat_reply(shop_name, agent_name)
 
-    async def chitchat(state: TurnState) -> dict:
-        return _scripted(state, "chitchat_reply", reply, None)
+    async def fallback_script(state: TurnState) -> dict:
+        reply = OTHER_REPLY if state["intent"] == OTHER else chitchat
+        return _scripted(state, "fallback_script", reply, None)
 
-    return chitchat
+    return fallback_script
 
 
 def make_log_turn(messages: MessageRepository) -> Node:
@@ -148,10 +159,15 @@ def make_log_turn(messages: MessageRepository) -> Node:
         top_score = state["top_score"]
         # Never log user text or tool results (they may contain phone numbers).
         logger.info(
-            "turn conversation=%s intent=%s route=%s trace=%s gate=%s top_score=%s agent_steps=%s "
+            "turn conversation=%s intent=%s confidence=%s intent_error=%s resolve_error=%s intent_model=%s "
+            "route=%s trace=%s gate=%s top_score=%s agent_steps=%s "
             "agent_tokens=%s stop_reason=%s tools=%s options=%s latency_ms=%s",
             state["conversation_id"],
             state["intent"],
+            f"{state['intent_confidence']:.2f}" if state["intent_confidence"] is not None else None,
+            state["intent_error"],
+            state["resolve_error"],
+            state["intent_model"],
             state["route"],
             ">".join(trace),
             state["gate"],

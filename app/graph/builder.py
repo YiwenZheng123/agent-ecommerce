@@ -9,7 +9,7 @@ from langgraph.graph.state import CompiledStateGraph
 from app.graph import nodes
 from app.graph.intent import Classifier
 from app.graph.resolve import Resolver
-from app.graph.state import TurnState
+from app.graph.state import TurnState, route_by_intent
 from app.knowledge.pipeline import RetrievalPipeline
 from app.repositories.messages import MessageRepository
 
@@ -26,10 +26,6 @@ class GraphDeps:
     agent_name: str
 
 
-def _by_route(state: TurnState) -> str:
-    return state["route"]
-
-
 def _by_gate(state: TurnState) -> str:
     return state["gate"] or "weak"
 
@@ -43,8 +39,8 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
     graph.add_node("confidence_gate", nodes.make_confidence_gate(deps.pipeline))
     # Shared state schema: the compiled subgraph reads and writes the parent's channels directly.
     graph.add_node("agent", deps.agent)
-    graph.add_node("complaint_reply", nodes.complaint_reply)
-    graph.add_node("chitchat_reply", nodes.make_chitchat_reply(deps.shop_name, deps.agent_name))
+    graph.add_node("escalate", nodes.escalate)
+    graph.add_node("fallback_script", nodes.make_fallback_script(deps.shop_name, deps.agent_name))
     graph.add_node("fallback_reply", nodes.fallback_reply)
     graph.add_node("log_turn", nodes.make_log_turn(deps.messages))
 
@@ -53,17 +49,19 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
     graph.add_edge("classify_intent", "route")
     graph.add_conditional_edges(
         "route",
-        _by_route,
+        route_by_intent,
         {
             "knowledge": "retrieve",
+            # Interim: the refund subflow replaces this with the ch05 knowledge path in the refund-flow task.
+            "refund_flow": "retrieve",
             "business": "agent",
-            "complaint": "complaint_reply",
-            "chitchat": "chitchat_reply",
+            "escalate": "escalate",
+            "fallback_script": "fallback_script",
         },
     )
     graph.add_edge("retrieve", "confidence_gate")
     graph.add_conditional_edges("confidence_gate", _by_gate, {"strong": "agent", "weak": "fallback_reply"})
-    for node in ("agent", "complaint_reply", "chitchat_reply", "fallback_reply"):
+    for node in ("agent", "escalate", "fallback_script", "fallback_reply"):
         graph.add_edge(node, "log_turn")
     graph.add_edge("log_turn", END)
     return graph.compile(checkpointer=checkpointer)

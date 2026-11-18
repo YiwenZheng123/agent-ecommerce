@@ -182,6 +182,13 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
             get_chat_model(settings, temperature=0),
             settings.llm_structured_output_method,
             timeout=settings.intent_timeout_seconds,
+            min_confidence=settings.intent_min_confidence,
+            small_model=(
+                get_chat_model(settings, temperature=0, model=settings.intent_small_model)
+                if settings.intent_cascade_enabled and settings.intent_small_model
+                else None
+            ),
+            escalate_confidence=settings.intent_escalate_confidence,
         ),
         pipeline=get_pipeline(),
         agent=agent,

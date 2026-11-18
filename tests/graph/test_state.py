@@ -1,12 +1,14 @@
 import logging
 
+import pytest
 from langchain_core.messages import HumanMessage
 
-from app.graph.state import INTENTS, ROUTE_OF, UNKNOWN, TurnState, turn_input, visit
+from app.graph.state import INTENTS, OTHER, ROUTE_OF, TurnState, route_by_intent, turn_input, visit
 from app.prompts.scripts import (
     COMPLAINT_REPLY,
     FALLBACK_REPLY,
     HUMAN_OPTIONS_ORDER,
+    OTHER_REPLY,
     chitchat_reply,
 )
 
@@ -68,16 +70,26 @@ def test_state_has_no_reducers():
     )
 
 
-def test_route_of_covers_all_intents_and_unknown():
-    assert set(ROUTE_OF) == set(INTENTS) | {"unknown"}
-    assert UNKNOWN == "unknown"
-    for i in ("product_inquiry", "refund_return"):
-        assert ROUTE_OF[i] == "knowledge"
-    for i in ("logistics", "order", "after_sales", "unknown"):
-        assert ROUTE_OF[i] == "business"
-    assert ROUTE_OF["complaint"] == "complaint"
-    assert ROUTE_OF["chitchat"] == "chitchat"
-    assert len(INTENTS) == 7
+def test_route_of_covers_every_intent_once():
+    assert set(ROUTE_OF) == set(INTENTS)
+    assert len(INTENTS) == 9 and OTHER == "other"
+    assert set(ROUTE_OF.values()) == {"knowledge", "refund_flow", "business", "fallback_script", "escalate"}
+    assert ROUTE_OF == {
+        "product_inquiry": "knowledge",
+        "refund_return": "refund_flow",
+        "after_sales": "refund_flow",
+        "logistics": "business",
+        "order": "business",
+        "human": "business",
+        "chitchat": "fallback_script",
+        "other": "fallback_script",
+        "complaint": "escalate",
+    }
+
+
+@pytest.mark.parametrize("intent", INTENTS)
+def test_route_by_intent_reads_route_of(intent):
+    assert route_by_intent({"intent": intent}) == ROUTE_OF[intent]
 
 
 def test_visit_appends_trace_and_logs(caplog):
@@ -94,4 +106,5 @@ def test_scripts():
     assert "{" not in text
     assert COMPLAINT_REPLY.startswith("I'm really sorry")
     assert FALLBACK_REPLY.startswith("Sorry, I couldn't find")
-    assert HUMAN_OPTIONS_ORDER == ("human", "ticket")
+    assert HUMAN_OPTIONS_ORDER == ("refund", "human", "ticket")
+    assert OTHER_REPLY.startswith("Sorry, I'm not sure I understood that.")

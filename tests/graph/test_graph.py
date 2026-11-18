@@ -11,10 +11,10 @@ from app.core.config import Settings
 from app.db.models import LowConfidenceQuestion, Message, Ticket
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
-from app.graph.intent import build_classifier
-from app.graph.state import INTENTS, UNKNOWN, turn_input
+from app.graph.intent import IntentDecision, build_classifier
+from app.graph.state import INTENTS, ROUTE_OF, turn_input
 from app.knowledge.vector_store import KnowledgeUnavailableError
-from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, chitchat_reply
+from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, OTHER_REPLY, chitchat_reply
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.tools import build_registry
@@ -31,8 +31,8 @@ async def passthrough_resolver(message: str, window: list[dict]) -> tuple[str, s
 
 
 def fixed_classifier(intent: str):
-    async def classify(message: str, history: str) -> str:
-        return intent
+    async def classify(message: str, history: str) -> IntentDecision:
+        return IntentDecision(intent, 0.9, None, "large")
 
     return classify
 
@@ -97,7 +97,7 @@ def options_events(events: list[dict]) -> list[dict]:
     return [e for e in events if e["type"] == "options"]
 
 
-@pytest.mark.parametrize("intent", [*INTENTS, UNKNOWN])
+@pytest.mark.parametrize("intent", INTENTS)
 async def test_routes_each_intent(seeded_session_factory, intent):
     graph, _ = await make_graph(seeded_session_factory, intent=intent)
     _, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
@@ -105,21 +105,23 @@ async def test_routes_each_intent(seeded_session_factory, intent):
     assert trace[:3] == ["resolve_reference", "classify_intent", "route"]
     assert trace[-1] == "log_turn"
     assert state["intent"] == intent
-    if intent in ("product_inquiry", "refund_return"):
-        assert state["route"] == "knowledge"
+    assert state["route"] == ROUTE_OF[intent]
+    if state["route"] == "knowledge":
         assert "retrieve" in trace and "confidence_gate" in trace
         assert "agent_llm" in trace  # strong evidence (min score 0) -> agent subgraph
-    elif intent == "complaint":
-        assert "complaint_reply" in trace and "agent_llm" not in trace
-    elif intent == "chitchat":
-        assert "chitchat_reply" in trace and "agent_llm" not in trace
-    else:  # business, including unknown
-        assert state["route"] == "business"
+    elif state["route"] == "escalate":
+        assert "escalate" in trace and "agent_llm" not in trace
+    elif state["route"] == "fallback_script":
+        assert "fallback_script" in trace and "agent_llm" not in trace
+    elif state["route"] == "business":
         assert "agent_llm" in trace and "retrieve" not in trace and "confidence_gate" not in trace
+    else:  # refund_flow is wired to the ch05 knowledge path until the refund subflow lands
+        assert state["route"] == "refund_flow"
+        assert trace[-1] == "log_turn"
 
 
 async def test_knowledge_strong_passes_evidence_to_agent(seeded_session_factory):
-    graph, model = await make_graph(seeded_session_factory, intent="refund_return")
+    graph, model = await make_graph(seeded_session_factory, intent="product_inquiry")
     events, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
     assert state["gate"] == "strong"
     assert state["retrieval_status"] == "sufficient"
@@ -158,7 +160,7 @@ async def test_retrieval_outage_raises_and_writes_nothing(seeded_session_factory
     assert await count(seeded_session_factory, LowConfidenceQuestion) == 0
 
 
-async def test_complaint_offers_both_options_without_model(seeded_session_factory):
+async def test_escalate_offers_human_and_ticket(seeded_session_factory):
     graph, model = await make_graph(seeded_session_factory, intent="complaint")
     events, state, _ = await run_turn(graph, seeded_session_factory, "I want to complain " + "x" * 1200)
     assert count_calls(model) == 0
@@ -168,6 +170,16 @@ async def test_complaint_offers_both_options_without_model(seeded_session_factor
     assert len(state["ticket_draft"]["description"]) == 1000
     assert options_events(events) == [{"type": "options", "options": ["human", "ticket"]}]
     assert await count(seeded_session_factory, Ticket) == 0
+
+
+async def test_fallback_script_other_no_model_call(seeded_session_factory):
+    graph, model = await make_graph(seeded_session_factory, intent="other")
+    events, state, _ = await run_turn(graph, seeded_session_factory, "how old is your boss")
+    assert count_calls(model) == 0
+    assert deltas(events) == OTHER_REPLY
+    assert options_events(events) == []
+    assert state["human_options"] == [] and state["ticket_draft"] is None
+    assert state["trace"][-2:] == ["fallback_script", "log_turn"]
 
 
 async def test_chitchat_fixed_reply_without_model(seeded_session_factory):
@@ -215,8 +227,8 @@ class JsonModeScriptedModel(ScriptedChatModel):
 
 
 async def test_internal_llm_tokens_not_streamed(seeded_session_factory):
-    intent_model = JsonModeScriptedModel(chunks=['{"int', 'ent": "chi', 'tchat"}'])
-    classifier = build_classifier(intent_model, "json_mode", timeout=5)
+    intent_model = JsonModeScriptedModel(chunks=['{"int', 'ent": "chi', 'tchat", "confidence": 0.9}'])
+    classifier = build_classifier(intent_model, "json_mode", timeout=5, min_confidence=0.6)
     graph, _ = await make_graph(seeded_session_factory, classifier=classifier)
     events, state, _ = await run_turn(graph, seeded_session_factory, "hi!")
     assert intent_model.seen_inputs  # the real chain ran
@@ -232,7 +244,8 @@ async def test_summary_log_line_has_no_user_text(seeded_session_factory, caplog)
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("turn ")]
     assert len(lines) == 1
     line = lines[0]
-    for field in ("intent=complaint", "route=complaint", "trace=resolve_reference>", "gate=None",
+    for field in ("intent=complaint", "route=escalate", "trace=resolve_reference>", "gate=None",
+                  "confidence=0.90", "intent_error=None", "resolve_error=None", "intent_model=large",
                   "options=human,ticket", "latency_ms=-1", "tools=", "stop_reason=None"):
         assert field in line
     assert "13800001001" not in caplog.text and "secret" not in caplog.text
