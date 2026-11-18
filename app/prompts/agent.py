@@ -86,3 +86,58 @@ def evidence_message(standard_question: str, citations: list[dict]) -> SystemMes
         lines.append(f"Standard question: {standard_question}")
     lines.extend(f"[{c['n']}] Q: {c['question']} A: {c['answer']}" for c in citations)
     return SystemMessage("\n".join(lines))
+
+
+def standardized_message(resolved: str) -> SystemMessage:
+    """The customer's rewritten (self-contained) question; the history still holds their own words."""
+    return SystemMessage(f"Standardized question for this turn: {resolved}")
+
+
+_REFUND_WITH_ORDER = """\
+Refund decision
+The customer's question concerns this order. Order data:
+Order ID: {order_id}
+Status: {status}
+Placed: {created_at}
+Items: {items}
+Total: {total_amount}
+
+Judge whether this order can be refunded, exchanged or repaired, using only the order data above, \
+your tool results and the Knowledge evidence message.
+Eligibility rule: any request to refund or return the order under review, or any question about \
+whether it can be refunded, returned, exchanged or repaired, is an eligibility question. Decide \
+eligible or not_eligible from what you know (order status, dates, the policy's conditions and \
+exclusion lists). When the outcome would depend on a fact you do not have, judge on what you know \
+and mention the relevant conditions in your explanation instead of withholding the verdict.
+Use not_applicable only when the customer's question is not about eligibility at all (for example \
+the progress of an existing refund, how to ship an exchange back, or a repair status); then answer \
+normally with the order data and tools.
+Do not ask for the refund reason: never ask the customer why they want a refund or return. They \
+pick a reason from fixed categories in the refund form that appears when the order is eligible.
+You must call record_refund_verdict exactly once with decision eligible, not_eligible or \
+not_applicable and a one-sentence reason the customer can read. Then explain the conclusion and the \
+reason to the customer and mark policy statements with their [n] evidence numbers. Never promise a \
+refund amount or when the money will arrive."""
+
+_PICKED_NOTE = """
+The customer selected this order from their order list; it is the order under review, even if their question does not mention an order number."""
+
+_REFUND_NO_ORDER = """\
+Refund decision
+No order is under review in this conversation. Answer only the general refund, return or exchange \
+policy from the Knowledge evidence message. Do not call record_refund_verdict."""
+
+
+def refund_message(order: dict | None, picked: bool = False) -> SystemMessage:
+    """Refund-mode instructions; the order summary carries no phone number (order_summary drops it)."""
+    if order is None:
+        return SystemMessage(_REFUND_NO_ORDER)
+    items = ", ".join(f"{i['name']} x{i['quantity']}" for i in order["items"])
+    text = _REFUND_WITH_ORDER.format(
+        order_id=order["order_id"],
+        status=order["status"],
+        created_at=order["created_at"],
+        items=items,
+        total_amount=order["total_amount"],
+    )
+    return SystemMessage(text + _PICKED_NOTE if picked else text)

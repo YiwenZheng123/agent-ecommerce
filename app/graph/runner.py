@@ -9,15 +9,22 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from langchain_core.messages import AIMessage, AnyMessage
+from langchain_core.messages import AIMessage
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, StateSnapshot
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.graph.refund import PICKER_KIND
 from app.graph.state import turn_input
+from app.db.enums import TicketType
 from app.knowledge.citations import Citation
 from app.repositories.messages import MessageRepository
+from app.repositories.tickets import TicketLimitError, TicketRepository
+from app.schemas.chat import REFUND_REASONS
 from app.services.chat_service import Citations, TextDelta, ToolStatus
-from app.tools.registry import ToolContext, ToolRegistry
+from app.tools.definitions.ticket import LIMIT_MESSAGE
+from app.tools.registry import UNAVAILABLE_MESSAGE, ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +37,30 @@ class Options:
 
 
 @dataclass(frozen=True)
+class OrderPicker:
+    """The order-picker card of a turn paused at pick_order (spec 8.1); sent before `done`."""
+
+    orders: list[dict]
+    allow_policy_only: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class Paused:
+    """End-of-stream marker: the turn waits for an order selection via resume_turn."""
+
+
+class NoPendingSelection(Exception):
+    """resume_turn found no order-picker interrupt on the conversation (none, abandoned, or already resumed)."""
+
+
+class OrderNotOffered(Exception):
+    """resume_turn got an order id that the pending order picker did not offer."""
+
+
+@dataclass(frozen=True)
 class TicketOutcome:
-    """Result of the user-triggered ticket button (spec 8.4)."""
+    """Result of the user-triggered ticket or refund-ticket button (spec 8.4, 8.3)."""
 
     status: Literal["created", "no_option", "failed"]
     ticket_no: str | None = None
@@ -40,15 +69,9 @@ class TicketOutcome:
     error: str | None = None
 
 
-GraphEvent = TextDelta | ToolStatus | Citations | Options
+GraphEvent = TextDelta | ToolStatus | Citations | Options | OrderPicker | Paused
 
-
-def last_assistant_reply(messages: list[AnyMessage]) -> str:
-    """Text of the last AIMessage without tool calls (the previous turn's final reply), or ""."""
-    for message in reversed(messages):
-        if isinstance(message, AIMessage) and not message.tool_calls:
-            return message.text
-    return ""
+PICK_ORDER = "pick_order"
 
 
 def to_event(data: dict[str, Any]) -> GraphEvent | None:
@@ -63,6 +86,26 @@ def to_event(data: dict[str, Any]) -> GraphEvent | None:
     if kind == "options":
         return Options(list(data["options"]))
     return None
+
+
+def picker_of(snapshot: StateSnapshot) -> dict | None:
+    """The pending pick_order interrupt value of a checkpoint snapshot, or None."""
+    for task in snapshot.tasks:
+        if task.name != PICK_ORDER:
+            continue
+        for pending in task.interrupts:
+            if isinstance(pending.value, dict) and pending.value.get("kind") == PICKER_KIND:
+                return pending.value
+    return None
+
+
+def is_offered(picker: dict, order_id: str | None) -> bool:
+    """None (policy question only) is always allowed; an order id must be one of the offered orders."""
+    return order_id is None or order_id in {o["order_id"] for o in picker["orders"]}
+
+
+def thread_config(conversation_id: int) -> dict[str, Any]:
+    return {"configurable": {"thread_id": str(conversation_id)}}
 
 
 class GraphRunner:
@@ -82,35 +125,71 @@ class GraphRunner:
         # One lock per conversation: turns of the same thread never interleave on the checkpoint.
         self._locks: dict[int, asyncio.Lock] = {}
 
+    def _lock(self, conversation_id: int) -> asyncio.Lock:
+        return self._locks.setdefault(conversation_id, asyncio.Lock())
+
     async def stream_turn(self, conversation_id: int, message: str, *, user_id: str) -> AsyncIterator[GraphEvent]:
-        lock = self._locks.setdefault(conversation_id, asyncio.Lock())
-        async with lock:
-            config: dict[str, Any] = {
-                "configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic()}
-            }
-            snapshot = await self._graph.aget_state(config)
-            prev_ai_message = last_assistant_reply(snapshot.values.get("messages", []))
-            # New input always starts a fresh run from START, even after a failed or cancelled turn;
-            # log_turn is the only node that writes the history (resolve_reference merely initialises `messages`
-            # to [] on a first turn), so an unfinished turn leaves no history behind.
-            stream = self._graph.astream(
-                turn_input(conversation_id, user_id, message, prev_ai_message),
-                config,
-                stream_mode="custom",
-                subgraphs=True,  # the agent subgraph's events only reach the parent stream with this
-                version="v2",
-            )
-            # aclosing: a closed/cancelled consumer stops the graph run before the lock is released.
-            async with aclosing(stream):
-                async for part in stream:
-                    event = to_event(part["data"])
-                    if event is not None:
-                        yield event
+        async with self._lock(conversation_id):
+            # New input always starts a fresh run from START, even after a failed or cancelled turn or over a
+            # pending order picker (which is thereby abandoned); log_turn is the only node that writes the
+            # history (resolve_reference merely initialises `messages` to [] on a first turn), so an unfinished
+            # turn leaves no history behind.
+            async with aclosing(self._run(conversation_id, turn_input(conversation_id, user_id, message))) as events:
+                async for event in events:
+                    yield event
+
+    async def pending_picker(self, conversation_id: int) -> dict | None:
+        """The pending order-picker interrupt value, or None. A lock-free pre-check: resume_turn re-checks."""
+        return picker_of(await self._graph.aget_state(thread_config(conversation_id)))
+
+    async def resume_turn(
+        self, conversation_id: int, order_id: str | None, *, user_id: str
+    ) -> AsyncIterator[GraphEvent]:
+        """Continue a turn paused at the order picker with the user's selection (spec 8.2).
+
+        user_id is not needed here: the paused run already carries it in its state, and ownership of the
+        conversation is checked by the API before this is called.
+        """
+        async with self._lock(conversation_id):
+            # Re-read under the lock: a concurrent turn may have abandoned or resumed the picker since the
+            # API's pre-check.
+            picker = await self.pending_picker(conversation_id)
+            if picker is None:
+                raise NoPendingSelection
+            if not is_offered(picker, order_id):
+                raise OrderNotOffered
+            async with aclosing(self._run(conversation_id, Command(resume={"order_id": order_id}))) as events:
+                async for event in events:
+                    yield event
+
+    async def _run(self, conversation_id: int, graph_input: Any) -> AsyncIterator[GraphEvent]:
+        """Stream one graph run (call with the conversation lock held); ends with the picker card if it paused."""
+        config: dict[str, Any] = {
+            "configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic()}
+        }
+        stream = self._graph.astream(
+            graph_input,
+            config,
+            stream_mode="custom",
+            subgraphs=True,  # the agent subgraph's events only reach the parent stream with this
+            version="v2",
+        )
+        # aclosing: a closed/cancelled consumer stops the graph run before the lock is released.
+        async with aclosing(stream):
+            async for part in stream:
+                event = to_event(part["data"])
+                if event is not None:
+                    yield event
+        # pick_order emits nothing (it re-runs on resume): the card comes from the checkpoint.
+        picker = await self.pending_picker(conversation_id)
+        if picker is not None:
+            yield OrderPicker(list(picker["orders"]), bool(picker["allow_policy_only"]), picker["reason"])
+            yield Paused()
 
     async def create_ticket(self, conversation_id: int, user_id: str) -> TicketOutcome:
         """Create the ticket the last turn offered; the offer is consumed on success (spec 8.4)."""
-        async with self._locks.setdefault(conversation_id, asyncio.Lock()):
-            config: dict[str, Any] = {"configurable": {"thread_id": str(conversation_id)}}
+        async with self._lock(conversation_id):
+            config = thread_config(conversation_id)
             snapshot = await self._graph.aget_state(config)
             if snapshot.next:  # a turn that never finished: its offer is not in history
                 return TicketOutcome("no_option")
@@ -153,3 +232,54 @@ class GraphRunner:
             return TicketOutcome(
                 "created", ticket_no, payload["ticket_type"], existing=existing
             )
+
+    async def create_refund_ticket(self, conversation_id: int, user_id: str, reason: str, note: str) -> TicketOutcome:
+        """Create the refund ticket the last turn offered; the offer is consumed on success (spec 8.3).
+
+        user_id is not needed: ownership of the conversation is checked by the API before this is called.
+        """
+        async with self._lock(conversation_id):
+            config = thread_config(conversation_id)
+            snapshot = await self._graph.aget_state(config)
+            if snapshot.next:  # a turn that never finished: its offer is not in history
+                return TicketOutcome("no_option")
+            values = snapshot.values
+            draft = values.get("refund_draft")
+            if "refund" not in values.get("human_options", []) or draft is None:
+                return TicketOutcome("no_option")
+            order_id = draft["order_id"]
+            repo = TicketRepository(self._session_factory)
+            try:
+                record = await repo.find_pending_refund(conversation_id, order_id)
+                existing = record is not None
+                if record is None:
+                    description = f"Refund request for order {order_id}. Reason: {REFUND_REASONS[reason]}." + (
+                        f" Note: {note}" if note else ""
+                    )
+                    record = await repo.create(
+                        conversation_id, description, TicketType.after_sales, order_id=order_id, refund_reason=reason
+                    )
+            except TicketLimitError:
+                return TicketOutcome("failed", error=LIMIT_MESSAGE)
+            except (OperationalError, InterfaceError) as exc:
+                logger.error("Refund ticket lookup or creation failed with %s", type(exc).__name__)
+                return TicketOutcome("failed", error=UNAVAILABLE_MESSAGE)
+            reply = AIMessage(
+                f"Your open refund ticket {record.ticket_no} already covers order {order_id}."
+                if existing
+                else f"A refund ticket {record.ticket_no} has been submitted for order {order_id}."
+            )
+            # Same recovery rule as create_ticket: MySQL first, checkpoint after; a retry then finds the ticket.
+            try:
+                await self._messages.append_turn(conversation_id, [reply])
+                await self._graph.aupdate_state(
+                    config,
+                    {"messages": [*values.get("messages", []), reply], "human_options": [], "refund_draft": None},
+                    as_node="log_turn",
+                )
+            except Exception as exc:
+                # Class only: messages and exception text may hold user data.
+                logger.error(
+                    "Refund ticket %s created but recording it failed with %s", record.ticket_no, type(exc).__name__
+                )
+            return TicketOutcome("created", record.ticket_no, record.ticket_type.value, existing=existing)

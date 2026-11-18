@@ -40,6 +40,7 @@ class PipelineResult:
     status: Literal["sufficient", "low_confidence"]
     items: list[Evidence]
     top_score: float | None
+    queries: tuple[str, ...] = ()
 
 
 class RetrievalPipeline:
@@ -141,6 +142,53 @@ class RetrievalPipeline:
             hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._fusion_top_k)
         else:
             hits = await asyncio.to_thread(self._hybrid, standard, bm25_query, expr, self._fusion_top_k)
+        return await self._finish(question, standard, bm25_query, hits, strategy, gate)
+
+    async def run_many(
+        self,
+        standard_question: str,
+        queries: list[str],
+        *,
+        product_category: str | None = None,
+        strategy: Strategy = "hybrid_rerank",
+    ) -> PipelineResult:
+        """Retrieve for the standard question plus expanded queries, merge by chunk id (best retrieval score),
+        then rerank the union once against `standard_question`. Never rewrites; the gate is the same as run()."""
+        if strategy not in STRATEGIES:
+            raise ValueError(f"unknown strategy: {strategy!r}")
+        expr = category_filter(product_category)
+        all_queries = (standard_question, *queries)
+
+        def search(query: str) -> list[tuple[int, float]]:
+            bm25_query = self._synonyms.expand(query)
+            if strategy == "dense":
+                return self._dense(query, expr, self._fusion_top_k)
+            if strategy == "bm25":
+                return self._store.search_bm25(bm25_query, self._fusion_top_k, expr)
+            return self._hybrid(query, bm25_query, expr, self._fusion_top_k)
+
+        per_query = await asyncio.gather(*(asyncio.to_thread(search, q) for q in all_queries))
+        best: dict[int, float] = {}
+        for hits in per_query:
+            for chunk_id, score in hits:
+                best[chunk_id] = max(best.get(chunk_id, float(score)), float(score))
+        merged = sorted(best.items(), key=lambda t: t[1], reverse=True)
+        return await self._finish(
+            standard_question, standard_question, self._synonyms.expand(standard_question), merged, strategy, True,
+            all_queries,
+        )
+
+    async def _finish(
+        self,
+        raw_question: str,
+        standard: str,
+        bm25_query: str,
+        hits: list[tuple[int, float]],
+        strategy: Strategy,
+        gate: bool,
+        queries: tuple[str, ...] = (),
+    ) -> PipelineResult:
+        """Shared tail of run() / run_many(): empty-collection check, `done` filter, rerank, top_k, gate."""
         if not hits and await asyncio.to_thread(self._store.count) == 0:
             # No candidates because there is nothing to search (collection missing or empty): an outage, which
             # must not reach the low-confidence pool. Checked only on an empty result, so it costs nothing normally.
@@ -184,7 +232,8 @@ class RetrievalPipeline:
             status = "low_confidence"
         else:
             status = "sufficient"
-        return PipelineResult(question, standard, bm25_query, strategy, status, items, top_score)
+        return PipelineResult(raw_question, standard, bm25_query, strategy, status, items, top_score, queries)
+
 
     async def route_scores(
         self, question: str, *, product_category: str | None = None, rewrite: bool = True

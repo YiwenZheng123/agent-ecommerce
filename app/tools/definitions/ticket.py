@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from app.db.enums import TicketType
 from app.repositories.tickets import TicketLimitError, TicketRecord, TicketRepository
 
-_LIMIT_MESSAGE = "Daily ticket limit reached. Please try again tomorrow."
+LIMIT_MESSAGE = "Daily ticket limit reached. Please try again tomorrow."
 
 
 class CreateTicketArgs(BaseModel):
@@ -51,5 +51,5 @@ async def create_ticket(description: str, ticket_type: str, context: Any = None)
     try:
         record = await repo.create(context.conversation_id, description, kind)
     except TicketLimitError:
-        return {"ok": False, "error": _LIMIT_MESSAGE}
+        return {"ok": False, "error": LIMIT_MESSAGE}
     return _payload(record, False)

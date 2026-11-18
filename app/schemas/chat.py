@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -11,6 +11,13 @@ class ChatRequest(BaseModel):
     ]
 
 
+class ResumeRequest(BaseModel):
+    conversation_id: Annotated[int, Field(ge=1)]
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    # Required but nullable: an explicit null means policy-only; a client that drops the field gets a 422.
+    order_id: str | None = Field(pattern=r"^\d{4,12}$")
+
+
 class TicketRequest(BaseModel):
     user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
@@ -18,4 +25,25 @@ class TicketRequest(BaseModel):
 class TicketResponse(BaseModel):
     ticket_no: str
     ticket_type: str
+    existing: bool
+
+
+REFUND_REASONS: dict[str, str] = {
+    "changed_mind": "Changed my mind",
+    "defective": "Defective or damaged",
+    "wrong_item": "Wrong item or not as described",
+    "missing_parts": "Missing parts",
+    "late_delivery": "Arrived too late",
+    "other": "Other",
+}
+
+
+class RefundTicketRequest(BaseModel):
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    reason: Literal["changed_mind", "defective", "wrong_item", "missing_parts", "late_delivery", "other"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+class RefundTicketResponse(BaseModel):
+    ticket_no: str
     existing: bool

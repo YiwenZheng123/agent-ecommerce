@@ -11,10 +11,10 @@ from app.core.config import Settings
 from app.db.models import LowConfidenceQuestion, Message, Ticket
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
-from app.graph.intent import build_classifier
-from app.graph.state import INTENTS, UNKNOWN, turn_input
+from app.graph.intent import IntentDecision, build_classifier
+from app.graph.state import INTENTS, ROUTE_OF, turn_input
 from app.knowledge.vector_store import KnowledgeUnavailableError
-from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, chitchat_reply
+from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, OTHER_REPLY, chitchat_reply
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.tools import build_registry
@@ -24,13 +24,23 @@ from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, POSTAGE_ALIASES
 
 SHOP, AGENT = "Acme Store", "Ava"
 RETURNS_Q = "What is your return policy?"
+REFUND_Q = "Can order 1003 be returned?"
+REFUND_NODES = ["extract_order", "fetch_order", "expand_query", "retrieve_multi", "confidence_gate"]
+
+
+async def passthrough_resolver(message: str, window: list[dict]) -> tuple[str, str | None]:
+    return message, None
 
 
 def fixed_classifier(intent: str):
-    async def classify(message: str, prev_ai_message: str) -> str:
-        return intent
+    async def classify(message: str, history: str) -> IntentDecision:
+        return IntentDecision(intent, 0.9, None, "large")
 
     return classify
+
+
+async def no_expansion(standard_question: str, entity_hints: list[str]) -> list[str]:
+    return []
 
 
 def count_calls(model: ToolScriptedChatModel) -> int:
@@ -65,12 +75,18 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
         token_budget=100_000,
     )
     deps = GraphDeps(
+        resolver=passthrough_resolver,
+        history_turns=3,
         classifier=classifier or fixed_classifier(intent),
         pipeline=pipeline or await make_pipeline(session_factory),
         agent=agent,
         messages=MessageRepository(session_factory),
         shop_name=SHOP,
         agent_name=AGENT,
+        expander=no_expansion,
+        registry=registry,
+        session_factory=session_factory,
+        max_results=5,
     )
     return build_graph(deps, InMemorySaver()), model
 
@@ -78,7 +94,7 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
 async def run_turn(graph, session_factory, message: str) -> tuple[list[dict], dict, int]:
     conversation_id = await ConversationRepository(session_factory).create("u1")
     config: dict[str, Any] = {"configurable": {"thread_id": str(conversation_id)}}
-    events, state = await collect(graph, turn_input(conversation_id, "u1", message, ""), config)
+    events, state = await collect(graph, turn_input(conversation_id, "u1", message), config)
     return events, state, conversation_id
 
 
@@ -91,29 +107,35 @@ def options_events(events: list[dict]) -> list[dict]:
     return [e for e in events if e["type"] == "options"]
 
 
-@pytest.mark.parametrize("intent", [*INTENTS, UNKNOWN])
+@pytest.mark.parametrize("intent", INTENTS)
 async def test_routes_each_intent(seeded_session_factory, intent):
     graph, _ = await make_graph(seeded_session_factory, intent=intent)
-    _, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
+    # The refund subflow needs an order id in the message, or it pauses at the order picker.
+    message = REFUND_Q if ROUTE_OF[intent] == "refund_flow" else RETURNS_Q
+    _, state, _ = await run_turn(graph, seeded_session_factory, message)
     trace = state["trace"]
     assert trace[:3] == ["resolve_reference", "classify_intent", "route"]
     assert trace[-1] == "log_turn"
     assert state["intent"] == intent
-    if intent in ("product_inquiry", "refund_return"):
-        assert state["route"] == "knowledge"
+    assert state["route"] == ROUTE_OF[intent]
+    if state["route"] == "knowledge":
         assert "retrieve" in trace and "confidence_gate" in trace
         assert "agent_llm" in trace  # strong evidence (min score 0) -> agent subgraph
-    elif intent == "complaint":
-        assert "complaint_reply" in trace and "agent_llm" not in trace
-    elif intent == "chitchat":
-        assert "chitchat_reply" in trace and "agent_llm" not in trace
-    else:  # business, including unknown
-        assert state["route"] == "business"
+    elif state["route"] == "escalate":
+        assert "escalate" in trace and "agent_llm" not in trace
+    elif state["route"] == "fallback_script":
+        assert "fallback_script" in trace and "agent_llm" not in trace
+    elif state["route"] == "business":
         assert "agent_llm" in trace and "retrieve" not in trace and "confidence_gate" not in trace
+    else:
+        assert state["route"] == "refund_flow"
+        assert [n for n in trace if n in REFUND_NODES] == REFUND_NODES
+        assert "retrieve" not in trace and "pick_order" not in trace
+        assert trace[-3:] == ["agent_llm", "refund_options", "log_turn"]
 
 
 async def test_knowledge_strong_passes_evidence_to_agent(seeded_session_factory):
-    graph, model = await make_graph(seeded_session_factory, intent="refund_return")
+    graph, model = await make_graph(seeded_session_factory, intent="product_inquiry")
     events, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
     assert state["gate"] == "strong"
     assert state["retrieval_status"] == "sufficient"
@@ -146,13 +168,13 @@ async def test_retrieval_outage_raises_and_writes_nothing(seeded_session_factory
     pipeline = await make_pipeline(seeded_session_factory, fail=True)
     graph, model = await make_graph(seeded_session_factory, intent="refund_return", pipeline=pipeline)
     with pytest.raises(KnowledgeUnavailableError):
-        await run_turn(graph, seeded_session_factory, RETURNS_Q)
+        await run_turn(graph, seeded_session_factory, REFUND_Q)  # outage inside retrieve_multi
     assert count_calls(model) == 0
     assert await count(seeded_session_factory, Message) == 0
     assert await count(seeded_session_factory, LowConfidenceQuestion) == 0
 
 
-async def test_complaint_offers_both_options_without_model(seeded_session_factory):
+async def test_escalate_offers_human_and_ticket(seeded_session_factory):
     graph, model = await make_graph(seeded_session_factory, intent="complaint")
     events, state, _ = await run_turn(graph, seeded_session_factory, "I want to complain " + "x" * 1200)
     assert count_calls(model) == 0
@@ -162,6 +184,16 @@ async def test_complaint_offers_both_options_without_model(seeded_session_factor
     assert len(state["ticket_draft"]["description"]) == 1000
     assert options_events(events) == [{"type": "options", "options": ["human", "ticket"]}]
     assert await count(seeded_session_factory, Ticket) == 0
+
+
+async def test_fallback_script_other_no_model_call(seeded_session_factory):
+    graph, model = await make_graph(seeded_session_factory, intent="other")
+    events, state, _ = await run_turn(graph, seeded_session_factory, "how old is your boss")
+    assert count_calls(model) == 0
+    assert deltas(events) == OTHER_REPLY
+    assert options_events(events) == []
+    assert state["human_options"] == [] and state["ticket_draft"] is None
+    assert state["trace"][-2:] == ["fallback_script", "log_turn"]
 
 
 async def test_chitchat_fixed_reply_without_model(seeded_session_factory):
@@ -209,8 +241,8 @@ class JsonModeScriptedModel(ScriptedChatModel):
 
 
 async def test_internal_llm_tokens_not_streamed(seeded_session_factory):
-    intent_model = JsonModeScriptedModel(chunks=['{"int', 'ent": "chi', 'tchat"}'])
-    classifier = build_classifier(intent_model, "json_mode", timeout=5)
+    intent_model = JsonModeScriptedModel(chunks=['{"int', 'ent": "chi', 'tchat", "confidence": 0.9}'])
+    classifier = build_classifier(intent_model, "json_mode", timeout=5, min_confidence=0.6)
     graph, _ = await make_graph(seeded_session_factory, classifier=classifier)
     events, state, _ = await run_turn(graph, seeded_session_factory, "hi!")
     assert intent_model.seen_inputs  # the real chain ran
@@ -226,7 +258,8 @@ async def test_summary_log_line_has_no_user_text(seeded_session_factory, caplog)
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("turn ")]
     assert len(lines) == 1
     line = lines[0]
-    for field in ("intent=complaint", "route=complaint", "trace=resolve_reference>", "gate=None",
+    for field in ("intent=complaint", "route=escalate", "trace=resolve_reference>", "gate=None",
+                  "confidence=0.90", "intent_error=None", "resolve_error=None", "intent_model=large",
                   "options=human,ticket", "latency_ms=-1", "tools=", "stop_reason=None"):
         assert field in line
     assert "13800001001" not in caplog.text and "secret" not in caplog.text
@@ -237,9 +270,9 @@ async def test_latency_from_turn_started(seeded_session_factory, caplog):
 
     graph, _ = await make_graph(seeded_session_factory, intent="chitchat")
     conversation_id = await ConversationRepository(seeded_session_factory).create("u1")
-    config = {"configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic() - 0.05}}
+    config = {"configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic() - 0.06}}
     with caplog.at_level(logging.INFO, logger="app.graph"):
-        await collect(graph, turn_input(conversation_id, "u1", "hi", ""), config)
+        await collect(graph, turn_input(conversation_id, "u1", "hi"), config)
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("turn "))
     latency = int(line.rsplit("latency_ms=", 1)[1])
     assert latency >= 50
@@ -249,8 +282,8 @@ async def test_second_turn_extends_checkpointed_history(seeded_session_factory):
     graph, _ = await make_graph(seeded_session_factory, intent="chitchat")
     conversation_id = await ConversationRepository(seeded_session_factory).create("u1")
     config = {"configurable": {"thread_id": str(conversation_id)}}
-    await collect(graph, turn_input(conversation_id, "u1", "hi", ""), config)
-    _, state = await collect(graph, turn_input(conversation_id, "u1", "hello again", ""), config)
+    await collect(graph, turn_input(conversation_id, "u1", "hi"), config)
+    _, state = await collect(graph, turn_input(conversation_id, "u1", "hello again"), config)
     assert [m.content for m in state["messages"] if isinstance(m, HumanMessage)] == ["hi", "hello again"]
     assert len(state["messages"]) == 4
     assert state["trace"][0] == "resolve_reference"
@@ -269,7 +302,7 @@ async def test_failed_history_write_emits_no_options(seeded_session_factory, mon
     events: list[dict] = []
     with pytest.raises(RuntimeError):
         async for part in graph.astream(
-            turn_input(conversation_id, "u1", "I want to complain", ""),
+            turn_input(conversation_id, "u1", "I want to complain"),
             config,
             stream_mode="custom",
             subgraphs=True,

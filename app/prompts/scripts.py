@@ -16,7 +16,12 @@ FALLBACK_REPLY = (
     "create a ticket using the options below."
 )
 
-HUMAN_OPTIONS_ORDER = ("human", "ticket")
+OTHER_REPLY = (
+    "Sorry, I'm not sure I understood that. I can help with orders, shipping, returns "
+    "and refunds, and product questions. Could you tell me a bit more about what you need?"
+)
+
+HUMAN_OPTIONS_ORDER = ("refund", "human", "ticket")
 
 
 def chitchat_reply(shop_name: str, agent_name: str) -> str:

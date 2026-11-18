@@ -1,5 +1,6 @@
 from fastapi.sse import ServerSentEvent
 
+from app.graph.runner import OrderPicker
 from app.knowledge.citations import Citation
 from app.services.chat_service import ToolStatus
 
@@ -40,8 +41,16 @@ def options_event(options: list[str]) -> ServerSentEvent:
     return ServerSentEvent(event="options", data={"options": options})
 
 
-def done_event(conversation_id: int) -> ServerSentEvent:
-    return ServerSentEvent(event="done", data={"conversation_id": conversation_id})
+def order_picker_event(picker: OrderPicker) -> ServerSentEvent:
+    return ServerSentEvent(
+        event="order_picker",
+        data={"orders": picker.orders, "allow_policy_only": picker.allow_policy_only, "reason": picker.reason},
+    )
+
+
+def done_event(conversation_id: int, paused: bool = False) -> ServerSentEvent:
+    """`paused` tells the client the turn stopped at the order picker rather than finished."""
+    return ServerSentEvent(event="done", data={"conversation_id": conversation_id, "paused": paused})
 
 
 def error_event(message: str) -> ServerSentEvent:

@@ -9,12 +9,12 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from pydantic import BaseModel, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.graph.state import TurnState, emit, visit
 from app.memory.trimming import TokenCounter, trim_history
-from app.prompts.agent import build_agent_prompt, evidence_message
+from app.prompts.agent import build_agent_prompt, evidence_message, refund_message, standardized_message
 from app.prompts.scripts import HUMAN_OPTIONS_ORDER
 from app.services.chat_service import INVALID_ARGS, EmptyReplyError, has_tool_markup
 from app.services.faq_turn import neutralize_history
@@ -22,6 +22,8 @@ from app.tools.registry import ToolContext, ToolRegistry, ToolResult
 
 AGENT_TOOL_NAMES = ("query_order", "query_logistics", "query_product")
 OFFER_TOOL = "offer_human_options"
+VERDICT_TOOL = "record_refund_verdict"
+REFUND_ROUTE = "refund_flow"
 _UNKNOWN_TOOL = json.dumps({"ok": False, "error": "Unknown tool"})
 _OK = json.dumps({"ok": True})
 # Kept on the AIMessage only for agent_tools; langchain-openai never sends this key upstream.
@@ -58,6 +60,28 @@ def offer_human_options(options: list[str], summary: str, ticket_type: str | Non
     Call this when the customer explicitly asks for a human or a ticket, or when the tools cannot
     find what is needed and a person has to follow up. It does not transfer the customer or create
     a ticket: the customer chooses with the buttons.
+    """
+    # Bound for its schema only; agent_tools handles the call locally.
+    raise NotImplementedError
+
+
+class RefundVerdictArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # the order is never taken from the model
+
+    decision: Literal["eligible", "not_eligible", "not_applicable"] = Field(
+        description="eligible / not_eligible: whether the order can be refunded, exchanged or repaired. "
+        "not_applicable: the customer is not asking about eligibility."
+    )
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] = Field(
+        description="One sentence the customer can read explaining the decision."
+    )
+
+
+@tool(VERDICT_TOOL, args_schema=RefundVerdictArgs)
+def record_refund_verdict(decision: str, reason: str) -> dict:
+    """Record your refund decision for the order under review. Call it exactly once in refund mode.
+
+    It only records the decision for the system; it changes no order. Then explain the decision to the customer.
     """
     # Bound for its schema only; agent_tools handles the call locally.
     raise NotImplementedError
@@ -100,6 +124,9 @@ def build_agent_graph(
     tools: list[BaseTool] = [*(registry.get(name) for name in AGENT_TOOL_NAMES), offer_human_options]
     model_with_tools = model.bind_tools(tools)
     model_final = model.bind_tools(tools, tool_choice="none")
+    refund_tools = [*tools, record_refund_verdict]
+    refund_with_tools = model.bind_tools(refund_tools)
+    refund_final = model.bind_tools(refund_tools, tool_choice="none")
 
     async def agent_llm(state: TurnState) -> dict:
         trace = visit(state, "agent_llm")
@@ -112,6 +139,11 @@ def build_agent_graph(
 
         history = neutralize_history(trim_history(state["messages"], history_token_budget, token_counter))
         messages: list[BaseMessage] = [system, *history]
+        refund_mode = state["route"] == REFUND_ROUTE
+        if state["resolved_message"] and state["resolved_message"] != state["user_message"]:
+            messages.append(standardized_message(state["resolved_message"]))
+        if refund_mode:
+            messages.append(refund_message(state["order"], picked="pick_order" in state["trace"]))
         if state["citations"]:
             messages.append(evidence_message(state["standard_question"], state["citations"]))
         messages.extend(state["turn_messages"])
@@ -120,7 +152,11 @@ def build_agent_graph(
         aggregate: AIMessageChunk | None = None
         raw_calls: dict[int, dict[str, Any]] = {}
         streamed = ""
-        async for chunk in (model_final if forced else model_with_tools).astream(messages):
+        if refund_mode:
+            active = refund_final if forced else refund_with_tools
+        else:
+            active = model_final if forced else model_with_tools
+        async for chunk in active.astream(messages):
             if chunk.text:
                 # Until a tool call shows up (or always, when tool calls are ignored) this may be the answer.
                 if (forced or not raw_calls) and has_tool_markup(streamed + chunk.text):
@@ -192,6 +228,10 @@ def build_agent_graph(
                 result, offer = _offer(call_id, call["args"])
                 if offer is not None:
                     update.update(offer)
+            elif name == VERDICT_TOOL:
+                result, verdict = _verdict(call_id, call["args"], state)
+                if verdict is not None:
+                    update["refund_verdict"] = verdict
             elif name in AGENT_TOOL_NAMES:
                 result = await registry.execute(call, context)
             else:
@@ -221,3 +261,18 @@ def _offer(call_id: str, args: dict) -> tuple[ToolResult, dict | None]:
         {"ticket_type": parsed.ticket_type, "description": parsed.summary} if "ticket" in parsed.options else None
     )
     return ToolResult(call_id, OFFER_TOOL, True, _OK), {"human_options": parsed.options, "ticket_draft": draft}
+
+
+def _verdict(call_id: str, args: dict, state: TurnState) -> tuple[ToolResult, dict | None]:
+    """Validate record_refund_verdict locally; the order id comes from State, never from the model."""
+    try:
+        parsed = RefundVerdictArgs(**args)
+    except ValidationError as exc:
+        msg = "; ".join(str(err["msg"]) for err in exc.errors())
+        error = json.dumps({"ok": False, "error": f"Invalid arguments: {msg}"})
+        return ToolResult(call_id, VERDICT_TOOL, False, error), None
+    if state["route"] != REFUND_ROUTE or state["order"] is None:
+        error = json.dumps({"ok": False, "error": "No order is under review."})
+        return ToolResult(call_id, VERDICT_TOOL, False, error), None
+    verdict = {"order_id": state["order_id"], "decision": parsed.decision, "reason": parsed.reason}
+    return ToolResult(call_id, VERDICT_TOOL, True, _OK), verdict

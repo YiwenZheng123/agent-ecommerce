@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-kb-dedup demo
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-dialogue eval-expand eval-kb-dedup demo demo-ch06
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -13,6 +13,7 @@ help:
 	@echo make test-kb-real  - run the tests that need Docker MySQL, Milvus or the GPU (real knowledge-base backends)
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
+	@echo make db-migrate-ch06 - add order_id and refund_reason to tickets on the running MySQL (skips what exists)
 	@echo make kb-init-db    - create the ch03/ch04 tables and add the product_category column on the running MySQL (skips what exists)
 	@echo make kb-model      - download the BGE-M3 and bge-reranker-v2-m3 models into F:/models
 	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
@@ -29,10 +30,14 @@ help:
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
 	@echo make eval-intent  - run the intent-classification eval and write evals/reports/intent-*.md (costs API calls)
+	@echo make eval-resolve - run the coreference-resolution eval and write evals/reports/resolve-*.md (costs API calls)
+	@echo make eval-dialogue - run the multi-turn dialogue eval (resolver + classifier per turn) and write evals/reports/dialogue-*.md (costs API calls)
+	@echo make eval-expand  - compare run vs run_many on refund / after-sales RAG cases and write evals/reports/expand-*.md (needs MySQL, Milvus, GPU; costs API calls)
 	@echo make eval-rag      - run the four-strategy RAG eval and write evals/reports/rag-*.md + .json (needs MySQL, Milvus, GPU; costs API calls)
 	@echo make eval-rag-cases - validate evals/rag_cases.jsonl labels against the KB (needs MySQL)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
+	@echo make demo-ch06     - run the ch06 end-to-end demo (server must be running; optional SERVER_LOG=path to show turn log lines)
 
 dev:
 	uv run uvicorn app.main:app --reload --port $(PORT)
@@ -88,8 +93,20 @@ eval-rewrite:
 eval-intent:
 	uv run python -m evals.run_intent_eval
 
+eval-resolve:
+	uv run python -m evals.run_resolve_eval
+
+eval-dialogue:
+	uv run python -m evals.run_dialogue_eval
+
+eval-expand:
+	uv run python -m evals.run_expand_eval
+
 demo:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo.ps1
+
+db-migrate-ch06:
+	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/05_ch06_tickets.sql
 
 kb-init-db:
 	uv run python scripts/kb_init_db.py
@@ -114,3 +131,6 @@ kb-mine:
 
 kb-rebuild:
 	uv run python -m app.knowledge.cli rebuild --yes
+
+demo-ch06:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch06.ps1 $(if $(SERVER_LOG),-ServerLog $(SERVER_LOG),)

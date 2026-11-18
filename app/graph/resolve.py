@@ -1,0 +1,79 @@
+"""Coreference resolution + rewrite: history window for the prompt and the LLM resolver (spec 5)."""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from pydantic import BaseModel
+
+from app.prompts.resolve import RESOLVE_PROMPT
+from app.services.faq_turn import neutralize_history
+
+logger = logging.getLogger("app.graph")
+
+MAX_RESOLVED_CHARS = 300
+MAX_HISTORY_CHARS = 500
+NO_HISTORY = "(no earlier messages)"
+
+
+def history_window(messages: list[AnyMessage], turns: int) -> list[dict]:
+    """The last `turns` turns as [{"role", "text"}]: customer messages and final (tool-call-free) replies only.
+
+    Citation markers are stripped (neutralize_history) and every text is cut to MAX_HISTORY_CHARS.
+    """
+    kept = [
+        m
+        for m in neutralize_history(messages)
+        if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and not m.tool_calls)
+    ]
+    entries = [
+        {"role": "user" if isinstance(m, HumanMessage) else "assistant", "text": m.text[:MAX_HISTORY_CHARS]}
+        for m in kept
+    ]
+    user_at = [i for i, e in enumerate(entries) if e["role"] == "user"]
+    if turns <= 0:
+        return []
+    return entries[user_at[-turns] :] if len(user_at) > turns else entries
+
+
+def format_history(window: list[dict]) -> str:
+    if not window:
+        return NO_HISTORY
+    return "\n".join(f"{'Customer' if e['role'] == 'user' else 'Assistant'}: {e['text']}" for e in window)
+
+
+class ResolveResult(BaseModel):
+    standard_question: str
+
+
+# (message, history window) -> (resolved message, error type name or None)
+Resolver = Callable[[str, list[dict]], Awaitable[tuple[str, str | None]]]
+
+
+def build_resolver(model: BaseChatModel, method: str, *, timeout: float) -> Resolver:
+    """Never raises and never logs user text: any failure returns the original message plus the error's name."""
+    chain = RESOLVE_PROMPT | model.with_structured_output(ResolveResult, method=method)
+
+    async def resolve(message: str, window: list[dict]) -> tuple[str, str | None]:
+        try:
+            result = await asyncio.wait_for(
+                chain.ainvoke({"history": format_history(window), "message": message}), timeout=timeout
+            )
+            if not isinstance(result, ResolveResult):
+                raise TypeError(f"resolve returned {type(result).__name__}, expected ResolveResult")
+        except Exception as exc:
+            name = type(exc).__name__
+            logger.warning("coreference resolution failed (%s); using the original message", name)
+            return message, name
+        resolved = result.standard_question.strip()
+        if not resolved:
+            logger.warning("coreference resolution returned an empty result; using the original message")
+            return message, "empty"
+        if len(resolved) > MAX_RESOLVED_CHARS:
+            logger.warning("coreference resolution returned %d chars; using the original message", len(resolved))
+            return message, "too_long"
+        return resolved, None
+
+    return resolve

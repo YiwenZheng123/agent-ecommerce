@@ -11,6 +11,7 @@ from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
 
 from app.knowledge.types import PRODUCT_CATEGORIES
+from app.prompts.expand import EXPAND_PROMPT
 from app.prompts.rewrite import REWRITE_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -94,3 +95,43 @@ def build_rewriter(model: BaseChatModel, method: str, *, timeout: float) -> Rewr
         return standard
 
     return rewrite
+
+
+class ExpandResult(BaseModel):
+    queries: list[str]
+
+
+Expander = Callable[[str, list[str]], Awaitable[list[str]]]
+
+
+def build_expander(model: BaseChatModel, method: str, *, timeout: float, count: int) -> Expander:
+    """Expand a standard question into up to `count` differently-angled queries. Any failure (error, timeout,
+    wrong type, nothing usable) returns [] so the caller falls back to the standard question alone."""
+    chain = EXPAND_PROMPT | model.with_structured_output(ExpandResult, method=method)
+
+    async def expand(standard_question: str, entity_hints: list[str]) -> list[str]:
+        try:
+            result = await asyncio.wait_for(
+                chain.ainvoke(
+                    {"question": standard_question, "entities": ", ".join(entity_hints) or "none", "count": count}
+                ),
+                timeout=timeout,
+            )
+            if not isinstance(result, ExpandResult):
+                raise TypeError(f"expand returned {type(result).__name__}, expected ExpandResult")
+        except Exception as exc:
+            # Type name only: a traceback or message can carry model output derived from the user's text.
+            logger.warning("query expansion failed; using the standard question only expand_error=%s", type(exc).__name__)
+            return []
+        seen = {standard_question.strip().lower()}
+        queries: list[str] = []
+        for raw in result.queries:
+            query = raw.strip()
+            if query and query.lower() not in seen:
+                seen.add(query.lower())
+                queries.append(query)
+        if not queries:
+            logger.warning("query expansion returned no usable queries")
+        return queries[:count]
+
+    return expand

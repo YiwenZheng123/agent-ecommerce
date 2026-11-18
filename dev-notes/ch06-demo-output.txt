@@ -1,0 +1,893 @@
+# ch06 demo output — 2026-11-18, real upstream (deepseek) + MySQL + Milvus + GPU
+# Run 2 (after commit 894aa2e: refund agent must not ask the refund reason). Raw SSE stream from scripts/demo_ch06.ps1, then the server's per-turn summary log lines.
+
+=== ch06-1) Odd question: expect the fixed OTHER_REPLY and server log intent=other ===
+event: conversation
+data: {"conversation_id": 900131}
+
+data: {"delta": "Sorry, I'm not sure I understood that. I can help with orders, shipping, returns and refunds, and product questions. Could you tell me a bit more about what you need?"}
+
+event: done
+data: {"conversation_id": 900131, "paused": false}
+
+--- answer text: Sorry, I'm not sure I understood that. I can help with orders, shipping, returns and refunds, and product questions. Could you tell me a bit more about what you need?
+--- (no -ServerLog: check the server console for the 'turn conversation=900131' line)
+--- answer equals OTHER_REPLY: True
+
+=== ch06-2) Two turns, one conversation: 'What did I buy in order 1003?' then Chinese 'can this be returned?'; expect after resolve_reference: route=refund_flow, fetch_order, expand_query, retrieve_multi, agent_llm ===
+event: conversation
+data: {"conversation_id": 900132}
+
+data: {"delta": "I"}
+
+data: {"delta": "'ll"}
+
+data: {"delta": " look"}
+
+data: {"delta": " that"}
+
+data: {"delta": " up"}
+
+data: {"delta": " for"}
+
+data: {"delta": " you"}
+
+data: {"delta": "."}
+
+event: tool
+data: {"call_id": "call_00_X9sM8UkvzLx4sGiQkkHm3024", "name": "query_order", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_X9sM8UkvzLx4sGiQkkHm3024", "name": "query_order", "status": "done", "ok": true}
+
+data: {"delta": "\n\n"}
+
+data: {"delta": "Order"}
+
+data: {"delta": " "}
+
+data: {"delta": "100"}
+
+data: {"delta": "3"}
+
+data: {"delta": " ("}
+
+data: {"delta": "placed"}
+
+data: {"delta": " "}
+
+data: {"delta": "13"}
+
+data: {"delta": " Oct"}
+
+data: {"delta": " "}
+
+data: {"delta": "202"}
+
+data: {"delta": "6"}
+
+data: {"delta": ","}
+
+data: {"delta": " status"}
+
+data: {"delta": ":"}
+
+data: {"delta": " delivered"}
+
+data: {"delta": ")"}
+
+data: {"delta": " contains"}
+
+data: {"delta": ":\n\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " **"}
+
+data: {"delta": "B"}
+
+data: {"delta": "amb"}
+
+data: {"delta": "oo"}
+
+data: {"delta": " Storage"}
+
+data: {"delta": " Box"}
+
+data: {"delta": "**"}
+
+data: {"delta": " \u00d7"}
+
+data: {"delta": " "}
+
+data: {"delta": "2"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " "}
+
+data: {"delta": "197"}
+
+data: {"delta": "."}
+
+data: {"delta": "95"}
+
+data: {"delta": " each"}
+
+data: {"delta": "\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " **"}
+
+data: {"delta": "Class"}
+
+data: {"delta": "ic"}
+
+data: {"delta": " Cotton"}
+
+data: {"delta": " T"}
+
+data: {"delta": "-Sh"}
+
+data: {"delta": "irt"}
+
+data: {"delta": "**"}
+
+data: {"delta": " \u00d7"}
+
+data: {"delta": " "}
+
+data: {"delta": "3"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " "}
+
+data: {"delta": "423"}
+
+data: {"delta": "."}
+
+data: {"delta": "58"}
+
+data: {"delta": " each"}
+
+data: {"delta": "\n"}
+
+data: {"delta": "-"}
+
+data: {"delta": " **"}
+
+data: {"delta": "Adjust"}
+
+data: {"delta": "able"}
+
+data: {"delta": " Dum"}
+
+data: {"delta": "bb"}
+
+data: {"delta": "ell"}
+
+data: {"delta": " Set"}
+
+data: {"delta": "**"}
+
+data: {"delta": " \u00d7"}
+
+data: {"delta": " "}
+
+data: {"delta": "2"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " "}
+
+data: {"delta": "212"}
+
+data: {"delta": "."}
+
+data: {"delta": "20"}
+
+data: {"delta": " each"}
+
+data: {"delta": "\n\n"}
+
+data: {"delta": "Total"}
+
+data: {"delta": ":"}
+
+data: {"delta": " **"}
+
+data: {"delta": "209"}
+
+data: {"delta": "1"}
+
+data: {"delta": "."}
+
+data: {"delta": "04"}
+
+data: {"delta": "**\n\n"}
+
+data: {"delta": "Is"}
+
+data: {"delta": " there"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " you"}
+
+data: {"delta": "'d"}
+
+data: {"delta": " like"}
+
+data: {"delta": " to"}
+
+data: {"delta": " know"}
+
+data: {"delta": " about"}
+
+data: {"delta": " this"}
+
+data: {"delta": " order"}
+
+data: {"delta": "?"}
+
+event: done
+data: {"conversation_id": 900132, "paused": false}
+
+--- answer text: I'll look that up for you.
+
+Order 1003 (placed 13 Oct 2026, status: delivered) contains:
+
+- **Bamboo Storage Box** × 2 — 197.95 each
+- **Classic Cotton T-Shirt** × 3 — 423.58 each
+- **Adjustable Dumbbell Set** × 2 — 212.20 each
+
+Total: **2091.04**
+
+Is there anything else you'd like to know about this order?
+--- (no -ServerLog: check the server console for the 'turn conversation=900132' line)
+--- turn 2
+event: conversation
+data: {"conversation_id": 900132}
+
+event: tool
+data: {"call_id": "call_00_SVLGyaQOTXWWm6nGlklO4336", "name": "record_refund_verdict", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_SVLGyaQOTXWWm6nGlklO4336", "name": "record_refund_verdict", "status": "done", "ok": true}
+
+data: {"delta": "Yes"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " in"}
+
+data: {"delta": " order"}
+
+data: {"delta": " "}
+
+data: {"delta": "100"}
+
+data: {"delta": "3"}
+
+data: {"delta": " can"}
+
+data: {"delta": " be"}
+
+data: {"delta": " returned"}
+
+data: {"delta": "."}
+
+data: {"delta": " Returns"}
+
+data: {"delta": " are"}
+
+data: {"delta": " accepted"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": " days"}
+
+data: {"delta": " of"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " as"}
+
+data: {"delta": " long"}
+
+data: {"delta": " as"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " are"}
+
+data: {"delta": " unused"}
+
+data: {"delta": " and"}
+
+data: {"delta": " in"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " packaging"}
+
+data: {"delta": " ["}
+
+data: {"delta": "5"}
+
+data: {"delta": "]["}
+
+data: {"delta": "10"}
+
+data: {"delta": "],"}
+
+data: {"delta": " and"}
+
+data: {"delta": " none"}
+
+data: {"delta": " of"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " in"}
+
+data: {"delta": " your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " are"}
+
+data: {"delta": " on"}
+
+data: {"delta": " the"}
+
+data: {"delta": " final"}
+
+data: {"delta": "-s"}
+
+data: {"delta": "ale"}
+
+data: {"delta": " exclusion"}
+
+data: {"delta": " list"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]["}
+
+data: {"delta": "2"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "To"}
+
+data: {"delta": " start"}
+
+data: {"delta": ","}
+
+data: {"delta": " open"}
+
+data: {"delta": " the"}
+
+data: {"delta": " order"}
+
+data: {"delta": " details"}
+
+data: {"delta": " page"}
+
+data: {"delta": ","}
+
+data: {"delta": " choose"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " and"}
+
+data: {"delta": " a"}
+
+data: {"delta": " reason"}
+
+data: {"delta": ","}
+
+data: {"delta": " and"}
+
+data: {"delta": " a"}
+
+data: {"delta": " prep"}
+
+data: {"delta": "aid"}
+
+data: {"delta": " return"}
+
+data: {"delta": " label"}
+
+data: {"delta": " will"}
+
+data: {"delta": " be"}
+
+data: {"delta": " emailed"}
+
+data: {"delta": " to"}
+
+data: {"delta": " you"}
+
+data: {"delta": " ["}
+
+data: {"delta": "9"}
+
+data: {"delta": "]."}
+
+data: {"delta": " Ref"}
+
+data: {"delta": "unds"}
+
+data: {"delta": " go"}
+
+data: {"delta": " back"}
+
+data: {"delta": " to"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " payment"}
+
+data: {"delta": " method"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "5"}
+
+data: {"delta": " to"}
+
+data: {"delta": " "}
+
+data: {"delta": "7"}
+
+data: {"delta": " business"}
+
+data: {"delta": " days"}
+
+data: {"delta": " after"}
+
+data: {"delta": " the"}
+
+data: {"delta": " item"}
+
+data: {"delta": " is"}
+
+data: {"delta": " received"}
+
+data: {"delta": " ["}
+
+data: {"delta": "5"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "One"}
+
+data: {"delta": " note"}
+
+data: {"delta": ":"}
+
+data: {"delta": " the"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": "-day"}
+
+data: {"delta": " window"}
+
+data: {"delta": " starts"}
+
+data: {"delta": " from"}
+
+data: {"delta": " the"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": " date"}
+
+data: {"delta": ","}
+
+data: {"delta": " so"}
+
+data: {"delta": " it"}
+
+data: {"delta": "'s"}
+
+data: {"delta": " worth"}
+
+data: {"delta": " checking"}
+
+data: {"delta": " that"}
+
+data: {"delta": " date"}
+
+data: {"delta": " on"}
+
+data: {"delta": " your"}
+
+data: {"delta": " order"}
+
+data: {"delta": " details"}
+
+data: {"delta": " page"}
+
+data: {"delta": "."}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 683, "section_path": "Acme Store Returns and Refunds Policy > Items that cannot be returned", "question": "Items that cannot be returned"}, {"n": 2, "chunk_id": 684, "section_path": "Acme Store Returns and Refunds Policy > Items that cannot be returned", "question": "Items that cannot be returned"}, {"n": 3, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 4, "chunk_id": 676, "section_path": "Acme Store Returns and Refunds Policy > Item condition", "question": "Item condition"}, {"n": 5, "chunk_id": 598, "section_path": "Acme Store After-Sales Service Manual > Handling returns", "question": "Handling returns"}, {"n": 6, "chunk_id": 600, "section_path": "Acme Store After-Sales Service Manual > Order changes and cancellations", "question": "Order changes and cancellations"}, {"n": 7, "chunk_id": 672, "section_path": "Acme Store Returns and Refunds Policy > Scope of this policy", "question": "Scope of this policy"}, {"n": 8, "chunk_id": 688, "section_path": null, "question": "I got an item two weeks ago. Is it too late to return it?"}, {"n": 9, "chunk_id": 677, "section_path": "Acme Store Returns and Refunds Policy > How to start a return", "question": "How to start a return"}, {"n": 10, "chunk_id": 673, "section_path": "Acme Store Returns and Refunds Policy > Return window", "question": "Return window"}]}
+
+event: options
+data: {"options": ["refund"]}
+
+event: done
+data: {"conversation_id": 900132, "paused": false}
+
+--- answer text: Yes — the items in order 1003 can be returned. Returns are accepted within 30 days of delivery as long as the items are unused and in the original packaging [5][10], and none of the items in your order are on the final-sale exclusion list [1][2].
+
+To start, open the order details page, choose the items and a reason, and a prepaid return label will be emailed to you [9]. Refunds go back to the original payment method within 5 to 7 business days after the item is received [5].
+
+One note: the 30-day window starts from the delivery date, so it's worth checking that date on your order details page.
+--- (no -ServerLog: check the server console for the 'turn conversation=900132' line)
+
+=== ch06-3) 'I want a refund' with no order number: expect an order_picker event and done.paused=true, then POST /api/chat/resume picking order 1003 ===
+event: conversation
+data: {"conversation_id": 900133}
+
+event: order_picker
+data: {"orders": [{"order_id": "1001", "status": "in_transit", "created_at": "2026-10-29T12:52:00", "total_amount": 1448.43, "items": [{"name": "Wireless Mouse M3", "quantity": 3}]}, {"order_id": "1009", "status": "shipped", "created_at": "2026-10-24T17:50:00", "total_amount": 309.36, "items": [{"name": "Resistance Bands Set", "quantity": 1}]}, {"order_id": "1004", "status": "delivered", "created_at": "2026-10-22T17:22:00", "total_amount": 1223.4, "items": [{"name": "The Pragmatic Programmer", "quantity": 3}]}, {"order_id": "1010", "status": "cancelled", "created_at": "2026-10-14T14:49:00", "total_amount": 407.8, "items": [{"name": "The Pragmatic Programmer", "quantity": 1}]}, {"order_id": "1003", "status": "delivered", "created_at": "2026-10-13T00:53:00", "total_amount": 2091.04, "items": [{"name": "Bamboo Storage Box", "quantity": 2}, {"name": "Classic Cotton T-Shirt", "quantity": 3}, {"name": "Adjustable Dumbbell Set", "quantity": 2}]}, {"order_id": "1005", "status": "delivered", "created_at": "2026-10-10T12:12:00", "total_amount": 2086.77, "items": [{"name": "The Pragmatic Programmer", "quantity": 3}, {"name": "Mineral Sunscreen SPF 50", "quantity": 3}]}, {"order_id": "1007", "status": "paid", "created_at": "2026-10-07T19:02:00", "total_amount": 1625.88, "items": [{"name": "Webcam HD 1080p", "quantity": 3}, {"name": "Ceramic Coffee Mug Set", "quantity": 1}, {"name": "Classic Cotton T-Shirt", "quantity": 3}]}, {"order_id": "1002", "status": "cancelled", "created_at": "2026-10-05T21:22:00", "total_amount": 2128.63, "items": [{"name": "Mineral Sunscreen SPF 50", "quantity": 1}, {"name": "Classic Cotton T-Shirt", "quantity": 2}, {"name": "Noise-Cancelling Headphones", "quantity": 2}]}, {"order_id": "1008", "status": "cancelled", "created_at": "2026-10-02T22:34:00", "total_amount": 579.5, "items": [{"name": "LED Desk Lamp", "quantity": 3}, {"name": "Wireless Mouse M3", "quantity": 1}]}, {"order_id": "1006", "status": "in_transit", "created_at": "2026-10-01T07:00:00", "total_amount": 847.16, "items": [{"name": "Classic Cotton T-Shirt", "quantity": 2}]}], "allow_policy_only": true, "reason": "missing"}
+
+event: done
+data: {"conversation_id": 900133, "paused": true}
+
+--- answer text: 
+--- order_picker event: True; done.paused: True
+--- user picks order 1003: POST /api/chat/resume
+event: conversation
+data: {"conversation_id": 900133}
+
+data: {"delta": "I"}
+
+data: {"delta": " can"}
+
+data: {"delta": " help"}
+
+data: {"delta": " with"}
+
+data: {"delta": " that"}
+
+data: {"delta": "."}
+
+data: {"delta": " Let"}
+
+data: {"delta": " me"}
+
+data: {"delta": " check"}
+
+data: {"delta": " the"}
+
+data: {"delta": " order"}
+
+data: {"delta": " details"}
+
+data: {"delta": " first"}
+
+data: {"delta": "."}
+
+event: tool
+data: {"call_id": "call_00_mr0vja1yg6Moui0auEXg9725", "name": "query_order", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_mr0vja1yg6Moui0auEXg9725", "name": "query_order", "status": "done", "ok": true}
+
+event: tool
+data: {"call_id": "call_00_QJhcdedbWZ0YRFLxPq1I3692", "name": "record_refund_verdict", "status": "running", "ok": null}
+
+event: tool
+data: {"call_id": "call_00_QJhcdedbWZ0YRFLxPq1I3692", "name": "record_refund_verdict", "status": "done", "ok": true}
+
+data: {"delta": "\n\n"}
+
+data: {"delta": "Good"}
+
+data: {"delta": " news"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " this"}
+
+data: {"delta": " order"}
+
+data: {"delta": " can"}
+
+data: {"delta": " be"}
+
+data: {"delta": " returned"}
+
+data: {"delta": "."}
+
+data: {"delta": " You"}
+
+data: {"delta": " can"}
+
+data: {"delta": " return"}
+
+data: {"delta": " most"}
+
+data: {"delta": " items"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "30"}
+
+data: {"delta": " days"}
+
+data: {"delta": " of"}
+
+data: {"delta": " delivery"}
+
+data: {"delta": ","}
+
+data: {"delta": " counting"}
+
+data: {"delta": " from"}
+
+data: {"delta": " the"}
+
+data: {"delta": " day"}
+
+data: {"delta": " the"}
+
+data: {"delta": " carrier"}
+
+data: {"delta": " marks"}
+
+data: {"delta": " the"}
+
+data: {"delta": " parcel"}
+
+data: {"delta": " as"}
+
+data: {"delta": " delivered"}
+
+data: {"delta": " ["}
+
+data: {"delta": "5"}
+
+data: {"delta": "],"}
+
+data: {"delta": " as"}
+
+data: {"delta": " long"}
+
+data: {"delta": " as"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " are"}
+
+data: {"delta": " unused"}
+
+data: {"delta": " and"}
+
+data: {"delta": " in"}
+
+data: {"delta": " their"}
+
+data: {"delta": " original"}
+
+data: {"delta": " packaging"}
+
+data: {"delta": " ["}
+
+data: {"delta": "9"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "To"}
+
+data: {"delta": " start"}
+
+data: {"delta": ":"}
+
+data: {"delta": " open"}
+
+data: {"delta": " the"}
+
+data: {"delta": " order"}
+
+data: {"delta": " details"}
+
+data: {"delta": " page"}
+
+data: {"delta": ","}
+
+data: {"delta": " choose"}
+
+data: {"delta": " the"}
+
+data: {"delta": " items"}
+
+data: {"delta": " you"}
+
+data: {"delta": " want"}
+
+data: {"delta": " to"}
+
+data: {"delta": " return"}
+
+data: {"delta": " and"}
+
+data: {"delta": " select"}
+
+data: {"delta": " a"}
+
+data: {"delta": " reason"}
+
+data: {"delta": " \u2014"}
+
+data: {"delta": " we"}
+
+data: {"delta": "'ll"}
+
+data: {"delta": " email"}
+
+data: {"delta": " a"}
+
+data: {"delta": " prep"}
+
+data: {"delta": "aid"}
+
+data: {"delta": " return"}
+
+data: {"delta": " label"}
+
+data: {"delta": " within"}
+
+data: {"delta": " one"}
+
+data: {"delta": " business"}
+
+data: {"delta": " day"}
+
+data: {"delta": " ["}
+
+data: {"delta": "1"}
+
+data: {"delta": "]."}
+
+data: {"delta": " Ref"}
+
+data: {"delta": "unds"}
+
+data: {"delta": " go"}
+
+data: {"delta": " back"}
+
+data: {"delta": " to"}
+
+data: {"delta": " the"}
+
+data: {"delta": " original"}
+
+data: {"delta": " payment"}
+
+data: {"delta": " method"}
+
+data: {"delta": " within"}
+
+data: {"delta": " "}
+
+data: {"delta": "5"}
+
+data: {"delta": " to"}
+
+data: {"delta": " "}
+
+data: {"delta": "7"}
+
+data: {"delta": " business"}
+
+data: {"delta": " days"}
+
+data: {"delta": " after"}
+
+data: {"delta": " we"}
+
+data: {"delta": " receive"}
+
+data: {"delta": " the"}
+
+data: {"delta": " returned"}
+
+data: {"delta": " item"}
+
+data: {"delta": " ["}
+
+data: {"delta": "3"}
+
+data: {"delta": "].\n\n"}
+
+data: {"delta": "Would"}
+
+data: {"delta": " you"}
+
+data: {"delta": " like"}
+
+data: {"delta": " help"}
+
+data: {"delta": " with"}
+
+data: {"delta": " anything"}
+
+data: {"delta": " else"}
+
+data: {"delta": " on"}
+
+data: {"delta": " this"}
+
+data: {"delta": " return"}
+
+data: {"delta": "?"}
+
+event: citations
+data: {"citations": [{"n": 1, "chunk_id": 677, "section_path": "Acme Store Returns and Refunds Policy > How to start a return", "question": "How to start a return"}, {"n": 2, "chunk_id": 685, "section_path": "Acme Store Returns and Refunds Policy > Damaged or wrong items", "question": "Damaged or wrong items"}, {"n": 3, "chunk_id": 603, "section_path": "Shopping FAQ > Refunds > How long does a refund take?", "question": "How long does a refund take?"}, {"n": 4, "chunk_id": 679, "section_path": "Acme Store Returns and Refunds Policy > How to start a return", "question": "How to start a return"}, {"n": 5, "chunk_id": 673, "section_path": "Acme Store Returns and Refunds Policy > Return window", "question": "Return window"}, {"n": 6, "chunk_id": 597, "section_path": "Acme Store After-Sales Service Manual > Delayed or lost parcels", "question": "Delayed or lost parcels"}, {"n": 7, "chunk_id": 681, "section_path": "Acme Store Returns and Refunds Policy > Refund timing and method", "question": "Refund timing and method"}, {"n": 8, "chunk_id": 682, "section_path": "Acme Store Returns and Refunds Policy > Exchanges", "question": "Exchanges"}, {"n": 9, "chunk_id": 598, "section_path": "Acme Store After-Sales Service Manual > Handling returns", "question": "Handling returns"}, {"n": 10, "chunk_id": 680, "section_path": "Acme Store Returns and Refunds Policy > Refund timing and method", "question": "Refund timing and method"}]}
+
+event: options
+data: {"options": ["refund"]}
+
+event: done
+data: {"conversation_id": 900133, "paused": false}
+
+--- answer text: I can help with that. Let me check the order details first.
+
+Good news — this order can be returned. You can return most items within 30 days of delivery, counting from the day the carrier marks the parcel as delivered [5], as long as the items are unused and in their original packaging [9].
+
+To start: open the order details page, choose the items you want to return and select a reason — we'll email a prepaid return label within one business day [1]. Refunds go back to the original payment method within 5 to 7 business days after we receive the returned item [3].
+
+Would you like help with anything else on this return?
+--- (no -ServerLog: check the server console for the 'turn conversation=900133' line)
+
+=== ch06-4) Refund ticket (reason=defective): submitted only when the resumed turn offered the refund option ===
+--- refund option offered: POST /api/conversations/900133/refund-tickets
+{"ticket_no":"T20261118001","existing":false}
+HTTP 200
+
+===== server per-turn summary lines (logger app.graph) =====
+2026-11-18 16:54:59,119 INFO app.graph: turn conversation=900131 intent=other confidence=0.95 intent_error=None resolve_error=None intent_model=large route=fallback_script trace=resolve_reference>classify_intent>route>fallback_script>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=0 agent_tokens=0 stop_reason=None tools= options= latency_ms=1764
+2026-11-18 16:55:03,273 INFO app.graph: turn conversation=900132 intent=order confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=4163 stop_reason=answered tools=query_order options= latency_ms=4030
+2026-11-18 16:55:12,160 INFO app.graph: turn conversation=900132 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.0917 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=7288 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=8796
+2026-11-18 16:55:19,645 INFO app.graph: turn conversation=900133 intent=refund_return confidence=0.60 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=resolve_reference>classify_intent>route>extract_order>pick_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.7008 order_lookup=found queries=3 verdict=eligible agent_steps=3 agent_tokens=10278 stop_reason=answered tools=query_order,record_refund_verdict options=refund latency_ms=5828

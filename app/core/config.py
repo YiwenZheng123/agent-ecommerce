@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     agent_max_steps: int = Field(default=5, ge=1)
     agent_token_budget: int = Field(default=8000, gt=0)
     intent_timeout_seconds: float = Field(default=8, gt=0)
+    intent_min_confidence: float = Field(default=0.6, ge=0, le=1)
+    intent_cascade_enabled: bool = False
+    intent_small_model: str | None = None
+    intent_escalate_confidence: float = Field(default=0.8, ge=0, le=1)
+    resolve_timeout_seconds: float = Field(default=8, gt=0)
+    resolve_history_turns: int = Field(default=3, ge=1)
+    expand_timeout_seconds: float = Field(default=8, gt=0)
+    expand_query_count: int = Field(default=3, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

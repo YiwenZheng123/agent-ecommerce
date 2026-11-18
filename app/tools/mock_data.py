@@ -191,6 +191,12 @@ def get_order(order_id: str) -> MockOrder | None:
     return _ORDERS.get(order_id)
 
 
+def list_orders_for(user_id: str) -> list[MockOrder]:
+    """Orders the user owns (same rule as owns_order), newest first."""
+    owned = [o for o in _ORDERS.values() if owns_order(o, user_id)]
+    return sorted(owned, key=lambda o: o.created_at, reverse=True)
+
+
 def find_order_by_phone(phone: str) -> MockOrder | None:
     return next((o for o in _ORDERS.values() if o.phone == phone), None)
 

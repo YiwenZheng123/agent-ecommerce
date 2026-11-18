@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.api import deps
 from app.api.deps import get_conversation_repository
-from app.graph.runner import Options
+from app.graph.runner import OrderPicker, Options, Paused
 from app.knowledge.citations import Citation
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 from tests.api.conftest import parse_sse
@@ -32,7 +32,7 @@ def test_new_conversation_frames(env):
         ("conversation", {"conversation_id": 1}),
         (None, {"delta": "Hel"}),
         (None, {"delta": "lo"}),
-        ("done", {"conversation_id": 1}),
+        ("done", {"conversation_id": 1, "paused": False}),
     ]
 
 
@@ -87,7 +87,7 @@ def test_stream_emits_options_before_done(make_env):
         ("conversation", {"conversation_id": 1}),
         (None, {"delta": "Sorry to hear that."}),
         ("options", {"options": ["human", "ticket"]}),
-        ("done", {"conversation_id": 1}),
+        ("done", {"conversation_id": 1, "paused": False}),
     ]
 
 
@@ -164,3 +164,151 @@ def test_lifespan_opens_checkpointer_and_runner_is_built_once(make_env, monkeypa
         first = asyncio.run(deps.get_graph_runner(request))
         assert asyncio.run(deps.get_graph_runner(request)) is first
         assert built == [saver]
+
+
+# --- /api/chat/resume (spec 8.2) ---------------------------------------------------------------------------
+
+NO_PENDING = "No order selection is pending for this conversation."
+NO_ORDER = "Can I return what I bought?"
+PICKER = {
+    "kind": "order_picker",
+    "orders": [{"order_id": "1003", "status": "delivered", "created_at": "2026-11-01T10:00:00", "items": []}],
+    "allow_policy_only": True,
+    "reason": "missing",
+}
+
+
+def _resume(client, conversation_id=1, order_id="1003", user_id="u1"):
+    return client.post(
+        "/api/chat/resume",
+        json={"conversation_id": conversation_id, "user_id": user_id, "order_id": order_id},
+    )
+
+
+@pytest.fixture
+def real_env(make_env, session_factory):
+    """The API over a real GraphRunner (InMemorySaver, seeded KB): a refund turn first, then chitchat turns."""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from tests.graph.test_runner_resume import refund_runner
+
+    env = make_env()
+    runner = asyncio.run(refund_runner(session_factory, InMemorySaver(), intents=("refund_return", "chitchat")))
+    env.client.app.dependency_overrides[deps.get_graph_runner] = lambda: runner
+    env.runner = runner
+    return env
+
+
+def test_resume_sse_event_order(make_env):
+    picker = OrderPicker(PICKER["orders"], True, "missing")
+    env = make_env(events=[picker, Paused()])
+    paused = parse_sse(_post(env.client, message=NO_ORDER).text)
+    assert paused == [
+        ("conversation", {"conversation_id": 1}),
+        ("order_picker", {"orders": PICKER["orders"], "allow_policy_only": True, "reason": "missing"}),
+        ("done", {"conversation_id": 1, "paused": True}),
+    ]
+    env.runner.picker = PICKER
+    env.runner.resume_events = [TextDelta("Order 1003 "), TextDelta("can be returned."), Options(["refund", "human"])]
+    response = _resume(env.client, order_id="1003")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert parse_sse(response.text) == [
+        ("conversation", {"conversation_id": 1}),
+        (None, {"delta": "Order 1003 "}),
+        (None, {"delta": "can be returned."}),
+        ("options", {"options": ["refund", "human"]}),
+        ("done", {"conversation_id": 1, "paused": False}),
+    ]
+    assert env.runner.resume_calls == [(1, "1003", "u1")]
+
+
+def test_resume_policy_only_null_order(make_env):
+    env = make_env()
+    _post(env.client, message=NO_ORDER)
+    env.runner.picker = PICKER
+    response = _resume(env.client, order_id=None)
+    assert response.status_code == 200
+    assert env.runner.resume_calls == [(1, None, "u1")]
+
+
+def test_resume_without_pending_409(env):
+    _post(env.client)
+    response = _resume(env.client)
+    assert response.status_code == 409
+    assert response.json()["detail"] == NO_PENDING
+    assert env.runner.resume_calls == []
+
+
+def test_resume_other_users_conversation_404(env):
+    _post(env.client, user_id="u1")
+    env.runner.picker = PICKER
+    response = _resume(env.client, user_id="u2")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Conversation not found."
+    assert _resume(env.client, conversation_id=99).status_code == 404
+    assert env.runner.resume_calls == []
+
+
+def test_resume_lost_race_ends_with_error_event(make_env):
+    """The pre-check passed but another request consumed the picker before the lock was taken."""
+    from app.graph.runner import NoPendingSelection
+
+    env = make_env()
+    _post(env.client)
+    env.runner.picker = PICKER
+    env.runner.resume_fail = NoPendingSelection()
+    response = _resume(env.client)
+    assert response.status_code == 200
+    assert parse_sse(response.text) == [
+        ("conversation", {"conversation_id": 1}),
+        ("error", {"error": NO_PENDING}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"user_id": "u1", "order_id": "1003"},
+        {"conversation_id": 0, "user_id": "u1", "order_id": "1003"},
+        {"conversation_id": 1, "user_id": "   ", "order_id": "1003"},
+        {"conversation_id": 1, "user_id": "u1", "order_id": "abc"},
+        {"conversation_id": 1, "user_id": "u1", "order_id": "123"},
+        {"conversation_id": 1, "user_id": "u1", "order_id": "1" * 13},
+        {"conversation_id": 1, "user_id": "u1"},  # order_id omitted: policy-only needs an explicit null
+    ],
+)
+def test_resume_validation_422(env, payload):
+    response = env.client.post("/api/chat/resume", json=payload)
+    assert response.status_code == 422
+    assert env.runner.resume_calls == []
+
+
+def test_resume_after_new_message_is_409(real_env):
+    first = parse_sse(_post(real_env.client, message=NO_ORDER).text)
+    assert [e for e, _ in first] == ["conversation", "order_picker", "done"]
+    assert first[-1][1] == {"conversation_id": 1, "paused": True}
+    second = parse_sse(_post(real_env.client, message="hi", conversation_id=1).text)
+    assert second[-1] == ("done", {"conversation_id": 1, "paused": False})
+    response = _resume(real_env.client, order_id="1003")
+    assert response.status_code == 409
+    assert response.json()["detail"] == NO_PENDING
+
+
+def test_resume_rejects_order_not_offered(real_env):
+    events = parse_sse(_post(real_env.client, message=NO_ORDER, user_id="customer-a").text)
+    assert ("done", {"conversation_id": 1, "paused": True}) in events
+    response = _resume(real_env.client, order_id="1012", user_id="customer-a")  # 1012 belongs to customer-b
+    assert response.status_code == 422
+    snapshot = asyncio.run(real_env.runner._graph.aget_state({"configurable": {"thread_id": "1"}}))
+    assert snapshot.next == ("pick_order",)
+
+
+def test_resume_real_runner_completes_turn(real_env):
+    _post(real_env.client, message=NO_ORDER)
+    response = _resume(real_env.client, order_id="1003")
+    events = parse_sse(response.text)
+    assert events[0] == ("conversation", {"conversation_id": 1})
+    assert events[-1] == ("done", {"conversation_id": 1, "paused": False})
+    assert any(e is None for e, _ in events[1:-1])  # at least one message delta
+    assert asyncio.run(real_env.runner.pending_picker(1)) is None
