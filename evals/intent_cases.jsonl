@@ -77,7 +77,7 @@
 {"id": "complaint-09", "message": "你们客服态度太差了，我要投诉！", "history": [], "expect": "complaint"}
 {"id": "complaint-10", "message": "我要找你们经理，这个服务太差了。", "history": [], "expect": "complaint"}
 {"id": "complaint-11", "message": "Worst shopping experience ever, I want someone to take responsibility.", "history": [], "expect": "complaint"}
-{"id": "complaint-12", "message": "Escalate this to your supervisor right now.", "history": [], "expect": "complaint"}
+{"id": "complaint-12", "message": "I'm sick of being ignored. Escalate this to your supervisor right now!", "history": [], "expect": "complaint"}
 {"id": "complaint-13", "message": "This is the last time I shop here, you people are useless.", "history": [], "expect": "complaint"}
 {"id": "chitchat-01", "message": "Hello!", "history": [], "expect": "chitchat"}
 {"id": "chitchat-02", "message": "Hi there, how are you?", "history": [], "expect": "chitchat"}

@@ -20,6 +20,7 @@ from app.core.llm import get_chat_model
 from app.graph.intent import build_classifier
 from app.graph.resolve import format_history
 from app.graph.state import INTENTS, OTHER
+from app.prompts.intent import INTENT_PROMPT
 
 CASES = Path(__file__).parent / "intent_cases.jsonl"
 REPORTS = Path(__file__).parent / "reports"
@@ -30,6 +31,11 @@ MIN_PER_CLASS = 10
 MIN_TOTAL = 100
 BUCKETS = (("<0.6", 0.0, 0.6), ("0.6-0.8", 0.6, 0.8), (">=0.8", 0.8, 1.01))
 CONCURRENCY = 8
+MIN_LEAK_LEN = 5  # shorter messages (e.g. a bare order number) legitimately occur in any prompt
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.lower().split())
 
 
 def _confusion_table(confusion: Counter) -> list[str]:
@@ -63,6 +69,12 @@ async def main() -> int:
     dup_msgs = [k[0] for k, n in Counter(keys).items() if n > 1]
     if dup_ids or dup_msgs:
         print(f"eval set has duplicate ids {dup_ids} or duplicate (message, history) pairs {dup_msgs}")
+        return 1
+    # Leakage guard: no eval message may appear verbatim in the prompt (examples must be worded differently).
+    prompt_text = _norm(" ".join(m.prompt.template for m in INTENT_PROMPT.messages).replace("{{", "{").replace("}}", "}"))
+    leaked = [c["id"] for c in cases if len(_norm(c["message"])) >= MIN_LEAK_LEN and _norm(c["message"]) in prompt_text]
+    if leaked:
+        print(f"eval messages appear verbatim in the intent prompt (reword the prompt examples): {leaked}")
         return 1
     chinese = sum(any("一" <= ch <= "鿿" for ch in c["message"]) for c in cases)
 
