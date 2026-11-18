@@ -223,6 +223,40 @@
   .dialog p { margin: 0 0 16px; font-weight: 600; }
   .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+  /* Order picker (ch06): clickable order cards inside the chat stream */
+  .picker { display: grid; gap: 8px; margin-top: 8px; max-width: 520px; }
+  .picker:empty { display: none; }
+  .order-card {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    border-radius: 12px; padding: 10px 12px; font-size: 13.5px;
+  }
+  .order-card:hover:not(:disabled) { border-color: var(--accent); box-shadow: var(--shadow); }
+  .order-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .order-card .oid { font-weight: 600; }
+  .order-card .amt { font-weight: 600; text-align: right; }
+  .order-card .items { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+  .order-card .when { color: var(--muted); font-size: 12px; }
+  .order-card .st {
+    justify-self: end; font-size: 11.5px; border-radius: 999px; padding: 1px 8px;
+    background: var(--surface-2); color: var(--muted);
+  }
+  .order-card:disabled { cursor: default; opacity: .45; }
+  .order-card.picked { opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+  .order-card.picked .oid::before { content: "✓ "; color: var(--accent); }
+  .picker .policy { justify-self: start; }
+  .picker-note { font-size: 13px; color: var(--muted); }
+  .picker-note.err { color: var(--danger); }
+
+  /* Refund form dialog */
+  .dialog label { display: block; font-size: 13px; font-weight: 600; margin: 0 0 4px; }
+  .dialog select, .dialog textarea {
+    width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 7px 9px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit;
+  }
+  .dialog textarea { resize: vertical; min-height: 64px; }
+  .dialog .sub { font-weight: 400; color: var(--muted); font-size: 12.5px; margin: -10px 0 14px; }
+
   .empty { text-align: center; color: var(--muted); padding: 48px 12px 12px; }
   .empty h2 { color: var(--text); font-size: 20px; margin: 0 0 6px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
@@ -305,6 +339,8 @@
       if (saved && Array.isArray(saved.messages)) {
         for (const m of saved.messages) {
           if (m && m.optState && m.optState.ticket === "busy") delete m.optState.ticket;
+          if (m && m.optState && m.optState.refund === "busy") delete m.optState.refund;
+          if (m && m.picker && m.picker.state === "busy") m.picker.state = "expired";
         }
       }
       return saved;
@@ -389,6 +425,7 @@
     query_product: ["Searching products", "Products searched"],
     query_faq: ["Searching the help center", "Help center searched"],
     create_ticket: ["Creating a support ticket", "Support ticket created"],
+    record_refund_verdict: ["Checking refund eligibility", "Refund eligibility checked"],
   };
   function toolBadges(tools) {
     if (!tools || !tools.length) return "";
@@ -452,11 +489,13 @@
     }
     const bubble = document.createElement("div");
     bubble.className = "bubble" + (msg.error ? " error" : "");
+    const picker = document.createElement("div");
+    picker.className = "picker";
     const opts = document.createElement("div");
     opts.className = "opts";
     const meta = document.createElement("div");
     meta.className = "meta";
-    wrap.append(bubble, opts, meta);
+    wrap.append(bubble, picker, opts, meta);
     row.append(wrap);
     fillRow(row, msg);
     return row;
@@ -467,8 +506,13 @@
     if (msg.role === "user") {
       bubble.textContent = msg.text;
     } else if (msg.error) {
-      bubble.innerHTML = `${escapeHtml(msg.error)}<br><button class="btn small" type="button">Try again</button>`;
-      bubble.querySelector("button").addEventListener("click", retryLast);
+      bubble.innerHTML = escapeHtml(msg.error) + (msg.noRetry ? "" : `<br><button class="btn small" type="button">Try again</button>`);
+      bubble.querySelector("button")?.addEventListener("click", retryLast);
+    } else if (!msg.text && !msg.pending && msg.picker) {
+      // A paused turn carries no text: the question comes from the picker itself.
+      bubble.textContent = msg.picker.reason === "not_found"
+        ? "I couldn't find that order on your account. Which order is this about?"
+        : "Which order is this about? Pick one below.";
     } else if (!msg.text && msg.pending) {
       bubble.innerHTML = toolBadges(msg.tools)
         + `<span class="typing" aria-label="Ava is typing"><span></span><span></span><span></span></span>`;
@@ -476,6 +520,7 @@
       bubble.innerHTML = toolBadges(msg.tools) + renderMarkdown(msg.text, citeMap(msg));
       if (msg.pending) bubble.lastElementChild?.classList.add("cursor");
     }
+    fillPicker(row, msg);
     fillOptions(row, msg);
     const stamp = msg.pending ? "" : (msg.stopped ? "Stopped · " : "") + time(msg.ts);
     if (msg.role !== "user" && !msg.agent && !msg.pending && !msg.error && msg.text) {
@@ -485,19 +530,19 @@
     }
   }
   // Options row (spec 8.3). optState[key] is "busy" | "done" | "expired"; absent = clickable.
-  const OPT_LABELS = { human: "Talk to a human", ticket: "Create a ticket" };
+  const OPT_LABELS = { refund: "Submit a refund ticket", human: "Talk to a human", ticket: "Create a ticket" };
   function fillOptions(row, msg) {
     const box = row.querySelector(".opts");
     if (!box) return;
     box.innerHTML = "";
     if (msg.pending || msg.error || !msg.options || !msg.options.length) return;
     const st = msg.optState || {};
-    for (const key of ["human", "ticket"]) {
+    for (const key of ["refund", "human", "ticket"]) {
       if (!msg.options.includes(key)) continue;
       const b = document.createElement("button");
       b.type = "button"; b.className = "opt"; b.dataset.opt = key;
       const s = st[key];
-      b.textContent = s === "busy" ? "Creating…" : OPT_LABELS[key];
+      b.textContent = s === "busy" ? (key === "refund" ? "Submitting…" : "Creating…") : OPT_LABELS[key];
       if (s === "busy" || s === "done" || s === "expired") b.disabled = true;
       if (s === "done") { b.classList.add("done"); b.textContent = "✓ " + OPT_LABELS[key]; }
       if (s === "expired") b.title = "This option has expired";
@@ -510,16 +555,87 @@
       box.append(n);
     }
   }
-  // A new user message disables every option button that was never clicked.
+  // Order picker (ch06 spec 13). msg.picker = {orders, allow_policy_only, reason, state, picked};
+  // state: absent = clickable, "busy" while resuming, "done" after a pick, "expired" once a new message was sent.
+  const STATUS_LABELS = { paid: "Paid", shipped: "Shipped", in_transit: "In transit", delivered: "Delivered", cancelled: "Cancelled" };
+  function fillPicker(row, msg) {
+    const box = row.querySelector(".picker");
+    if (!box) return;
+    box.innerHTML = "";
+    const p = msg.picker;
+    if (!p || msg.pending || msg.error) return;
+    const locked = p.state === "busy" || p.state === "done" || p.state === "expired";
+    for (const o of p.orders || []) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "order-card"; b.dataset.order = o.order_id;
+      const items = (o.items || []).map((i) => `${i.name} ×${i.quantity}`).join(", ");
+      const when = o.created_at ? new Date(o.created_at).toLocaleDateString() : "";
+      b.innerHTML = `<span class="oid">Order ${escapeHtml(String(o.order_id))}</span>`
+        + `<span class="st">${escapeHtml(STATUS_LABELS[o.status] || String(o.status || ""))}</span>`
+        + `<span class="items">${escapeHtml(items)}</span>`
+        + `<span class="when">${escapeHtml(when)}</span>`
+        + `<span class="amt">${escapeHtml(Number(o.total_amount).toFixed(2))}</span>`;
+      b.disabled = locked;
+      if (p.state !== "expired" && p.picked === o.order_id) b.classList.add("picked");
+      box.append(b);
+    }
+    if (p.allow_policy_only) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "opt policy"; b.dataset.order = "";
+      b.textContent = p.picked === null && p.state === "done" ? "✓ Just asking about the policy" : "Just asking about the policy";
+      b.disabled = locked;
+      if (p.picked === null && p.state === "done") b.classList.add("done");
+      box.append(b);
+    }
+    const noteText = p.state === "busy" ? "One moment…"
+      : p.state === "expired" ? "This selection has expired." : (p.note || "");
+    if (noteText) {
+      const n = document.createElement("div");
+      n.className = "picker-note" + (p.noteError ? " err" : "");
+      n.textContent = noteText;
+      box.append(n);
+    }
+  }
+  // A new user message disables every option button and order picker that was never clicked.
   function expireOptions() {
     thread.querySelectorAll(".row").forEach((row) => {
       const msg = row._msg;
-      if (!msg || !msg.options) return;
+      if (!msg) return;
+      if (msg.picker && !msg.picker.state) { msg.picker.state = "expired"; fillPicker(row, msg); }
+      if (!msg.options) return;
       msg.optState = msg.optState || {};
       let changed = false;
       for (const k of msg.options) if (!msg.optState[k]) { msg.optState[k] = "expired"; changed = true; }
       if (changed) fillOptions(row, msg);
     });
+  }
+  // Clicking a card (or "just asking about the policy") resumes the paused turn; the answer streams
+  // into a fresh assistant bubble below the card.
+  async function pickOrder(row, msg, orderId) {
+    const p = msg.picker;
+    if (!p || p.state || controller || !state.conversationId) return;
+    p.state = "busy"; p.picked = orderId; p.note = null; p.noteError = false;
+    fillPicker(row, msg); save();
+    const reply = { role: "assistant", text: "", ts: Date.now(), pending: true, noRetry: true };
+    state.messages.push(reply);
+    const replyRow = messageRow(reply);
+    thread.append(replyRow);
+    scrollToBottom(true);
+    const outcome = await runStream("/api/chat/resume",
+      { conversation_id: state.conversationId, user_id: state.userId, order_id: orderId }, reply, replyRow);
+    if (outcome.httpStatus === 409 || outcome.httpStatus === 422) {
+      // Nothing was resumed: drop the empty bubble and explain on the card.
+      state.messages.splice(state.messages.indexOf(reply), 1);
+      replyRow.remove();
+      p.state = "expired";
+      p.note = outcome.httpStatus === 409
+        ? "This selection has expired. Please ask again."
+        : "That order can't be selected here. Please ask again.";
+      p.noteError = true;
+    } else {
+      p.state = "done";
+    }
+    fillPicker(row, msg); save();
   }
   function confirmTicket() {
     return new Promise((resolve) => {
@@ -582,6 +698,84 @@
     }
     save(); fillOptions(row, msg);
   }
+  // Refund form (ch06 spec 8.3): the reason comes from fixed categories, never asked in chat.
+  const REFUND_REASONS = [
+    ["changed_mind", "Changed my mind"],
+    ["defective", "Defective or damaged"],
+    ["wrong_item", "Wrong item or not as described"],
+    ["missing_parts", "Missing parts"],
+    ["late_delivery", "Arrived too late"],
+    ["other", "Other"],
+  ];
+  function refundForm() {
+    return new Promise((resolve) => {
+      const prev = document.activeElement;
+      const ov = document.createElement("div");
+      ov.className = "overlay";
+      ov.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-label="Submit a refund ticket">
+        <p>Submit a refund ticket</p>
+        <div class="sub">Our team reviews the request and follows up.</div>
+        <label for="rfReason">Reason</label>
+        <select id="rfReason" required>
+          <option value="" disabled selected>Choose a reason…</option>
+          ${REFUND_REASONS.map(([v, l]) => `<option value="${v}">${escapeHtml(l)}</option>`).join("")}
+        </select>
+        <label for="rfNote">Note <span class="sub" style="margin:0">(optional)</span></label>
+        <textarea id="rfNote" maxlength="500" placeholder="Anything we should know?"></textarea>
+        <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button>
+        <button type="submit" class="btn primary" data-a="ok" disabled>Submit</button></div></form>`;
+      const form = ov.querySelector("form"), sel = ov.querySelector("#rfReason");
+      const note = ov.querySelector("#rfNote"), ok = ov.querySelector('[data-a="ok"]');
+      sel.addEventListener("change", () => { ok.disabled = !sel.value; });
+      const finish = (v) => {
+        document.removeEventListener("keydown", onKey, true);
+        ov.remove(); prev?.focus?.(); resolve(v);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(null); }
+      };
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (sel.value) finish({ reason: sel.value, note: note.value.trim() });
+      });
+      ov.addEventListener("click", (e) => {
+        if (e.target === ov || e.target.closest("button")?.dataset.a === "cancel") finish(null);
+      });
+      document.addEventListener("keydown", onKey, true);
+      document.body.append(ov);
+      sel.focus();
+    });
+  }
+  async function submitRefund(row, msg) {
+    msg.optState = msg.optState || {};
+    if (msg.optState.refund || !state.conversationId) return;
+    const form = await refundForm();
+    if (!form) return;
+    msg.optState.refund = "busy"; msg.optNote = null; fillOptions(row, msg);
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(state.conversationId)}/refund-tickets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: state.userId, reason: form.reason, note: form.note }),
+      });
+      let data = null;
+      try { data = await res.json(); } catch {}
+      if (res.ok && data && data.ticket_no) {
+        msg.optState.refund = "done";
+        msg.optNote = { text: data.existing
+          ? `You already have an open refund ticket for this order: ${data.ticket_no}.`
+          : `Refund ticket ${data.ticket_no} submitted. Our team will follow up.` };
+      } else {
+        delete msg.optState.refund;
+        msg.optNote = { error: true, text: (data && typeof data.detail === "string" && data.detail)
+          || `Something went wrong (HTTP ${res.status}). Please try again.` };
+      }
+    } catch {
+      delete msg.optState.refund;
+      msg.optNote = { error: true, text: "Can't reach the server. Is it running?" };
+    }
+    save(); fillOptions(row, msg);
+  }
   // Pure front-end simulation: no request is sent.
   function talkToHuman(row, msg) {
     msg.optState = msg.optState || {};
@@ -597,12 +791,20 @@
     }, 1000);
   }
   thread.addEventListener("click", (e) => {
+    const pk = e.target.closest(".picker button");
+    if (pk) {
+      if (pk.disabled) return;
+      const row = pk.closest(".row"), msg = row?._msg;
+      if (msg) pickOrder(row, msg, pk.dataset.order ? pk.dataset.order : null);
+      return;
+    }
     const ob = e.target.closest(".opt");
     if (!ob || ob.disabled) return;
     const row = ob.closest(".row"), msg = row?._msg;
     if (!msg) return;
     if (ob.dataset.opt === "human") talkToHuman(row, msg);
     else if (ob.dataset.opt === "ticket") createTicket(row, msg);
+    else if (ob.dataset.opt === "refund") submitRefund(row, msg);
   });
 
   function renderAll() {
@@ -671,17 +873,26 @@
     thread.append(row);
     scrollToBottom(true);
     save();
+    await runStream("/api/chat/stream",
+      { conversation_id: state.conversationId, user_id: state.userId, message: text }, reply, row);
+  }
 
+  // Streams one SSE turn (a new message, or the resume after an order pick) into `reply`.
+  // Returns {httpStatus} for a non-2xx response so the caller can react (e.g. an expired picker).
+  async function runStream(url, body, reply, row) {
+    let httpStatus = null;
+    save();
     controller = new AbortController();
     setBusy(true);
     try {
-      const res = await fetch("/api/chat/stream", {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ conversation_id: state.conversationId, user_id: state.userId, message: text }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
       if (!res.ok) {
+        httpStatus = res.status;
         if (res.status === 404) {
           // The server no longer knows this conversation (e.g. the database was reset): start fresh.
           state.conversationId = null;
@@ -715,8 +926,15 @@
             fillRow(row, reply);
           } else if (ev.event === "options" && ev.data && Array.isArray(ev.data.options)) {
             reply.options = ev.data.options.filter((k) => k in OPT_LABELS);
+          } else if (ev.event === "order_picker" && ev.data && Array.isArray(ev.data.orders)) {
+            reply.picker = {
+              orders: ev.data.orders,
+              allow_policy_only: !!ev.data.allow_policy_only,
+              reason: ev.data.reason,
+            };
           } else if (ev.event === "done") {
             finished = true;
+            if (ev.data && ev.data.paused) reply.paused = true;
           } else if (ev.event === "error") {
             reply.error = (ev.data && ev.data.error) || "Something went wrong. Please try again.";
             finished = true;
@@ -736,7 +954,7 @@
       reply.ts = Date.now();
       // A failed or stopped turn is not stored on the server, so keep the error visible
       // but drop the partial text from the transcript to mirror server-side history.
-      if (reply.error) { reply.text = ""; reply.tools = []; reply.citations = []; reply.options = null; }
+      if (reply.error) { reply.text = ""; reply.tools = []; reply.citations = []; reply.options = null; reply.picker = null; }
       fillRow(row, reply);
       controller = null;
       setBusy(false);
@@ -744,6 +962,7 @@
       scrollToBottom(false);
       input.focus();
     }
+    return { httpStatus };
   }
 
   function retryLast() {
