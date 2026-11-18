@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-dialogue eval-expand eval-kb-dedup demo
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-dialogue eval-expand eval-kb-dedup demo demo-ch06
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -37,6 +37,7 @@ help:
 	@echo make eval-rag-cases - validate evals/rag_cases.jsonl labels against the KB (needs MySQL)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
+	@echo make demo-ch06     - run the ch06 end-to-end demo (server must be running; optional SERVER_LOG=path to show turn log lines)
 
 dev:
 	uv run uvicorn app.main:app --reload --port $(PORT)
@@ -130,3 +131,6 @@ kb-mine:
 
 kb-rebuild:
 	uv run python -m app.knowledge.cli rebuild --yes
+
+demo-ch06:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch06.ps1 $(if $(SERVER_LOG),-ServerLog $(SERVER_LOG),)
