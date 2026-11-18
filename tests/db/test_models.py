@@ -150,3 +150,28 @@ async def test_knowledge_chunk_product_category_default(session_factory):
         await session.commit()
     async with session_factory() as session:
         assert (await session.execute(select(KnowledgeChunk))).scalar_one().product_category == "general"
+
+
+async def test_ticket_refund_columns_default_to_null(session_factory):
+    from app.db.models import Ticket
+
+    async with session_factory() as session:
+        conv = Conversation(user_id="u1")
+        session.add(conv)
+        await session.flush()
+        session.add(Ticket(ticket_no="T20261118001", conversation_id=conv.id, description="d", ticket_type="售后"))
+        session.add(
+            Ticket(
+                ticket_no="T20261118002",
+                conversation_id=conv.id,
+                description="d",
+                ticket_type="售后",
+                order_id="1003",
+                refund_reason="defective",
+            )
+        )
+        await session.commit()
+    async with session_factory() as session:
+        rows = {t.ticket_no: t for t in (await session.execute(select(Ticket))).scalars()}
+    assert (rows["T20261118001"].order_id, rows["T20261118001"].refund_reason) == (None, None)
+    assert (rows["T20261118002"].order_id, rows["T20261118002"].refund_reason) == ("1003", "defective")

@@ -67,6 +67,8 @@ class Ticket(Base):
         default="待处理",
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    order_id: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    refund_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 # Index names carry a table prefix where the DDL name would clash with another table's index in SQLite

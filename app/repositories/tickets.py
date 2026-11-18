@@ -20,6 +20,8 @@ class TicketRecord:
     ticket_no: str
     ticket_type: TicketType
     status: TicketStatus
+    order_id: str | None = None
+    refund_reason: str | None = None
 
 
 def _to_record(row: Ticket) -> TicketRecord:
@@ -27,6 +29,8 @@ def _to_record(row: Ticket) -> TicketRecord:
         ticket_no=row.ticket_no,
         ticket_type=TicketType.from_db(row.ticket_type),
         status=TicketStatus.from_db(row.status),
+        order_id=row.order_id,
+        refund_reason=row.refund_reason,
     )
 
 
@@ -40,6 +44,23 @@ class TicketRepository:
             .where(
                 Ticket.conversation_id == conversation_id,
                 Ticket.ticket_type == ticket_type.to_db(),
+                Ticket.status == TicketStatus.pending.to_db(),
+                Ticket.refund_reason.is_(None),
+            )
+            .order_by(Ticket.ticket_no)
+            .limit(1)
+        )
+        async with self._session_factory() as session:
+            row = (await session.execute(stmt)).scalar_one_or_none()
+        return _to_record(row) if row else None
+
+    async def find_pending_refund(self, conversation_id: int, order_id: str) -> TicketRecord | None:
+        stmt = (
+            select(Ticket)
+            .where(
+                Ticket.conversation_id == conversation_id,
+                Ticket.order_id == order_id,
+                Ticket.refund_reason.is_not(None),
                 Ticket.status == TicketStatus.pending.to_db(),
             )
             .order_by(Ticket.ticket_no)
@@ -59,7 +80,13 @@ class TicketRepository:
         return f"{prefix}{sequence:03d}"
 
     async def _create_once(
-        self, conversation_id: int, description: str, ticket_type: TicketType, day: date
+        self,
+        conversation_id: int,
+        description: str,
+        ticket_type: TicketType,
+        day: date,
+        order_id: str | None,
+        refund_reason: str | None,
     ) -> TicketRecord:
         async with self._session_factory() as session:
             ticket_no = await self._next_ticket_no(session, day)
@@ -69,6 +96,8 @@ class TicketRepository:
                 description=description,
                 ticket_type=ticket_type.to_db(),
                 status=TicketStatus.pending.to_db(),
+                order_id=order_id,
+                refund_reason=refund_reason,
             )
             session.add(ticket)
             await session.execute(
@@ -86,10 +115,12 @@ class TicketRepository:
         ticket_type: TicketType,
         *,
         today: date | None = None,
+        order_id: str | None = None,
+        refund_reason: str | None = None,
     ) -> TicketRecord:
         """Create a ticket and escalate the conversation in one transaction; retry once on a number collision."""
         day = today or date.today()
         try:
-            return await self._create_once(conversation_id, description, ticket_type, day)
+            return await self._create_once(conversation_id, description, ticket_type, day, order_id, refund_reason)
         except IntegrityError:
-            return await self._create_once(conversation_id, description, ticket_type, day)
+            return await self._create_once(conversation_id, description, ticket_type, day, order_id, refund_reason)
