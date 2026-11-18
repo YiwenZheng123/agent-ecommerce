@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     agent_max_steps: int = Field(default=5, ge=1)
     agent_token_budget: int = Field(default=8000, gt=0)
     intent_timeout_seconds: float = Field(default=8, gt=0)
+    expand_timeout_seconds: float = Field(default=8, gt=0)
+    expand_query_count: int = Field(default=3, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
