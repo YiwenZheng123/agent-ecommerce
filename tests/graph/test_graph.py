@@ -270,7 +270,7 @@ async def test_latency_from_turn_started(seeded_session_factory, caplog):
 
     graph, _ = await make_graph(seeded_session_factory, intent="chitchat")
     conversation_id = await ConversationRepository(seeded_session_factory).create("u1")
-    config = {"configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic() - 0.05}}
+    config = {"configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic() - 0.06}}
     with caplog.at_level(logging.INFO, logger="app.graph"):
         await collect(graph, turn_input(conversation_id, "u1", "hi"), config)
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("turn "))

@@ -80,6 +80,9 @@ Write-Host ""
 
 Write-Host "=== ch06-2) Two turns, one conversation: 'What did I buy in order 1003?' then Chinese 'can this be returned?'; expect after resolve_reference: route=refund_flow, fetch_order, expand_query, retrieve_multi, agent_llm ==="
 $r1 = Invoke-Sse "/api/chat/stream" (New-Body "ch06_order_turn1.json")
+if ($null -eq $r1.ConversationId) {
+    throw "ch06-2 step 1 returned no conversation_id (is the server up and the stream well-formed?); refusing to open a new conversation for turn 2"
+}
 Show-TurnLine $r1.ConversationId
 Write-Host "--- turn 2"
 $r2 = Invoke-Sse "/api/chat/stream" (New-Body "ch06_followup.json" @{ conversation_id = $r1.ConversationId })

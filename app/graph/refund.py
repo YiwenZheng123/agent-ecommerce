@@ -29,10 +29,18 @@ FALLBACK_OPTIONS = ["human", "ticket"]
 
 
 async def extract_order(state: TurnState) -> dict:
-    """Take the first order id in the resolved question (the resolver carries ids over from history)."""
+    """Take the first order id in the resolved question, but only if the customer or the history really said it.
+
+    The resolver is an LLM: an id it wrote that appears in neither the message nor the history window it saw
+    is invented, and the shared demo orders would make a guess fetchable. Reject it and fall back to the picker."""
     trace = visit(state, "extract_order")
     match = ORDER_ID_RE.search(state["resolved_message"])
     order_id = match.group() if match else None
+    if order_id is not None:
+        seen = [state["user_message"], *(entry["text"] for entry in state["history_window"])]
+        if not any(order_id in ORDER_ID_RE.findall(text) for text in seen):
+            logger.info("order_id_rejected=1 conversation=%s", state["conversation_id"])
+            order_id = None
     return {**trace, "order_id": order_id, "order_lookup": None if order_id else "missing"}
 
 

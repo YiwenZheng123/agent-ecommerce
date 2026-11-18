@@ -143,7 +143,7 @@ def build_agent_graph(
         if state["resolved_message"] and state["resolved_message"] != state["user_message"]:
             messages.append(standardized_message(state["resolved_message"]))
         if refund_mode:
-            messages.append(refund_message(state["order"]))
+            messages.append(refund_message(state["order"], picked="pick_order" in state["trace"]))
         if state["citations"]:
             messages.append(evidence_message(state["standard_question"], state["citations"]))
         messages.extend(state["turn_messages"])

@@ -7,12 +7,16 @@ alternatives separated by "|" (any one is enough).
 - complete (already self-contained) and unresolvable (the referent is nowhere in the conversation):
   the pass criterion is that NO must_not_contain string appears (nothing invented, nothing carried over from the
   history). For these kinds a missing must_contain is only reported, not gated.
-Pass: coref accuracy >= 0.90 and zero must_not_contain hits in complete + unresolvable; otherwise exit code 1.
+Invented-number check (every kind): a 4-12 digit token in the resolved output that appears in neither the message nor
+the history text counts as invented, whatever the case's own must_not_contain list says.
+Pass: coref accuracy >= 0.90, zero must_not_contain hits in complete + unresolvable, zero invented numbers and zero
+resolver errors; otherwise exit code 1.
 Writes evals/reports/resolve-<timestamp>.md (gitignored).
 """
 
 import asyncio
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime
@@ -38,6 +42,17 @@ def _norm(text: str) -> str:
 
 def contains(text: str, needle: str) -> bool:
     return _norm(needle) in _norm(text)
+
+
+_NUMBER_RE = re.compile(r"(?<!\d)\d{4,12}(?!\d)")
+
+
+def invented_numbers(resolved: str, message: str, history: list[dict]) -> list[str]:
+    """4-12 digit tokens the resolver wrote that the customer / history never said (an order id made up)."""
+    seen = set(_NUMBER_RE.findall(message))
+    for entry in history:
+        seen.update(_NUMBER_RE.findall(entry["text"]))
+    return sorted(set(_NUMBER_RE.findall(resolved)) - seen)
 
 
 def has_all(text: str, items: list[str]) -> bool:
@@ -85,6 +100,7 @@ async def main() -> int:
     total: Counter = Counter()
     ok: Counter = Counter()
     invented = 0
+    invented_numbers_total = 0
     errors = 0
     rows: list[str] = []
     misses: list[str] = []
@@ -93,6 +109,9 @@ async def main() -> int:
         bad = forbidden_hits(resolved, c["must_not_contain"])
         have = has_all(resolved, c["must_contain"])
         passed = have and not bad if c["kind"] == "coref" else not bad
+        made_up = invented_numbers(resolved, c["message"], c["history"])
+        invented_numbers_total += bool(made_up)
+        passed = passed and not made_up
         total[c["kind"]] += 1
         ok[c["kind"]] += passed
         if c["kind"] != "coref":
@@ -103,7 +122,7 @@ async def main() -> int:
             tag = "FAIL" if not passed else "note"
             misses.append(
                 f"{c['id']} ({c['kind']}) [{tag}]: {c['message']!r} -> {resolved!r} | missing contain: {not have}, "
-                f"forbidden hit: {bad}, err {err} | history: {hist!r}"
+                f"forbidden hit: {bad}, invented numbers: {made_up}, err {err} | history: {hist!r}"
             )
             print(f"[{tag}] {misses[-1]}")
 
@@ -111,12 +130,14 @@ async def main() -> int:
     checks = {
         f"coref accuracy >= {COREF_MIN}": coref_acc >= COREF_MIN,
         "complete + unresolvable must_not_contain hits == 0": invented == 0,
+        "invented numbers (digits in neither message nor history) == 0": invented_numbers_total == 0,
+        "resolver errors == 0": errors == 0,
     }
     passed_all = all(checks.values())
     print(f"\ncases: {len(cases)} (Chinese messages {chinese}); resolver errors: {errors}")
     for k in KINDS:
         print(f"  {k:<13}{ok[k]}/{total[k]} = {ok[k] / total[k]:.2f}")
-    print(f"  invented/carried-over cases (complete + unresolvable): {invented}")
+    print(f"  invented/carried-over cases (complete + unresolvable): {invented}; invented-number cases: {invented_numbers_total}")
     for name, p in checks.items():
         print(f"  [{'ok' if p else 'FAIL'}] {name}")
     print("RESULT:", "PASS" if passed_all else "FAIL")

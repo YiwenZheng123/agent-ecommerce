@@ -5,8 +5,9 @@ Each turn is run independently with the annotated earlier turns (user + assistan
 the production `history_window` (RESOLVE_HISTORY_TURNS), then resolver -> classifier exactly as the graph does
 (the classifier gets the resolved message and the formatted window; the production INTENT_MIN_CONFIDENCE gate
 applies). The Agent is not called.
-A turn passes when the gated intent equals `expect_intent` and the resolved message contains every `must_contain`
-item (case-insensitive substring; "a|b" means either). Pass: every turn of every dialogue (100%); otherwise exit 1.
+A turn passes when the gated intent equals `expect_intent`, the resolved message contains every `must_contain`
+item (case-insensitive substring; "a|b" means either) and contains no invented number (a 4-12 digit token in neither
+the message nor the window). Pass: every turn of every dialogue (100%) and zero resolver errors; otherwise exit 1.
 Writes evals/reports/dialogue-<timestamp>.md (gitignored).
 """
 
@@ -25,7 +26,7 @@ from app.graph.resolve import build_resolver, format_history, history_window
 from app.graph.state import INTENTS, OTHER
 from app.prompts.intent import INTENT_PROMPT
 from app.prompts.resolve import RESOLVE_PROMPT
-from evals.run_resolve_eval import has_all
+from evals.run_resolve_eval import has_all, invented_numbers
 
 CASES = Path(__file__).parent / "dialogue_cases.jsonl"
 REPORTS = Path(__file__).parent / "reports"
@@ -106,6 +107,7 @@ async def main() -> int:
     results = await asyncio.gather(*(run_turn(d, n) for d, n in jobs))
 
     turns_ok = 0
+    errors = 0
     rows: list[str] = []
     misses: list[str] = []
     per_dialogue: dict[str, list[int]] = {d["id"]: [0, 0] for d in dialogues}
@@ -114,7 +116,12 @@ async def main() -> int:
         got = decision.intent if decision.error is None else OTHER
         intent_ok = got == t["expect_intent"]
         contain_ok = has_all(resolved, t["must_contain"])
-        ok = intent_ok and contain_ok
+        errors += err is not None
+        earlier = []
+        for prev in d["turns"][:n]:
+            earlier += [HumanMessage(prev["user"]), AIMessage(prev["assistant"])]
+        made_up = invented_numbers(resolved, t["user"], history_window(earlier, settings.resolve_history_turns))
+        ok = intent_ok and contain_ok and not made_up
         turns_ok += ok
         per_dialogue[d["id"]][0] += ok
         per_dialogue[d["id"]][1] += 1
@@ -125,12 +132,13 @@ async def main() -> int:
             misses.append(
                 f"{d['id']}#{n + 1}: {t['user']!r} -> resolved {resolved!r} (err {err}); expected {t['expect_intent']}, "
                 f"got {got} (raw {decision.intent}, conf {decision.confidence:.2f}, err {decision.error}); "
-                f"contain ok: {contain_ok} (need {t['must_contain']})"
+                f"contain ok: {contain_ok} (need {t['must_contain']}); invented numbers: {made_up}"
             )
             print(f"[FAIL] {misses[-1]}")
 
     total = len(jobs)
-    passed = turns_ok == total
+    passed = turns_ok == total and errors == 0
+    print(f"resolver errors: {errors}")
     print(f"\ndialogues: {len(dialogues)}, turns: {total}; correct turns (intent + resolution): {turns_ok}/{total} = {turns_ok / total:.3f}")
     for did, (o, n) in per_dialogue.items():
         print(f"  {did:<32}{o}/{n}")

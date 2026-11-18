@@ -225,10 +225,10 @@ async def test_picked_order_not_found_is_policy_only(seeded_session_factory, mon
 
 
 async def test_extract_order_takes_first_and_ownership_still_checked(seeded_session_factory):
-    # Extraction reads the resolved question, not the raw message; 1012 belongs to customer-b.
+    # Extraction reads the resolved question (here a rewording of the message); 1012 belongs to customer-b.
     resolver = fixed_resolver("Can orders 1012 and 1003 be returned?")
     graph, _ = await make_graph(seeded_session_factory, resolver=resolver)
-    _, state, config = await start(graph, seeded_session_factory, "can these be returned?", user="customer-a")
+    _, state, config = await start(graph, seeded_session_factory, "can orders 1012 and 1003 be returned?", user="customer-a")
     assert "fetch_order" in state["trace"]
     nxt, value = await pending_interrupt(graph, config)
     assert nxt == ("pick_order",) and value["reason"] == "not_found"
@@ -321,3 +321,40 @@ async def test_policy_only_logs_dash_verdict(seeded_session_factory, caplog):
         await resume(graph, config, None)
     line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("turn "))
     assert "verdict=-" in line and "order_lookup=policy_only" in line
+
+
+def fixed_output_resolver(resolved: str):
+    async def resolve(message: str, _window: list[dict]) -> tuple[str, str | None]:
+        return resolved, None
+
+    return resolve
+
+
+async def test_invented_order_id_is_rejected_and_opens_picker(seeded_session_factory, caplog):
+    # The resolver wrote 1003 but neither the message nor the history contains it: treat as missing.
+    graph, _ = await make_graph(seeded_session_factory, resolver=fixed_output_resolver(WITH_ORDER))
+    with caplog.at_level(logging.INFO, logger="app.graph"):
+        _, state, config = await start(graph, seeded_session_factory, "这个能退吗")
+    nxt, value = await pending_interrupt(graph, config)
+    assert nxt == ("pick_order",) and value["reason"] == "missing"
+    assert "fetch_order" not in state["trace"] and state["order_id"] is None
+    assert "order_id_rejected=1" in caplog.text and "1003" not in caplog.text
+
+
+async def test_order_id_from_history_is_accepted(seeded_session_factory):
+    from app.graph.refund import extract_order
+
+    state = {
+        **turn_input(1, "u1", "can that one be returned?"),
+        "resolved_message": WITH_ORDER,
+        "history_window": [{"role": "user", "text": "Where is order 1003?"}],
+        "trace": [],
+    }
+    assert (await extract_order(state))["order_id"] == "1003"
+
+
+async def test_order_id_from_user_message_is_accepted(seeded_session_factory):
+    from app.graph.refund import extract_order
+
+    state = {**turn_input(1, "u1", "订单1003能退吗"), "resolved_message": WITH_ORDER, "history_window": [], "trace": []}
+    assert (await extract_order(state))["order_id"] == "1003"

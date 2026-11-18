@@ -119,8 +119,9 @@ def build_expander(model: BaseChatModel, method: str, *, timeout: float, count: 
             )
             if not isinstance(result, ExpandResult):
                 raise TypeError(f"expand returned {type(result).__name__}, expected ExpandResult")
-        except Exception:
-            logger.warning("query expansion failed; using the standard question only", exc_info=True)
+        except Exception as exc:
+            # Type name only: a traceback or message can carry model output derived from the user's text.
+            logger.warning("query expansion failed; using the standard question only expand_error=%s", type(exc).__name__)
             return []
         seen = {standard_question.strip().lower()}
         queries: list[str] = []

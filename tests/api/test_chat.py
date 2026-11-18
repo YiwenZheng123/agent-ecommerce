@@ -275,6 +275,7 @@ def test_resume_lost_race_ends_with_error_event(make_env):
         {"conversation_id": 1, "user_id": "u1", "order_id": "abc"},
         {"conversation_id": 1, "user_id": "u1", "order_id": "123"},
         {"conversation_id": 1, "user_id": "u1", "order_id": "1" * 13},
+        {"conversation_id": 1, "user_id": "u1"},  # order_id omitted: policy-only needs an explicit null
     ],
 )
 def test_resume_validation_422(env, payload):

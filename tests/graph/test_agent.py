@@ -428,3 +428,20 @@ def test_refund_message_without_order_forbids_verdict():
 def test_verdict_args_reject_bad_input(payload):
     with pytest.raises(ValueError):
         RefundVerdictArgs(**payload)
+
+
+def test_refund_message_after_picker_says_customer_selected_order():
+    picked = refund_message(ORDER_1003, picked=True).content
+    assert "selected this order from their order list" in picked
+    assert "selected this order" not in refund_message(ORDER_1003).content
+    assert "selected this order" not in refund_message(None, picked=True).content
+
+
+async def test_agent_tells_model_when_order_was_picked(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("A"), text("B")])
+    graph = make_graph(model, seeded_session_factory)
+    await collect(graph, refund_state(trace=["pick_order"]))
+    await collect(graph, refund_state())
+    picked, typed = (" ".join(seen_systems(model, i)) for i in range(2))
+    assert "selected this order from their order list" in picked
+    assert "selected this order" not in typed

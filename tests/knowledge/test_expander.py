@@ -53,3 +53,17 @@ async def test_expander_timeout_returns_empty():
 
     expand = build_expander(SlowModel(), "json_schema", timeout=0.05, count=3)
     assert await expand(STANDARD, []) == []
+
+
+async def test_expander_failure_logs_type_name_only(caplog):
+    class BoomModel:
+        def with_structured_output(self, schema, method=None):
+            async def run(_):
+                raise ValueError(f"model echoed: {STANDARD}")
+
+            return RunnableLambda(run)
+
+    expand = build_expander(BoomModel(), "json_schema", timeout=5, count=3)
+    assert await expand(STANDARD, []) == []
+    assert "expand_error=ValueError" in caplog.text
+    assert "K8 vacuum" not in caplog.text and all(r.exc_info is None for r in caplog.records)

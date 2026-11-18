@@ -111,23 +111,25 @@ not_applicable and a one-sentence reason the customer can read. Then explain the
 reason to the customer and mark policy statements with their [n] evidence numbers. Never promise a \
 refund amount or when the money will arrive."""
 
+_PICKED_NOTE = """
+The customer selected this order from their order list; it is the order under review, even if their question does not mention an order number."""
+
 _REFUND_NO_ORDER = """\
 Refund decision
 No order is under review in this conversation. Answer only the general refund, return or exchange \
 policy from the Knowledge evidence message. Do not call record_refund_verdict."""
 
 
-def refund_message(order: dict | None) -> SystemMessage:
+def refund_message(order: dict | None, picked: bool = False) -> SystemMessage:
     """Refund-mode instructions; the order summary carries no phone number (order_summary drops it)."""
     if order is None:
         return SystemMessage(_REFUND_NO_ORDER)
     items = ", ".join(f"{i['name']} x{i['quantity']}" for i in order["items"])
-    return SystemMessage(
-        _REFUND_WITH_ORDER.format(
-            order_id=order["order_id"],
-            status=order["status"],
-            created_at=order["created_at"],
-            items=items,
-            total_amount=order["total_amount"],
-        )
+    text = _REFUND_WITH_ORDER.format(
+        order_id=order["order_id"],
+        status=order["status"],
+        created_at=order["created_at"],
+        items=items,
+        total_amount=order["total_amount"],
     )
+    return SystemMessage(text + _PICKED_NOTE if picked else text)
