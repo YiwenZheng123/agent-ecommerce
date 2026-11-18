@@ -10,6 +10,8 @@ Rules:
 - Resolve references: replace pronouns and omissions ("it", "this", "that one", "that order", "the one I just
   asked about") with the concrete entity (product name, order number) that appears in the conversation.
   If the conversation does not show what is meant, keep the customer's words as they are. Never guess.
+  If the reference could point to two or more different items in the conversation and nothing in the message
+  says which one, it is ambiguous: keep the customer's words as they are instead of choosing one.
 - If the message is already complete and its references are clear, return it essentially unchanged.
   Never add facts, products, order numbers or assumptions that are not in the conversation or the message.
 - Also normalise casual, vague or misspelled wording into a standard question. Keep every model number, product
