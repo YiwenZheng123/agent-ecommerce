@@ -19,7 +19,7 @@ from app.graph.runner import GraphRunner
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.mining import build_llm_extractor
 from app.knowledge.pipeline import RetrievalPipeline
-from app.knowledge.query import Rewriter, Synonyms, build_rewriter
+from app.knowledge.query import Rewriter, Synonyms, build_expander, build_rewriter
 from app.knowledge.reranker import BgeReranker
 from app.knowledge.self_check import build_self_checker
 from app.knowledge.service import KnowledgeService
@@ -195,6 +195,16 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         messages=messages,
         shop_name=settings.shop_name,
         agent_name=settings.agent_name,
+        # Spec 7.1: expansion runs at temperature 0.3 (build_expander does not set it).
+        expander=build_expander(
+            get_chat_model(settings, temperature=0.3),
+            settings.llm_structured_output_method,
+            timeout=settings.expand_timeout_seconds,
+            count=settings.expand_query_count,
+        ),
+        registry=registry,
+        session_factory=session_factory,
+        max_results=settings.tool_max_results,
     )
     return GraphRunner(build_graph(deps, checkpointer), registry, session_factory, messages, settings.tool_max_results)
 

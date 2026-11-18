@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
 from app.graph.intent import Classifier
+from app.graph.refund import verdict_label
 from app.graph.resolve import Resolver, format_history, history_window
 from app.graph.state import OTHER, TurnState, emit, route_by_intent, visit
 from app.knowledge.citations import number_evidence
@@ -160,7 +161,7 @@ def make_log_turn(messages: MessageRepository) -> Node:
         # Never log user text or tool results (they may contain phone numbers).
         logger.info(
             "turn conversation=%s intent=%s confidence=%s intent_error=%s resolve_error=%s intent_model=%s "
-            "route=%s trace=%s gate=%s top_score=%s agent_steps=%s "
+            "route=%s trace=%s gate=%s top_score=%s order_lookup=%s queries=%s verdict=%s agent_steps=%s "
             "agent_tokens=%s stop_reason=%s tools=%s options=%s latency_ms=%s",
             state["conversation_id"],
             state["intent"],
@@ -172,6 +173,9 @@ def make_log_turn(messages: MessageRepository) -> Node:
             ">".join(trace),
             state["gate"],
             f"{top_score:.4f}" if top_score is not None else None,
+            state["order_lookup"],
+            len(state["queries"]),
+            verdict_label(state),
             state["agent_steps"],
             state["agent_tokens"],
             state["stop_reason"],

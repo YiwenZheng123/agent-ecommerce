@@ -24,6 +24,8 @@ from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, POSTAGE_ALIASES
 
 SHOP, AGENT = "Acme Store", "Ava"
 RETURNS_Q = "What is your return policy?"
+REFUND_Q = "Can order 1003 be returned?"
+REFUND_NODES = ["extract_order", "fetch_order", "expand_query", "retrieve_multi", "confidence_gate"]
 
 
 async def passthrough_resolver(message: str, window: list[dict]) -> tuple[str, str | None]:
@@ -35,6 +37,10 @@ def fixed_classifier(intent: str):
         return IntentDecision(intent, 0.9, None, "large")
 
     return classify
+
+
+async def no_expansion(standard_question: str, entity_hints: list[str]) -> list[str]:
+    return []
 
 
 def count_calls(model: ToolScriptedChatModel) -> int:
@@ -77,6 +83,10 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
         messages=MessageRepository(session_factory),
         shop_name=SHOP,
         agent_name=AGENT,
+        expander=no_expansion,
+        registry=registry,
+        session_factory=session_factory,
+        max_results=5,
     )
     return build_graph(deps, InMemorySaver()), model
 
@@ -100,7 +110,9 @@ def options_events(events: list[dict]) -> list[dict]:
 @pytest.mark.parametrize("intent", INTENTS)
 async def test_routes_each_intent(seeded_session_factory, intent):
     graph, _ = await make_graph(seeded_session_factory, intent=intent)
-    _, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
+    # The refund subflow needs an order id in the message, or it pauses at the order picker.
+    message = REFUND_Q if ROUTE_OF[intent] == "refund_flow" else RETURNS_Q
+    _, state, _ = await run_turn(graph, seeded_session_factory, message)
     trace = state["trace"]
     assert trace[:3] == ["resolve_reference", "classify_intent", "route"]
     assert trace[-1] == "log_turn"
@@ -115,9 +127,11 @@ async def test_routes_each_intent(seeded_session_factory, intent):
         assert "fallback_script" in trace and "agent_llm" not in trace
     elif state["route"] == "business":
         assert "agent_llm" in trace and "retrieve" not in trace and "confidence_gate" not in trace
-    else:  # refund_flow is wired to the ch05 knowledge path until the refund subflow lands
+    else:
         assert state["route"] == "refund_flow"
-        assert trace[-1] == "log_turn"
+        assert [n for n in trace if n in REFUND_NODES] == REFUND_NODES
+        assert "retrieve" not in trace and "pick_order" not in trace
+        assert trace[-3:] == ["agent_llm", "refund_options", "log_turn"]
 
 
 async def test_knowledge_strong_passes_evidence_to_agent(seeded_session_factory):
@@ -154,7 +168,7 @@ async def test_retrieval_outage_raises_and_writes_nothing(seeded_session_factory
     pipeline = await make_pipeline(seeded_session_factory, fail=True)
     graph, model = await make_graph(seeded_session_factory, intent="refund_return", pipeline=pipeline)
     with pytest.raises(KnowledgeUnavailableError):
-        await run_turn(graph, seeded_session_factory, RETURNS_Q)
+        await run_turn(graph, seeded_session_factory, REFUND_Q)  # outage inside retrieve_multi
     assert count_calls(model) == 0
     assert await count(seeded_session_factory, Message) == 0
     assert await count(seeded_session_factory, LowConfidenceQuestion) == 0

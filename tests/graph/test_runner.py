@@ -60,6 +60,10 @@ class RecordingClassifier:
         return IntentDecision(self.intents[min(len(self.calls), len(self.intents)) - 1], 0.9, None, "large")
 
 
+async def no_expansion(standard_question: str, entity_hints: list[str]) -> list[str]:
+    return []
+
+
 @pytest.fixture
 async def saver(tmp_path):
     async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "checkpoints.sqlite")) as s:
@@ -90,6 +94,10 @@ async def make_runner(session_factory, saver, *, classifier=None, model=None, pi
         messages=messages,
         shop_name=SHOP,
         agent_name=AGENT,
+        expander=no_expansion,
+        registry=registry,
+        session_factory=session_factory,
+        max_results=5,
     )
     graph = build_graph(deps, saver)
     return GraphRunner(graph, registry, session_factory, messages, max_results=5), model
@@ -272,7 +280,7 @@ async def test_citations_are_citation_objects(seeded_session_factory, saver):
     runner, _ = await make_runner(
         seeded_session_factory,
         saver,
-        classifier=RecordingClassifier("refund_return"),
+        classifier=RecordingClassifier("product_inquiry"),
         model=ToolScriptedChatModel(responses=[text("You can return it [1].")]),
         pipeline=pipeline,
     )
@@ -292,7 +300,7 @@ class JsonModeScriptedModel(ScriptedChatModel):
 
 
 async def test_runner_never_streams_internal_llm_tokens(seeded_session_factory, saver):
-    intent_model = JsonModeScriptedModel(chunks=['{"intent": "refund', '_return", "confidence": 0.9, "note": "INTENT_MARKER"}'])
+    intent_model = JsonModeScriptedModel(chunks=['{"intent": "product', '_inquiry", "confidence": 0.9, "note": "INTENT_MARKER"}'])
     resolve_model = JsonModeScriptedModel(
         chunks=['{"standard_question": "What is your return policy?", ', '"note": "RESOLVE_MARKER"}']
     )
