@@ -91,7 +91,8 @@ class GraphRunner:
             snapshot = await self._graph.aget_state(config)
             prev_ai_message = last_assistant_reply(snapshot.values.get("messages", []))
             # New input always starts a fresh run from START, even after a failed or cancelled turn;
-            # `messages` is only written by log_turn, so an unfinished turn leaves no history behind.
+            # log_turn is the only node that writes the history (resolve_reference merely initialises `messages`
+            # to [] on a first turn), so an unfinished turn leaves no history behind.
             stream = self._graph.astream(
                 turn_input(conversation_id, user_id, message, prev_ai_message),
                 config,
@@ -110,7 +111,10 @@ class GraphRunner:
         """Create the ticket the last turn offered; the offer is consumed on success (spec 8.4)."""
         async with self._locks.setdefault(conversation_id, asyncio.Lock()):
             config: dict[str, Any] = {"configurable": {"thread_id": str(conversation_id)}}
-            values = (await self._graph.aget_state(config)).values
+            snapshot = await self._graph.aget_state(config)
+            if snapshot.next:  # a turn that never finished: its offer is not in history
+                return TicketOutcome("no_option")
+            values = snapshot.values
             draft = values.get("ticket_draft")
             if "ticket" not in values.get("human_options", []) or draft is None:
                 return TicketOutcome("no_option")
@@ -126,7 +130,12 @@ class GraphRunner:
             if not result.ok:
                 return TicketOutcome("failed", error=payload.get("error"))
             ticket_no = payload["ticket_no"]
-            reply = AIMessage(f"A support ticket {ticket_no} has been created for this conversation.")
+            existing = bool(payload.get("existing"))
+            reply = AIMessage(
+                f"Your open support ticket {ticket_no} already covers this conversation."
+                if existing
+                else f"A support ticket {ticket_no} has been created for this conversation."
+            )
             # The ticket is already committed: a failed follow-up write must not turn this into an error.
             # History goes to MySQL first; the checkpoint (which clears the options) only follows a successful
             # write, so a retry hits create_ticket's idempotent "existing" path instead of a 409 or a duplicate.
@@ -142,5 +151,5 @@ class GraphRunner:
                 # Class only: messages and exception text may hold user data.
                 logger.error("Ticket %s created but recording it failed with %s", ticket_no, type(exc).__name__)
             return TicketOutcome(
-                "created", ticket_no, payload["ticket_type"], existing=bool(payload.get("existing"))
+                "created", ticket_no, payload["ticket_type"], existing=existing
             )

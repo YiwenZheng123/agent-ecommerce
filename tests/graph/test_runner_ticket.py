@@ -87,9 +87,7 @@ async def test_second_complaint_ticket_returns_existing(seeded_session_factory, 
     assert second.ticket_no == first.ticket_no
     assert len(await tickets(seeded_session_factory)) == 1
     state = await state_of(runner, cid)
-    assert state["messages"][-1].content == (
-        f"A support ticket {first.ticket_no} has been created for this conversation."
-    )
+    assert state["messages"][-1].content == f"Your open support ticket {first.ticket_no} already covers this conversation."
 
 
 async def test_tool_failure_returns_failed_and_keeps_option(seeded_session_factory, saver):
@@ -157,3 +155,23 @@ async def test_history_write_failure_still_returns_created_and_retry_is_existing
     assert second.status == "created" and second.existing is True
     assert second.ticket_no == first.ticket_no
     assert len(await tickets(seeded_session_factory)) == 1
+
+
+async def test_unfinished_turn_offer_is_no_option(seeded_session_factory, saver):
+    from sqlalchemy.exc import OperationalError
+
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("complaint"))
+    cid = await new_conversation(seeded_session_factory)
+
+    async def failing(*args, **kwargs):
+        raise OperationalError("insert", {}, Exception("down"))
+
+    runner._messages.append_turn = failing
+    try:
+        await run(runner, cid, COMPLAINT)
+    except OperationalError:
+        pass
+    # the failed turn's checkpoint still holds the offer, but log_turn is pending
+    assert (await state_of(runner, cid))["human_options"] == ["human", "ticket"]
+    assert (await runner.create_ticket(cid, "u1")).status == "no_option"
+    assert await tickets(seeded_session_factory) == []

@@ -255,3 +255,26 @@ async def test_second_turn_extends_checkpointed_history(seeded_session_factory):
     assert len(state["messages"]) == 4
     assert state["trace"][0] == "resolve_reference"
     assert state["trace"].count("log_turn") == 1
+
+
+async def test_failed_history_write_emits_no_options(seeded_session_factory, monkeypatch):
+    graph, _ = await make_graph(seeded_session_factory, intent="complaint")
+    conversation_id = await ConversationRepository(seeded_session_factory).create("u1")
+    config: dict[str, Any] = {"configurable": {"thread_id": str(conversation_id)}}
+
+    async def failing(*args, **kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(MessageRepository, "append_turn", failing)
+    events: list[dict] = []
+    with pytest.raises(RuntimeError):
+        async for part in graph.astream(
+            turn_input(conversation_id, "u1", "I want to complain", ""),
+            config,
+            stream_mode="custom",
+            subgraphs=True,
+            version="v2",
+        ):
+            events.append(part["data"])
+    assert options_events(events) == []
+    assert not [e for e in events if e["type"] == "citations"]

@@ -299,7 +299,16 @@
 
   // ---------- state (per-viewer convenience only) ----------
   function load() {
-    try { return JSON.parse(localStorage.getItem(STORE_KEY)) || null; } catch { return null; }
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY)) || null;
+      // A request in flight when the page closed can never finish: drop its "busy" state.
+      if (saved && Array.isArray(saved.messages)) {
+        for (const m of saved.messages) {
+          if (m && m.optState && m.optState.ticket === "busy") delete m.optState.ticket;
+        }
+      }
+      return saved;
+    } catch { return null; }
   }
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}

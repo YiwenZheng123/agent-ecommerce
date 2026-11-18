@@ -117,15 +117,16 @@ def make_chitchat_reply(shop_name: str, agent_name: str) -> Node:
 def make_log_turn(messages: MessageRepository) -> Node:
     async def log_turn(state: TurnState, config: RunnableConfig) -> dict:
         trace = visit(state, "log_turn")["trace"]
-        if state["citations"] and AGENT_MARKER in trace:
-            emit({"type": "citations", "items": state["citations"]})
-        if state["human_options"]:
-            emit({"type": "options", "options": state["human_options"]})
         await messages.append_turn(
             state["conversation_id"],
             state["turn_messages"],
             low_confidence=[LowConfidenceRow(**row) for row in state["low_confidence"]],
         )
+        # Emit only after the history write: a failed write must never show options.
+        if state["citations"] and AGENT_MARKER in trace:
+            emit({"type": "citations", "items": state["citations"]})
+        if state["human_options"]:
+            emit({"type": "options", "options": state["human_options"]})
 
         started = (config.get("configurable") or {}).get("turn_started")
         latency_ms = int((time.monotonic() - started) * 1000) if started is not None else -1

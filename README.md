@@ -336,8 +336,9 @@ tickets: POST /api/conversations/{id}/tickets, only when the user clicks "ticket
 | chitchat | `chitchat` | fixed greeting | 0 | one delta |
 
 - The `options` event drives the chat page buttons: "human" is a front-end simulated handoff, "ticket" calls
-  `POST /api/conversations/{conversation_id}/tickets` (body `{"user_id": ...}`); a second call for the same conversation
-  returns the existing ticket (`"existing": true`). A complaint never creates a ticket by itself.
+  `POST /api/conversations/{conversation_id}/tickets` (body `{"user_id": ...}`); the offer is consumed on success, so an
+  immediate second call returns 409; `"existing": true` only happens when a later turn offers the button again and the
+  conversation already has an open ticket. A complaint never creates a ticket by itself.
 - Server log (logger `app.graph`, INFO, set up in `app/main.py`): one `node=<name> conversation=<id>` line per node and a
   `turn conversation=... intent=... route=... trace=... gate=... top_score=... agent_steps=... agent_tokens=...
   stop_reason=... tools=... options=... latency_ms=...` summary per turn. Neither contains user text or tool results.
@@ -389,6 +390,8 @@ Captured output with the matching server log lines: `dev-notes/ch05-demo-output.
 - Human handoff is simulated in the front end (a timer and a canned message); nothing reaches a real agent.
 - Conversation locks are per process (an in-memory lock per conversation): with several workers, two requests for the
   same conversation can interleave.
+- Checkpoints are never pruned (each super-step stores the full `messages` list, so `data/checkpoints.sqlite` grows with
+  conversation length) and the per-conversation lock dict is never evicted (single-process app).
 
 ## Run
 
