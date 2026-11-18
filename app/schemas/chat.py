@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -25,4 +25,25 @@ class TicketRequest(BaseModel):
 class TicketResponse(BaseModel):
     ticket_no: str
     ticket_type: str
+    existing: bool
+
+
+REFUND_REASONS: dict[str, str] = {
+    "changed_mind": "Changed my mind",
+    "defective": "Defective or damaged",
+    "wrong_item": "Wrong item or not as described",
+    "missing_parts": "Missing parts",
+    "late_delivery": "Arrived too late",
+    "other": "Other",
+}
+
+
+class RefundTicketRequest(BaseModel):
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    reason: Literal["changed_mind", "defective", "wrong_item", "missing_parts", "late_delivery", "other"]
+    note: str = Field(default="", max_length=500)
+
+
+class RefundTicketResponse(BaseModel):
+    ticket_no: str
     existing: bool

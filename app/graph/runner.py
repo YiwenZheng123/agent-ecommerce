@@ -16,9 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.graph.refund import PICKER_KIND
 from app.graph.state import turn_input
+from app.db.enums import TicketType
 from app.knowledge.citations import Citation
 from app.repositories.messages import MessageRepository
+from app.repositories.tickets import TicketLimitError, TicketRepository
+from app.schemas.chat import REFUND_REASONS
 from app.services.chat_service import Citations, TextDelta, ToolStatus
+from app.tools.definitions.ticket import LIMIT_MESSAGE
 from app.tools.registry import ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -55,7 +59,7 @@ class OrderNotOffered(Exception):
 
 @dataclass(frozen=True)
 class TicketOutcome:
-    """Result of the user-triggered ticket button (spec 8.4)."""
+    """Result of the user-triggered ticket or refund-ticket button (spec 8.4, 8.3)."""
 
     status: Literal["created", "no_option", "failed"]
     ticket_no: str | None = None
@@ -227,3 +231,51 @@ class GraphRunner:
             return TicketOutcome(
                 "created", ticket_no, payload["ticket_type"], existing=existing
             )
+
+    async def create_refund_ticket(self, conversation_id: int, user_id: str, reason: str, note: str) -> TicketOutcome:
+        """Create the refund ticket the last turn offered; the offer is consumed on success (spec 8.3).
+
+        user_id is not needed: ownership of the conversation is checked by the API before this is called.
+        """
+        async with self._lock(conversation_id):
+            config = thread_config(conversation_id)
+            snapshot = await self._graph.aget_state(config)
+            if snapshot.next:  # a turn that never finished: its offer is not in history
+                return TicketOutcome("no_option")
+            values = snapshot.values
+            draft = values.get("refund_draft")
+            if "refund" not in values.get("human_options", []) or draft is None:
+                return TicketOutcome("no_option")
+            order_id = draft["order_id"]
+            repo = TicketRepository(self._session_factory)
+            try:
+                record = await repo.find_pending_refund(conversation_id, order_id)
+                existing = record is not None
+                if record is None:
+                    description = f"Refund request for order {order_id}. Reason: {REFUND_REASONS[reason]}." + (
+                        f" Note: {note}" if note else ""
+                    )
+                    record = await repo.create(
+                        conversation_id, description, TicketType.after_sales, order_id=order_id, refund_reason=reason
+                    )
+            except TicketLimitError:
+                return TicketOutcome("failed", error=LIMIT_MESSAGE)
+            reply = AIMessage(
+                f"Your open refund ticket {record.ticket_no} already covers order {order_id}."
+                if existing
+                else f"A refund ticket {record.ticket_no} has been submitted for order {order_id}."
+            )
+            # Same recovery rule as create_ticket: MySQL first, checkpoint after; a retry then finds the ticket.
+            try:
+                await self._messages.append_turn(conversation_id, [reply])
+                await self._graph.aupdate_state(
+                    config,
+                    {"messages": [*values.get("messages", []), reply], "human_options": [], "refund_draft": None},
+                    as_node="log_turn",
+                )
+            except Exception as exc:
+                # Class only: messages and exception text may hold user data.
+                logger.error(
+                    "Refund ticket %s created but recording it failed with %s", record.ticket_no, type(exc).__name__
+                )
+            return TicketOutcome("created", record.ticket_no, record.ticket_type.value, existing=existing)
