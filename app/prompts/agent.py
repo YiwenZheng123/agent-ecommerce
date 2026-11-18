@@ -86,3 +86,48 @@ def evidence_message(standard_question: str, citations: list[dict]) -> SystemMes
         lines.append(f"Standard question: {standard_question}")
     lines.extend(f"[{c['n']}] Q: {c['question']} A: {c['answer']}" for c in citations)
     return SystemMessage("\n".join(lines))
+
+
+def standardized_message(resolved: str) -> SystemMessage:
+    """The customer's rewritten (self-contained) question; the history still holds their own words."""
+    return SystemMessage(f"Standardized question for this turn: {resolved}")
+
+
+_REFUND_WITH_ORDER = """\
+Refund decision
+The customer's question concerns this order. Order data:
+Order ID: {order_id}
+Status: {status}
+Placed: {created_at}
+Items: {items}
+Total: {total_amount}
+
+Judge whether this order can be refunded, exchanged or repaired, using only the order data above, \
+your tool results and the Knowledge evidence message. If the customer's question is not about \
+eligibility (for example the progress of a refund, how to ship an exchange, or a repair status), \
+the decision is not_applicable and you answer normally with the order data and tools.
+You must call record_refund_verdict exactly once with decision eligible, not_eligible or \
+not_applicable and a one-sentence reason the customer can read. Then explain the conclusion and the \
+reason to the customer and mark policy statements with their [n] evidence numbers. Never promise a \
+refund amount or when the money will arrive."""
+
+_REFUND_NO_ORDER = """\
+Refund decision
+No order is under review in this conversation. Answer only the general refund, return or exchange \
+policy from the Knowledge evidence message. Do not call record_refund_verdict."""
+
+
+def refund_message(order: dict | None) -> SystemMessage:
+    """Refund-mode instructions; the order summary carries no phone number (order_summary drops it)."""
+    if order is None:
+        return SystemMessage(_REFUND_NO_ORDER)
+    items = ", ".join(f"{i['name']} x{i['quantity']}" for i in order["items"])
+    return SystemMessage(
+        _REFUND_WITH_ORDER.format(
+            order_id=order["order_id"],
+            status=order["status"],
+            created_at=order["created_at"],
+            items=items,
+            total_amount=order["total_amount"],
+        )
+    )

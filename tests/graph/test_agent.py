@@ -6,11 +6,13 @@ from sqlalchemy import func, select
 
 from app.core.config import Settings
 from app.db.models import Ticket
-from app.graph.agent import AGENT_TOOL_NAMES, OfferHumanOptionsArgs, build_agent_graph
+from app.graph.agent import AGENT_TOOL_NAMES, OfferHumanOptionsArgs, RefundVerdictArgs, build_agent_graph
+from app.graph.orders import order_summary
 from app.graph.state import turn_input
-from app.prompts.agent import build_agent_prompt, evidence_message
+from app.prompts.agent import build_agent_prompt, evidence_message, refund_message
 from app.services.chat_service import EmptyReplyError
 from app.tools import build_registry
+from app.tools.mock_data import get_order
 from tests.fakes import ToolScriptedChatModel, tool_call_chunks
 from tests.graph.helpers import collect, deltas, tool_events, wrap_as_node
 
@@ -288,3 +290,141 @@ def test_evidence_message_format_keeps_order():
     assert msg.content.startswith("Knowledge evidence")
     assert "Return window" in msg.content
     assert msg.content.index("[2] Q: Q2? A: A2.") < msg.content.index("[1] Q: What is the return window?")
+
+
+# --- refund mode (ch06 task 5) ---
+
+ORDER_1003 = order_summary(get_order("1003"))
+
+
+def refund_state(message: str = "Can I return my order?", **extra) -> dict:
+    return make_state(message, route="refund_flow", order_id="1003", order=ORDER_1003, **extra)
+
+
+def seen_systems(model, call: int = 0) -> list[str]:
+    return [m.content for m in model.seen_inputs[call] if isinstance(m, SystemMessage)]
+
+
+async def test_refund_mode_binds_verdict_tool(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    await collect(make_graph(model, seeded_session_factory), refund_state())
+    assert set(model.seen_tools[0]) == {
+        "query_order", "query_logistics", "query_product", "offer_human_options", "record_refund_verdict",
+    }
+
+
+async def test_business_mode_has_no_verdict_tool(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    await collect(make_graph(model, seeded_session_factory), make_state("hi", route="business"))
+    assert "record_refund_verdict" not in model.seen_tools[0]
+
+
+async def test_verdict_written_with_state_order_id(seeded_session_factory):
+    args = '{"decision":"eligible","reason":"Within 7 days"}'
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "record_refund_verdict", args), text("You can return it [1].")]
+    )
+    events, state = await collect(make_graph(model, seeded_session_factory), refund_state())
+    assert state["refund_verdict"] == {"order_id": "1003", "decision": "eligible", "reason": "Within 7 days"}
+    assert json.loads(state["turn_messages"][2].content) == {"ok": True}
+    assert tool_events(events)[-1]["ok"] is True
+    assert await ticket_count(seeded_session_factory) == 0
+
+
+async def test_verdict_with_model_order_id_is_rejected(seeded_session_factory):
+    args = '{"order_id":"9999","decision":"eligible","reason":"Within 7 days"}'
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "record_refund_verdict", args), text("Sorry.")]
+    )
+    _, state = await collect(make_graph(model, seeded_session_factory), refund_state())
+    assert "Invalid arguments" in state["turn_messages"][2].content
+    assert state["refund_verdict"] is None
+
+
+async def test_verdict_without_order_rejected(seeded_session_factory):
+    args = '{"decision":"eligible","reason":"Within 7 days"}'
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "record_refund_verdict", args), text("General policy.")]
+    )
+    state_in = make_state("Can I return things?", route="refund_flow")
+    events, state = await collect(make_graph(model, seeded_session_factory), state_in)
+    assert json.loads(state["turn_messages"][2].content) == {"ok": False, "error": "No order is under review."}
+    assert state["refund_verdict"] is None
+    assert tool_events(events)[-1]["ok"] is False
+
+
+async def test_verdict_outside_refund_route_rejected(seeded_session_factory):
+    args = '{"decision":"eligible","reason":"Within 7 days"}'
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "record_refund_verdict", args), text("Sorry.")]
+    )
+    state_in = make_state("hi", route="business", order_id="1003", order=ORDER_1003)
+    _, state = await collect(make_graph(model, seeded_session_factory), state_in)
+    assert "No order is under review." in state["turn_messages"][2].content
+    assert state["refund_verdict"] is None
+
+
+async def test_invalid_verdict_args_reported_back(seeded_session_factory):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "record_refund_verdict", '{"decision":"maybe","reason":"Unsure"}'),
+            tool_call_chunks("c2", "record_refund_verdict", '{"decision":"not_applicable","reason":"Asked about status"}'),
+            text("Here is the status."),
+        ]
+    )
+    events, state = await collect(make_graph(model, seeded_session_factory), refund_state())
+    first = json.loads(state["turn_messages"][2].content)
+    assert first["ok"] is False and first["error"].startswith("Invalid arguments")
+    assert any(isinstance(m, ToolMessage) and "Invalid arguments" in m.content for m in model.seen_inputs[1])
+    assert state["refund_verdict"] == {
+        "order_id": "1003", "decision": "not_applicable", "reason": "Asked about status",
+    }
+
+
+async def test_standardized_message_added_only_when_different(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("A"), text("B"), text("C")])
+    graph = make_graph(model, seeded_session_factory)
+    await collect(graph, make_state("it is broken", resolved_message="My order 1003 arrived broken"))
+    await collect(graph, make_state("same", resolved_message="same"))
+    await collect(graph, make_state("no resolve"))
+    first, second, third = (seen_systems(model, i) for i in range(3))
+    assert "Standardized question for this turn: My order 1003 arrived broken" in first
+    assert len(second) == 1 and len(third) == 1
+
+
+async def test_refund_message_precedes_evidence(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    state_in = refund_state(citations=[CITATION], standard_question="Return window")
+    await collect(make_graph(model, seeded_session_factory), state_in)
+    systems = seen_systems(model)
+    refund_at = next(i for i, c in enumerate(systems) if "Refund decision" in c)
+    evidence_at = next(i for i, c in enumerate(systems) if c.startswith("Knowledge evidence"))
+    assert refund_at < evidence_at
+
+
+def test_refund_message_with_order_has_summary_no_phone():
+    content = refund_message(ORDER_1003).content
+    assert "Refund decision" in content and "record_refund_verdict" in content
+    assert "1003" in content and ORDER_1003["items"][0]["name"] in content
+    assert "1380000" not in content
+    assert "not_applicable" in content
+
+
+def test_refund_message_without_order_forbids_verdict():
+    content = refund_message(None).content
+    assert "Do not call record_refund_verdict" in content
+    assert "Order ID" not in content
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"decision": "maybe", "reason": "x"},
+        {"decision": "eligible", "reason": "  "},
+        {"decision": "eligible", "reason": "x" * 301},
+        {"decision": "eligible", "reason": "x", "order_id": "1003"},
+    ],
+)
+def test_verdict_args_reject_bad_input(payload):
+    with pytest.raises(ValueError):
+        RefundVerdictArgs(**payload)
