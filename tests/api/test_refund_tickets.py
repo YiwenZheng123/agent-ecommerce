@@ -99,3 +99,18 @@ async def test_refund_ticket_appends_history_message(make_env, seeded_session_fa
     expected = f"A refund ticket {ticket_no} has been submitted for order 1003."
     assert (await state_of(runner, cid))["messages"][-1].content == expected
     assert (await message_rows(seeded_session_factory))[-1] == ("assistant", expected)
+
+
+async def test_refund_ticket_503_when_database_down(make_env, seeded_session_factory, saver, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    from app.repositories.tickets import TicketRepository
+
+    async def down(*args, **kwargs):
+        raise OperationalError("select", {}, Exception("down"))
+
+    runner, client, cid = await setup(make_env, seeded_session_factory, saver, "eligible")
+    await run(runner, cid, REFUND_MESSAGE)
+    monkeypatch.setattr(TicketRepository, "find_pending_refund", down)
+    assert (await post(client, cid)).status_code == 503
+    assert (await state_of(runner, cid))["human_options"] == ["refund"]

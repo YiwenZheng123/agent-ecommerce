@@ -12,6 +12,7 @@ from typing import Any, Literal
 from langchain_core.messages import AIMessage
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.graph.refund import PICKER_KIND
@@ -23,7 +24,7 @@ from app.repositories.tickets import TicketLimitError, TicketRepository
 from app.schemas.chat import REFUND_REASONS
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 from app.tools.definitions.ticket import LIMIT_MESSAGE
-from app.tools.registry import ToolContext, ToolRegistry
+from app.tools.registry import UNAVAILABLE_MESSAGE, ToolContext, ToolRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +261,9 @@ class GraphRunner:
                     )
             except TicketLimitError:
                 return TicketOutcome("failed", error=LIMIT_MESSAGE)
+            except (OperationalError, InterfaceError) as exc:
+                logger.error("Refund ticket lookup or creation failed with %s", type(exc).__name__)
+                return TicketOutcome("failed", error=UNAVAILABLE_MESSAGE)
             reply = AIMessage(
                 f"Your open refund ticket {record.ticket_no} already covers order {order_id}."
                 if existing

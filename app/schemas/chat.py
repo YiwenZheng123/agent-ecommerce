@@ -41,7 +41,7 @@ REFUND_REASONS: dict[str, str] = {
 class RefundTicketRequest(BaseModel):
     user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     reason: Literal["changed_mind", "defective", "wrong_item", "missing_parts", "late_delivery", "other"]
-    note: str = Field(default="", max_length=500)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
 
 class RefundTicketResponse(BaseModel):

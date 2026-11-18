@@ -295,3 +295,14 @@ async def test_refund_ticket_no_option_on_fresh_conversation(seeded_session_fact
     runner, _ = await make_runner(seeded_session_factory, saver)
     cid = await new_conversation(seeded_session_factory)
     assert (await runner.create_refund_ticket(cid, "u1", "other", "")).status == "no_option"
+
+
+async def test_refund_ticket_blank_note_adds_no_suffix(seeded_session_factory, saver):
+    from app.schemas.chat import RefundTicketRequest
+
+    note = RefundTicketRequest(user_id="u1", reason="other", note="   ").note
+    runner = await refund_ticket_runner(seeded_session_factory, saver, "eligible")
+    cid = await new_conversation(seeded_session_factory)
+    await run(runner, cid, REFUND_MESSAGE)
+    await runner.create_refund_ticket(cid, "u1", "other", note)
+    assert (await tickets(seeded_session_factory))[0].description == "Refund request for order 1003. Reason: Other."

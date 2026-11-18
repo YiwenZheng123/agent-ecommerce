@@ -60,6 +60,8 @@ async def create_refund_ticket(
     if outcome.status == "no_option":
         raise HTTPException(409, "No refund option is available for this conversation.")
     if outcome.status == "failed":
+        if outcome.error in (UNAVAILABLE_MESSAGE, TIMEOUT_MESSAGE):
+            raise HTTPException(503, _UNAVAILABLE_DETAIL)
         raise HTTPException(422, outcome.error or "The refund ticket could not be created.")
     if outcome.ticket_no is None:
         logger.error("Refund ticket outcome %s is missing its ticket number", outcome.status)
