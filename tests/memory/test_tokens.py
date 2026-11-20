@@ -9,8 +9,10 @@ from app.memory import tokens
 
 @pytest.fixture(autouse=True)
 def restore_divisor():
+    # Every test here sets its divisor explicitly; restore whatever was configured before (not a hard-coded value).
+    before = tokens._chars_per_token
     yield
-    tokens.configure(1.5)
+    tokens.configure(before)
 
 
 def test_count_text_tokens_uses_configured_divisor():

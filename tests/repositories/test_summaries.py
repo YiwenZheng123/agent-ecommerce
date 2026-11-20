@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import select, update
 
 from app.db.models import Conversation, ConversationSummary
+from app.memory import tokens
 from app.repositories.conversations import ConversationRepository
 from app.repositories.summaries import SummaryRepository
 
@@ -45,7 +46,9 @@ async def test_append_segment_rejects_stale_boundary(session_factory):
     assert conv.summary == "a" and conv.summary_upto_msg_id == 100
 
 
-async def test_projection_drops_oldest_segments_over_token_cap(session_factory):
+async def test_projection_drops_oldest_segments_over_token_cap(session_factory, monkeypatch):
+    # Pin the divisor: at 1.5 chars/token three 30-char segments (~62 tokens) exceed the cap of 45, two (~41) fit.
+    monkeypatch.setattr(tokens, "_chars_per_token", 1.5)
     conversation_id = await ConversationRepository(session_factory).create("alice")
     repo = SummaryRepository(session_factory)
     for n in (1, 2, 3):

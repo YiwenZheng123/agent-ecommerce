@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from sqlalchemy import select
 
 from app.db.models import Message
+from app.memory import tokens
 from app.memory.trimming import trim_history
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -51,13 +52,16 @@ async def test_append_rejects_unsupported_message_type(session_factory):
     assert await repo.load_history(conversation_id) == []
 
 
-async def test_trimmed_history_starts_with_human(session_factory):
+async def test_trimmed_history_starts_with_human(session_factory, monkeypatch):
+    # Pin the divisor so the budget below does not depend on the calibrated default: at 1.5 chars/token,
+    # 130 tokens keeps some but not all of the three tool turns (the trim has to cut mid-history).
+    monkeypatch.setattr(tokens, "_chars_per_token", 1.5)
     conversation_id = await ConversationRepository(session_factory).create("alice")
     repo = MessageRepository(session_factory)
     for n in (1, 2, 3):
         await repo.append_turn(conversation_id, _tool_turn(n))
 
-    trimmed = trim_history(await repo.load_history(conversation_id), budget=130)  # default divisor is 1.5 chars/token, so ~1.5x the old 60
+    trimmed = trim_history(await repo.load_history(conversation_id), budget=130)
 
     assert trimmed
     assert isinstance(trimmed[0], HumanMessage)
