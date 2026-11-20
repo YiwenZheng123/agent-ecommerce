@@ -100,3 +100,11 @@ def test_compress_messages_state_limit_and_carry_draft():
     assert human.content.endswith("草稿")
     for needle in ("订单号", "手机号", "型号", "金额", "诉求", "尚未解决", "不许加入"):
         assert needle in system.content
+
+
+def test_compress_messages_state_draft_length_and_target():
+    from app.prompts.summary import build_compress_messages
+
+    system, human = build_compress_messages("草" * 600, 500)
+    assert "600" in system.content and "500" in system.content
+    assert "{" not in system.content

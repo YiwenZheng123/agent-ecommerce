@@ -223,6 +223,8 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 
 ### 7.2 摘要 Prompt（`app/prompts/summary.py`）
 
+- **2026-11-20 用户改规则**：只记事后查不回来的东西（用户提到的订单号 / 手机号 / 型号、诉求、处理结果或承诺、未解决事项、用户自己说出的金额或数量）；客服用工具查到、可再查的细节（查到的价格金额、物流节点与时间、客服查出的运单号、商品清单）不写，压缩提示同一规则。
+
 - 只提炼事实与诉求：问过哪款商品、报过的订单号 / 手机号、明确诉求、尚未解决的问题。
 - 对话里没出现的内容一个字不许编（最关键）；寒暄闲聊不留；越短越好、不超过 `SUMMARY_MAX_CHARS` 字（Prompt 里写明这个数，由 summarizer 的 max_chars 格式化）；用中文写（梗概给模型看，不给用户看）。
 - 旧梗概以「Background (already summarized, do not repeat or rewrite)」小节给出，只为让模型理解指代，输出只覆盖新这一批。

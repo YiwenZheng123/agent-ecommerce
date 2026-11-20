@@ -1,6 +1,9 @@
 """Summary-prompt eval against the real upstream (spec 7.2 / 10.2).
 
-Cases (evals/summary_cases.jsonl): {id, kind, background, dialogue: [[role, text], ...], must_keep, models}.
+Cases (evals/summary_cases.jsonl): {id, kind, background, dialogue: [[role, text], ...], must_keep, models, should_drop?}.
+must_keep follows the summary rule (user decision 2026-11-20): only what cannot be re-queried (ids / phones / models the
+customer referred to, requests, outcomes or commitments, unresolved status, customer-stated amounts); details the bot
+looked up with tools (prices, logistics nodes and times, tracking numbers it found, item lists) are not labelled.
 The dialogue is rendered exactly as Summarizer._run does ("用户：..." / "客服：..." joined by newlines) and fed through
 the production summarize_batch (summarize, then one compress retry when the draft is over max_chars), so the real
 prompts, the real retry path and the real input shape are exercised; length compliance uses the production summary_ok.
@@ -12,6 +15,8 @@ Metrics (thresholds are the pass bar; exit code 1 when any fails):
   dialogue) must not show up in the output (the background is already summarized: do not repeat it).
 - length compliance == 100%: output non-empty, <= summary_max_chars and shorter than the dialogue text.
 - pleasantry cases: output <= 30 chars.
+- should_drop == 0: optional per-case list of re-queryable details (e.g. tracking numbers the bot looked up) that must
+  not appear in the output.
 Limits of the fabrication / background_repeat checks: they only look at digit runs of 4+ digits (order ids, phones,
 tracking numbers, amounts of 4+ digits) and at the annotated product models. A made-up short number, amount under
 1000, colour, date, person name or an invented claim is NOT detected; must_keep recall is the only semantic check.
@@ -112,7 +117,7 @@ async def main() -> int:
     results = await asyncio.gather(*(run(c) for c in cases))
 
     items_total = items_kept = 0
-    repeat_cases = fabricated_cases = length_bad = pleasantry_bad = errors = compressed = 0
+    repeat_cases = fabricated_cases = length_bad = pleasantry_bad = errors = compressed = kept_bad = 0
     rows: list[str] = []
     notes: list[str] = []
     for c, (out, before, err) in zip(cases, results):
@@ -128,15 +133,17 @@ async def main() -> int:
         compressed += before is not None
         size = f"{before}->{len(out)}" if before is not None else str(len(out))
         pl_bad = c["kind"] == "pleasantry" and len(out) > PLEASANTRY_MAX_CHARS
+        not_dropped = [d for d in c.get("should_drop", []) if _norm(d) in _norm(out)]
+        kept_bad += bool(not_dropped)
         errors += err is not None
         fabricated_cases += bool(fab)
         length_bad += not len_ok
         pleasantry_bad += pl_bad
-        flag = "ok" if not (missing or fab or rep or not len_ok or pl_bad) else "FAIL"
+        flag = "ok" if not (missing or fab or rep or not len_ok or pl_bad or not_dropped) else "FAIL"
         rows.append(f"| {c['id']} | {c['kind']} | {flag} | {size} | {out.replace('|', '/')} |")
         if flag == "FAIL":
             notes.append(
-                f"{c['id']} ({c['kind']}): missing {missing}, fabricated {fab}, background_repeat {rep}, length_ok {len_ok} (len {len(out)}, "
+                f"{c['id']} ({c['kind']}): missing {missing}, fabricated {fab}, background_repeat {rep}, should_drop kept {not_dropped}, length_ok {len_ok} (len {size}, "
                 f"dialogue {len(dialogue)}), pleasantry_too_long {pl_bad}, err {err} -> {out!r}"
             )
             print(f"[FAIL] {notes[-1]}")
@@ -149,12 +156,13 @@ async def main() -> int:
         "background_repeat == 0 (4+ digit runs / annotated models only in the background, repeated in the output)": repeat_cases == 0,
         f"length compliance == 100% (<= {settings.summary_max_chars} chars and shorter than the dialogue)": length_bad == 0,
         f"pleasantry outputs <= {PLEASANTRY_MAX_CHARS} chars": pleasantry_bad == 0,
+        "should_drop == 0 (re-queryable details listed per case are absent)": kept_bad == 0,
     }
     passed_all = all(checks.values())
     print(f"\ncases: {n}; upstream errors: {errors}")
     print(f"  recall {items_kept}/{items_total} = {recall:.3f}")
     print(f"  background_repeat cases {repeat_cases}")
-    print(f"  compress step used: {compressed}/{n} cases")
+    print(f"  compress step used: {compressed}/{n} cases; should_drop violations {kept_bad}")
     print(f"  fabricated cases {fabricated_cases}; length violations {length_bad}; pleasantry too long {pleasantry_bad}")
     for name, p in checks.items():
         print(f"  [{'ok' if p else 'FAIL'}] {name}")
