@@ -915,6 +915,7 @@
     text = (text ?? input.value).trim();
     if (!text || controller) return;
     if (text.length > MAX_LEN) return;
+    loadToken++; // a transcript load still in flight must not replace the turn being sent
     input.value = ""; autosize(); updateCounter();
 
     if (!state.messages.length) thread.innerHTML = "";
