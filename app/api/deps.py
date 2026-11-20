@@ -139,6 +139,12 @@ def get_conversation_repository() -> ConversationRepository:
     return ConversationRepository(get_session_factory())
 
 
+def get_message_repository(
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+) -> MessageRepository:
+    return MessageRepository(session_factory)
+
+
 @lru_cache
 def get_summarizer() -> Summarizer:
     """One per process: its task map is the single-flight guard. Repositories take the session factory, so the

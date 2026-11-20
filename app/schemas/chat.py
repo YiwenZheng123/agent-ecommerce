@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -16,6 +17,21 @@ class ResumeRequest(BaseModel):
     user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     # Required but nullable: an explicit null means policy-only; a client that drops the field gets a 422.
     order_id: str | None = Field(pattern=r"^\d{4,12}$")
+
+
+class ConversationItem(BaseModel):
+    conversation_id: int
+    created_at: datetime
+    updated_at: datetime
+    preview: str
+    summarized: bool
+
+
+class TranscriptMessage(BaseModel):
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: datetime
 
 
 class TicketRequest(BaseModel):
