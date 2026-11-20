@@ -357,7 +357,7 @@ tickets: POST /api/conversations/{id}/tickets, only when the user clicks "ticket
 | --- | --- | --- |
 | `CHECKPOINT_DB_PATH` | `data/checkpoints.sqlite` | SQLite file of the LangGraph checkpointer (created on startup). |
 | `MAX_AGENT_STEPS` | `5` | Maximum agent LLM calls in one turn; the last allowed step must answer without tools (`stop_reason=max_steps`). Renamed in chapter 7; the old name `AGENT_MAX_STEPS` still works. |
-| `AGENT_TOKEN_BUDGET` | `8000` | Token budget of the agent in one turn; once spent the next step must answer (`stop_reason=token_budget`). |
+| `AGENT_TOKEN_BUDGET` | empty (derived) | Token budget of the agent in one turn; once spent the next step must answer (`stop_reason=token_budget`). Since chapter 7, empty means `MAX_AGENT_STEPS` × `MODEL_CONTEXT_WINDOW` (only a runaway guard); a set value still wins. |
 | `INTENT_TIMEOUT_SECONDS` | `8` | Timeout of the intent-classification call; on timeout or any failure the intent is `unknown` (business exit). |
 
 `SHOP_NAME` / `AGENT_NAME` (from chapter 2) are used in the fixed chitchat greeting.
@@ -447,7 +447,13 @@ running), each segment with its own `LOG_DIR` and checkpoint file under `.scratc
 | `TOOL_RESULT_MAX_TOKENS` | `1200` | Peak size of one tool result in the per-turn peak. |
 | `HISTORY_TARGET_TURNS` | `20` | Turns the history window aims to hold. |
 | `MAX_AGENT_STEPS` / `RERANK_TOP_K` | `5` / `10` | New names of `AGENT_MAX_STEPS` / `KB_RERANK_TOP_K` (the old names still work). |
-| `SUMMARY_MAX_CHARS` / `SUMMARY_TIMEOUT_SECONDS` | `800` / `20` | The limit is stated in the summary prompt; a summary longer than this (or than its input) is rejected (`summary failed reason=too_long`). |
+| `SUMMARY_MAX_CHARS` / `SUMMARY_TIMEOUT_SECONDS` | `800` / `20` | The limit is stated in the summary prompt; a summary longer than this (or than its input) is rejected (`summary failed reason=too_long`; an empty output logs `reason=empty`). |
+| `SYSTEM_PROMPT_TOKENS_EST` | `1200` | Estimated tokens of the system prompt plus tool definitions in the fixed overhead; the startup `budget self-check` warns when the measured value is more than 20% off. |
+| `EVIDENCE_TOKENS_PER_ITEM` | `400` | Estimated tokens per knowledge evidence item (× `RERANK_TOP_K` in the fixed overhead). |
+| `SUMMARY_INJECT_SEGMENTS` / `SUMMARY_INJECT_MAX_TOKENS` | `3` / `600` | The injected summary is the newest segments up to this count, oldest dropped first while over the token cap; the cap is part of the fixed overhead. |
+| `SAFETY_MARGIN_TOKENS` | `950` | Safety margin in the fixed overhead. |
+| `LAYER2_REPLY_CHARS` / `LAYER2_TOOL_INLINE_TOKENS` | `60` / `80` | Layer 2: characters kept of an old reply (then `…`); tool results up to this many tokens stay inline, larger ones become one line. |
+| `SUMMARY_MODEL` | empty | Model for summaries on the same upstream; empty means `LLM_MODEL`. |
 | `TOKEN_CHARS_PER_TOKEN` | `3.0` | Divisor of the single token estimate (`app/memory/tokens.py`), calibrated by `make eval-tokens`. |
 | `LOG_DIR` | `log` | Directory of `app.log`. |
 
