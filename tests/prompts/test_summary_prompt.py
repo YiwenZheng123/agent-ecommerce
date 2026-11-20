@@ -84,3 +84,19 @@ def test_summary_prompt_has_no_eval_cjk_ngrams():
 def test_system_rules_present():
     for needle in ("不许编", "寒暄", "纯文本", "订单号"):
         assert needle in SUMMARY_SYSTEM
+
+
+def test_guards_cover_compress_prompt():
+    from app.prompts.summary import COMPRESS_SYSTEM
+
+    assert COMPRESS_SYSTEM in _prompt_constants()  # the anti-leak guards above scan it too
+
+
+def test_compress_messages_state_limit_and_carry_draft():
+    from app.prompts.summary import build_compress_messages
+
+    system, human = build_compress_messages("草稿", 437)
+    assert "不超过 437 字" in system.content and "{max_chars}" not in system.content
+    assert human.content.endswith("草稿")
+    for needle in ("订单号", "手机号", "型号", "金额", "诉求", "尚未解决", "不许加入"):
+        assert needle in system.content

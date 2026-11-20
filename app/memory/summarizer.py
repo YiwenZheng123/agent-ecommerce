@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 
 from langchain_core.language_models import BaseChatModel
 
-from app.prompts.summary import build_summary_messages
+from app.prompts.summary import build_compress_messages, build_summary_messages
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.repositories.summaries import SummaryRepository
@@ -16,19 +16,52 @@ logger = logging.getLogger(__name__)
 
 # (this batch's dialogue text, older segments as background) -> the new segment
 SummarizeFn = Callable[[str, list[str]], Awaitable[str]]
+# (over-long draft, max_chars) -> the compressed draft (one retry; user decision 2026-11-20)
+CompressFn = Callable[[str, int], Awaitable[str]]
 
 _ROLE_LABEL = {"user": "用户", "assistant": "客服"}
+
+
+def _text(content) -> str:
+    if isinstance(content, list):  # content blocks: keep the text ones
+        content = "".join(b if isinstance(b, str) else b.get("text", "") for b in content)
+    return content
 
 
 def build_summarize_fn(model: BaseChatModel, timeout: float, max_chars: int) -> SummarizeFn:
     async def summarize(dialogue: str, background: list[str]) -> str:
         reply = await asyncio.wait_for(model.ainvoke(build_summary_messages(dialogue, background, max_chars)), timeout=timeout)
-        content = reply.content
-        if isinstance(content, list):  # content blocks: keep the text ones
-            content = "".join(b if isinstance(b, str) else b.get("text", "") for b in content)
-        return content
+        return _text(reply.content)
 
     return summarize
+
+
+def build_compress_fn(model: BaseChatModel, timeout: float) -> CompressFn:
+    async def compress(draft: str, max_chars: int) -> str:
+        reply = await asyncio.wait_for(model.ainvoke(build_compress_messages(draft, max_chars)), timeout=timeout)
+        return _text(reply.content)
+
+    return compress
+
+
+def summary_ok(text: str, dialogue: str, max_chars: int) -> bool:
+    """Non-empty, within max_chars and shorter than the source (spec 7.1 step 5)."""
+    return bool(text) and len(text) <= max_chars and len(text) < len(dialogue)
+
+
+async def summarize_batch(
+    summarize: SummarizeFn,
+    compress: CompressFn | None,
+    dialogue: str,
+    background: list[str],
+    max_chars: int,
+) -> tuple[str, int | None]:
+    """Summarize one batch; a draft over max_chars is sent back once to compress. Returns (text, chars_before) where
+    chars_before is the draft length when the compress step ran, else None. The caller validates with summary_ok."""
+    text = (await summarize(dialogue, background) or "").strip()
+    if compress is None or len(text) <= max_chars:
+        return text, None
+    return (await compress(text, max_chars) or "").strip(), len(text)
 
 
 class Summarizer:
@@ -42,8 +75,10 @@ class Summarizer:
         max_chars: int,
         inject_segments: int,
         inject_max_tokens: int,
+        compress: CompressFn | None = None,
     ) -> None:
         self._summarize = summarize
+        self._compress = compress
         self._messages = messages
         self._conversations = conversations
         self._summaries = summaries
@@ -94,8 +129,17 @@ class Summarizer:
                 return
             background = await self._summaries.recent(conversation_id, self._inject_segments)
             dialogue = "\n".join(f"{_ROLE_LABEL.get(role, role)}：{content}" for _, role, content in rows)
-            text = (await self._summarize(dialogue, background) or "").strip()
-            if not text or len(text) > self._max_chars or len(text) >= len(dialogue):
+            text, chars_before = await summarize_batch(
+                self._summarize, self._compress, dialogue, background, self._max_chars
+            )
+            if chars_before is not None:
+                logger.info(
+                    "summary compress conversation=%s chars_before=%d chars_after=%d",
+                    conversation_id,
+                    chars_before,
+                    len(text),
+                )
+            if not summary_ok(text, dialogue, self._max_chars):
                 logger.warning(
                     "summary failed conversation=%s reason=too_long chars=%d latency_ms=%d",
                     conversation_id,

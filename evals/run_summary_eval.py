@@ -2,7 +2,8 @@
 
 Cases (evals/summary_cases.jsonl): {id, kind, background, dialogue: [[role, text], ...], must_keep, models}.
 The dialogue is rendered exactly as Summarizer._run does ("用户：..." / "客服：..." joined by newlines) and fed through
-build_summarize_fn, so the real prompt and the real input shape are exercised.
+the production summarize_batch (summarize, then one compress retry when the draft is over max_chars), so the real
+prompts, the real retry path and the real input shape are exercised; length compliance uses the production summary_ok.
 Metrics (thresholds are the pass bar; exit code 1 when any fails):
 - must_keep recall >= 0.90 over all must_keep items (case-insensitive substring; "a|b" = any alternative counts).
 - fabrication == 0: every digit run of 4+ digits in the output, and every annotated product model (the union of the
@@ -27,7 +28,7 @@ from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.llm import get_chat_model
-from app.memory.summarizer import _ROLE_LABEL, build_summarize_fn
+from app.memory.summarizer import _ROLE_LABEL, build_compress_fn, build_summarize_fn, summarize_batch, summary_ok
 
 CASES = Path(__file__).parent / "summary_cases.jsonl"
 REPORTS = Path(__file__).parent / "reports"
@@ -83,11 +84,9 @@ async def main() -> int:
     settings = get_settings()
     model_name = settings.summary_model or settings.llm_model
     print(f"model: {model_name}  max_chars: {settings.summary_max_chars}")
-    summarize = build_summarize_fn(
-        get_chat_model(settings, temperature=0, model=settings.summary_model or None),
-        settings.summary_timeout_seconds,
-        settings.summary_max_chars,
-    )
+    model = get_chat_model(settings, temperature=0, model=settings.summary_model or None)
+    summarize = build_summarize_fn(model, settings.summary_timeout_seconds, settings.summary_max_chars)
+    compress = build_compress_fn(model, settings.summary_timeout_seconds)
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
     counts = Counter(c["kind"] for c in cases)
     if len(cases) < MIN_TOTAL or any(counts[k] == 0 for k in KINDS) or set(counts) - set(KINDS):
@@ -100,20 +99,23 @@ async def main() -> int:
 
     sem = asyncio.Semaphore(CONCURRENCY)
 
-    async def run(c: dict) -> tuple[str, str | None]:
+    async def run(c: dict) -> tuple[str, int | None, str | None]:
         async with sem:
             try:
-                return (await summarize(render_dialogue(c["dialogue"]), c["background"]) or "").strip(), None
+                text, before = await summarize_batch(
+                    summarize, compress, render_dialogue(c["dialogue"]), c["background"], settings.summary_max_chars
+                )
+                return text, before, None
             except Exception as exc:  # a failed call counts against length compliance
-                return "", type(exc).__name__
+                return "", None, type(exc).__name__
 
     results = await asyncio.gather(*(run(c) for c in cases))
 
     items_total = items_kept = 0
-    repeat_cases = fabricated_cases = length_bad = pleasantry_bad = errors = 0
+    repeat_cases = fabricated_cases = length_bad = pleasantry_bad = errors = compressed = 0
     rows: list[str] = []
     notes: list[str] = []
-    for c, (out, err) in zip(cases, results):
+    for c, (out, before, err) in zip(cases, results):
         dialogue = render_dialogue(c["dialogue"])
         source = dialogue + "\n" + "\n".join(c["background"])
         missing = [i for i in c["must_keep"] if not kept(out, i)]
@@ -122,14 +124,16 @@ async def main() -> int:
         fab = fabrications(out, source, all_models)
         rep = background_repeats(out, dialogue, c["background"], all_models)
         repeat_cases += bool(rep)
-        len_ok = bool(out) and len(out) <= settings.summary_max_chars and len(out) < len(dialogue)
+        len_ok = summary_ok(out, dialogue, settings.summary_max_chars)
+        compressed += before is not None
+        size = f"{before}->{len(out)}" if before is not None else str(len(out))
         pl_bad = c["kind"] == "pleasantry" and len(out) > PLEASANTRY_MAX_CHARS
         errors += err is not None
         fabricated_cases += bool(fab)
         length_bad += not len_ok
         pleasantry_bad += pl_bad
         flag = "ok" if not (missing or fab or rep or not len_ok or pl_bad) else "FAIL"
-        rows.append(f"| {c['id']} | {c['kind']} | {flag} | {len(out)} | {out.replace('|', '/')} |")
+        rows.append(f"| {c['id']} | {c['kind']} | {flag} | {size} | {out.replace('|', '/')} |")
         if flag == "FAIL":
             notes.append(
                 f"{c['id']} ({c['kind']}): missing {missing}, fabricated {fab}, background_repeat {rep}, length_ok {len_ok} (len {len(out)}, "
@@ -150,6 +154,7 @@ async def main() -> int:
     print(f"\ncases: {n}; upstream errors: {errors}")
     print(f"  recall {items_kept}/{items_total} = {recall:.3f}")
     print(f"  background_repeat cases {repeat_cases}")
+    print(f"  compress step used: {compressed}/{n} cases")
     print(f"  fabricated cases {fabricated_cases}; length violations {length_bad}; pleasantry too long {pleasantry_bad}")
     for name, p in checks.items():
         print(f"  [{'ok' if p else 'FAIL'}] {name}")
@@ -167,6 +172,7 @@ async def main() -> int:
         f"- fabricated cases: {fabricated_cases}/{n}",
         f"- background_repeat cases: {repeat_cases}/{n}",
         f"- length violations: {length_bad}/{n}",
+        f"- compress step used: {compressed}/{n} cases (chars column shows draft->final)",
         "- check limits: fabrication / background_repeat only cover 4+ digit runs and annotated product models; other invented",
         "  facts (short numbers, colours, names, claims) are not detected.",
         f"- pleasantry too long: {pleasantry_bad}",

@@ -15,7 +15,18 @@ SUMMARY_SYSTEM = """\
 不要重复它、不要改写它，你的输出只覆盖「本批对话」。
 - 背景里出现的订单号、手机号、型号等标识，只要本批对话没有再次说出，输出里一律不写，即使本批讲的是同一单、同一款；这时用「该订单」「该商品」指代。"""
 
-_BACKGROUND_HEADER = "Background (already summarized, do not repeat or rewrite):"
+COMPRESS_SYSTEM = """\
+你是梗概压缩器。下面是一段客服对话梗概的草稿，太长了，请把它压缩到不超过 {max_chars} 字。
+
+规则：
+- 保留草稿里的每一个订单号、手机号、型号、金额，原样照抄，不得改写。
+- 保留草稿里的每一条用户诉求，以及哪些问题已解决、哪些尚未解决。
+- 只能删减和合并措辞，不许加入草稿里没有的任何内容。
+- 用中文写，纯文本输出，不要 JSON、不要列表符号、不要标题、不要任何前后说明。"""
+
+_DRAFT_HEADER = "梗概草稿："
+
+_BACKGROUND_HEADER ="Background (already summarized, do not repeat or rewrite):"
 _DIALOGUE_HEADER = "本批对话（只总结这一批）："
 
 
@@ -26,3 +37,11 @@ def build_summary_messages(dialogue: str, background: list[str], max_chars: int)
         parts.append(_BACKGROUND_HEADER + "\n" + "\n".join(background))
     parts.append(_DIALOGUE_HEADER + "\n" + dialogue)
     return [SystemMessage(content=SUMMARY_SYSTEM.format(max_chars=max_chars)), HumanMessage(content="\n\n".join(parts))]
+
+
+def build_compress_messages(draft: str, max_chars: int) -> list[BaseMessage]:
+    """One retry for an over-long summary draft: compress it to max_chars without adding anything."""
+    return [
+        SystemMessage(content=COMPRESS_SYSTEM.format(max_chars=max_chars)),
+        HumanMessage(content=_DRAFT_HEADER + "\n" + draft),
+    ]

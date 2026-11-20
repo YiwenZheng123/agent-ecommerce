@@ -216,6 +216,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
   3. 从 MySQL 读 `(upto, l1from]` 的消息（表里只有用户消息和最终答复，§3.3），以及最近 `SUMMARY_INJECT_SEGMENTS` 段旧梗概作背景。
   4. 调摘要模型（`SUMMARY_TIMEOUT_SECONDS`，默认 20）。
   5. 校验：输出空 / 超过 `SUMMARY_MAX_CHARS`（默认 500，上限数值同时写进摘要 Prompt）/ 比送进去的原文还长 → `summary failed reason=too_long`，不落库。（2026-11-20 用户改为 500：端到端演示里首批约 14 轮的批次摘要出来 400–1200 字，200 字上限下每次都被拒。）
+  5a. **压缩重试**（2026-11-20 用户决定）：首稿非空但超过 `SUMMARY_MAX_CHARS` 时，把首稿交给同一模型压缩一次（`app/prompts/summary.py::COMPRESS_SYSTEM`，上限由 max_chars 格式化；保留订单号 / 手机号 / 型号 / 金额 / 诉求 / 未解决状态，不许新增内容），日志 `summary compress conversation=… chars_before=… chars_after=…`（只有数字）；压缩稿按第 5 步同样校验，仍不合格 → `summary failed reason=too_long`，不落库。评估（`make eval-summary`）走同一函数 `summarize_batch`。
   6. 一个事务：`INSERT conversation_summaries(seq=max+1, from_msg_id=upto 之后第一条, upto_msg_id=l1from, content)`；`UPDATE conversations SET summary_upto_msg_id=l1from, summary=<最近几段投影> WHERE id=… AND (summary_upto_msg_id IS NULL OR summary_upto_msg_id < l1from)`（条件更新防并发回退）；`uk_conv_seq` 冲突视为并发，回滚并 `summary skip reason=race`。
   7. 日志 `summary done conversation=… 第{seq}段 区间=[{from},{upto}] chars={n} latency_ms={t}`；异常 → `summary failed conversation=… reason=… latency_ms=…`（不重试；下一轮层 2 仍超预算就会再触发）。
 - 边界推进的是**触发时**的 `l1from`；任务跑的期间层 1 又降级了也不追——那批留给下一次触发。

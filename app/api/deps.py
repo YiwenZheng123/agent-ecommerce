@@ -26,7 +26,7 @@ from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
 from app.memory import tokens
 from app.memory.budget import compute_budget
-from app.memory.summarizer import Summarizer, build_summarize_fn
+from app.memory.summarizer import Summarizer, build_compress_fn, build_summarize_fn
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -151,18 +151,16 @@ def get_summarizer() -> Summarizer:
     background task opens its own sessions and never touches a request-scoped one."""
     settings = get_settings()
     session_factory = get_session_factory()
+    model = get_chat_model(settings, temperature=0, model=settings.summary_model or None)
     return Summarizer(
-        build_summarize_fn(
-            get_chat_model(settings, temperature=0, model=settings.summary_model or None),
-            settings.summary_timeout_seconds,
-            settings.summary_max_chars,
-        ),
+        build_summarize_fn(model, settings.summary_timeout_seconds, settings.summary_max_chars),
         MessageRepository(session_factory),
         ConversationRepository(session_factory),
         SummaryRepository(session_factory),
         max_chars=settings.summary_max_chars,
         inject_segments=settings.summary_inject_segments,
         inject_max_tokens=settings.summary_inject_max_tokens,
+        compress=build_compress_fn(model, settings.summary_timeout_seconds),
     )
 
 

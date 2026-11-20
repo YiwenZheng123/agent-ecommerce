@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 
 from app.db.models import ConversationSummary
-from app.memory.summarizer import Summarizer, build_summarize_fn
+from app.memory.summarizer import Summarizer, build_compress_fn, build_summarize_fn
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.repositories.summaries import SummaryRepository
@@ -16,7 +16,7 @@ from app.repositories.summaries import SummaryRepository
 LOGGER = "app.memory.summarizer"
 
 
-async def _setup(session_factory, fake, turns=4):
+async def _setup(session_factory, fake, turns=4, compress=None):
     convs = ConversationRepository(session_factory)
     msgs = MessageRepository(session_factory)
     cid = await convs.create("alice")
@@ -34,7 +34,14 @@ async def _setup(session_factory, fake, turns=4):
             ).values()
         )
     summarizer = Summarizer(
-        fake, msgs, convs, SummaryRepository(session_factory), max_chars=500, inject_segments=3, inject_max_tokens=600
+        fake,
+        msgs,
+        convs,
+        SummaryRepository(session_factory),
+        max_chars=500,
+        inject_segments=3,
+        inject_max_tokens=600,
+        compress=compress,
     )
     return summarizer, convs, cid, ids
 
@@ -132,6 +139,80 @@ async def test_too_long_summary_rejected(session_factory, caplog):
     assert any("summary failed" in r.message and "reason=too_long" in r.message for r in caplog.records)
     assert await _segments(session_factory, cid) == []
     assert (await convs.get_anchors(cid)).summary_upto == 0
+
+
+async def test_too_long_summary_compressed_then_stored(session_factory, caplog):
+    calls = []
+
+    async def fake(dialogue, background):
+        assert len(dialogue) > 600
+        return "长" * 600
+
+    async def compress(draft, max_chars):
+        calls.append((draft, max_chars))
+        return "短" * 300
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=12, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[-1])
+        await _settle(summarizer, cid)
+    assert calls == [("长" * 600, 500)]
+    segments = await _segments(session_factory, cid)
+    assert [s.content for s in segments] == ["短" * 300]
+    assert (await convs.get_anchors(cid)).summary_upto == ids[-1]
+    line = next(r.message for r in caplog.records if "summary compress" in r.message)
+    assert f"conversation={cid}" in line and "chars_before=600" in line and "chars_after=300" in line
+    assert "长" not in line and "短" not in line  # numbers only, never the text
+    assert any("summary done" in r.message and "chars=300" in r.message for r in caplog.records)
+
+
+async def test_compress_still_too_long_rejected(session_factory, caplog):
+    async def fake(dialogue, background):
+        return "长" * 600
+
+    async def compress(draft, max_chars):
+        return "短" * 501
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=12, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[-1])
+        await _settle(summarizer, cid)
+    assert any("summary failed" in r.message and "reason=too_long" in r.message for r in caplog.records)
+    assert await _segments(session_factory, cid) == []
+    assert (await convs.get_anchors(cid)).summary_upto == 0
+
+
+async def test_short_summary_skips_compress(session_factory, caplog):
+    calls = []
+
+    async def fake(dialogue, background):
+        return "订单 1000 物流查询"
+
+    async def compress(draft, max_chars):
+        calls.append(draft)
+        return "x"
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[3])
+        await _settle(summarizer, cid)
+    assert calls == []
+    assert len(await _segments(session_factory, cid)) == 1
+    assert not any("summary compress" in r.message for r in caplog.records)
+
+
+async def test_build_compress_fn_returns_text_and_states_limit():
+    seen = []
+
+    class Recording(FakeListChatModel):
+        async def _agenerate(self, messages, *a, **k):
+            seen.append(messages)
+            return await super()._agenerate(messages, *a, **k)
+
+    fn = build_compress_fn(Recording(responses=["压缩稿"]), 5)
+    assert await fn("草稿内容", 321) == "压缩稿"
+    sent = " ".join(m.content for m in seen[0])
+    assert "321" in sent and "草稿内容" in sent
 
 
 async def test_summary_not_shorter_than_source_rejected(session_factory, caplog):

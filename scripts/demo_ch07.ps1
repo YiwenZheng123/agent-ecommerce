@@ -180,12 +180,14 @@ try {
     Show-NewCascade $log1
     $conv1 = $null
     $errors1 = 0
+    $paused1 = 0
     for ($i = 0; $i -lt $Segment1Turns; $i++) {
         $msg = $turns.chat[$i % $turns.chat.Count]
         $r = Invoke-Turn $msg $conv1
         if ($null -eq $conv1) { $conv1 = $r.ConversationId }
         if ($null -eq $conv1) { throw "segment 1 turn 1 returned no conversation_id" }
         $errors1 += $r.Errors.Count
+        if ($r.Paused) { $paused1++ }
         Show-Turn ($i + 1) $msg $r
         Show-NewCascade $log1
     }
@@ -195,7 +197,10 @@ try {
     Say ""
     Say "conversation=$conv1 turn lines=$($turnLines1.Count)"
     Say "last history_ctx header: $($hist1 | Select-Object -Last 1)"
-    Check "seg1 $Segment1Turns turns logged" ($turnLines1.Count -eq $Segment1Turns) "$($turnLines1.Count) turn lines"
+    # A turn paused at the order picker writes no "turn" line until it is resumed, so every completed (non-paused)
+    # turn must have exactly one turn line, and at least 20 turns must have completed.
+    $completed1 = $Segment1Turns - $paused1
+    Check "seg1 every completed turn logged ($completed1 completed + $paused1 paused at the order picker = $Segment1Turns streamed)" ($turnLines1.Count -eq $completed1 -and $completed1 -ge 20) "$($turnLines1.Count) turn lines"
     Check "seg1 no layer-1 demotion" ((Get-Lines $log1 $reDemote).Count -eq 0)
     Check "seg1 no summary trigger" ((Get-Lines $log1 $reTrigger).Count -eq 0)
     Check "seg1 no error event" ($errors1 -eq 0) "$errors1 error events"
