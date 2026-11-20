@@ -12,7 +12,8 @@ SUMMARY_SYSTEM = """\
 - 用中文写，几十个字到一两百字，越短越好，必须比原对话更短。
 - 纯文本输出，不要 JSON、不要列表符号、不要标题、不要任何前后说明。
 - 如果提供了「Background (already summarized, do not repeat or rewrite)」小节，那只是已经归档的旧梗概，用来帮你理解指代；\
-不要重复它、不要改写它，你的输出只覆盖「本批对话」。"""
+不要重复它、不要改写它，你的输出只覆盖「本批对话」。
+- 背景里出现的订单号、手机号、型号等标识，只要本批对话没有再次说出，输出里一律不写，即使本批讲的是同一单、同一款；这时用「该订单」「该商品」指代。"""
 
 _BACKGROUND_HEADER = "Background (already summarized, do not repeat or rewrite):"
 _DIALOGUE_HEADER = "本批对话（只总结这一批）："

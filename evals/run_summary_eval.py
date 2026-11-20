@@ -7,9 +7,14 @@ Metrics (thresholds are the pass bar; exit code 1 when any fails):
 - must_keep recall >= 0.90 over all must_keep items (case-insensitive substring; "a|b" = any alternative counts).
 - fabrication == 0: every digit run of 4+ digits in the output, and every annotated product model (the union of the
   `models` fields of all cases) found in the output, must appear in that case's dialogue + background.
+- background_repeat == 0: digit runs (4+) and annotated models that occur only in the background (not in this batch's
+  dialogue) must not show up in the output (the background is already summarized: do not repeat it).
 - length compliance == 100%: output non-empty, <= summary_max_chars and shorter than the dialogue text.
 - pleasantry cases: output <= 30 chars.
-Writes evals/reports/summary-<timestamp>.md.
+Limits of the fabrication / background_repeat checks: they only look at digit runs of 4+ digits (order ids, phones,
+tracking numbers, amounts of 4+ digits) and at the annotated product models. A made-up short number, amount under
+1000, colour, date, person name or an invented claim is NOT detected; must_keep recall is the only semantic check.
+Writes evals/reports/summary-<timestamp>.md (gitignored, like the other chapters' reports).
 """
 
 import asyncio
@@ -63,6 +68,16 @@ def fabrications(output: str, source: str, all_models: set[str]) -> list[str]:
     return bad
 
 
+def background_repeats(output: str, dialogue: str, background: list[str], all_models: set[str]) -> list[str]:
+    """Identifiers present only in the background (not in this batch's dialogue) that the output repeats anyway."""
+    bg = "\n".join(background)
+    only_digits = set(_NUMBER_RE.findall(bg)) - set(_NUMBER_RE.findall(dialogue))
+    bad = sorted(only_digits & set(_NUMBER_RE.findall(output)))
+    dlg = _norm(dialogue)
+    bad += sorted(m for m in all_models if _norm(m) in _norm(bg) and _norm(m) not in dlg and _norm(m) in _norm(output))
+    return bad
+
+
 async def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     settings = get_settings()
@@ -94,7 +109,7 @@ async def main() -> int:
     results = await asyncio.gather(*(run(c) for c in cases))
 
     items_total = items_kept = 0
-    fabricated_cases = length_bad = pleasantry_bad = errors = 0
+    repeat_cases = fabricated_cases = length_bad = pleasantry_bad = errors = 0
     rows: list[str] = []
     notes: list[str] = []
     for c, (out, err) in zip(cases, results):
@@ -104,17 +119,19 @@ async def main() -> int:
         items_total += len(c["must_keep"])
         items_kept += len(c["must_keep"]) - len(missing)
         fab = fabrications(out, source, all_models)
+        rep = background_repeats(out, dialogue, c["background"], all_models)
+        repeat_cases += bool(rep)
         len_ok = bool(out) and len(out) <= settings.summary_max_chars and len(out) < len(dialogue)
         pl_bad = c["kind"] == "pleasantry" and len(out) > PLEASANTRY_MAX_CHARS
         errors += err is not None
         fabricated_cases += bool(fab)
         length_bad += not len_ok
         pleasantry_bad += pl_bad
-        flag = "ok" if not (missing or fab or not len_ok or pl_bad) else "FAIL"
+        flag = "ok" if not (missing or fab or rep or not len_ok or pl_bad) else "FAIL"
         rows.append(f"| {c['id']} | {c['kind']} | {flag} | {len(out)} | {out.replace('|', '/')} |")
         if flag == "FAIL":
             notes.append(
-                f"{c['id']} ({c['kind']}): missing {missing}, fabricated {fab}, length_ok {len_ok} (len {len(out)}, "
+                f"{c['id']} ({c['kind']}): missing {missing}, fabricated {fab}, background_repeat {rep}, length_ok {len_ok} (len {len(out)}, "
                 f"dialogue {len(dialogue)}), pleasantry_too_long {pl_bad}, err {err} -> {out!r}"
             )
             print(f"[FAIL] {notes[-1]}")
@@ -124,12 +141,14 @@ async def main() -> int:
     checks = {
         f"must_keep recall >= {RECALL_MIN}": recall >= RECALL_MIN,
         "fabrication == 0 (4+ digit runs / annotated models not in dialogue + background)": fabricated_cases == 0,
+        "background_repeat == 0 (4+ digit runs / annotated models only in the background, repeated in the output)": repeat_cases == 0,
         f"length compliance == 100% (<= {settings.summary_max_chars} chars and shorter than the dialogue)": length_bad == 0,
         f"pleasantry outputs <= {PLEASANTRY_MAX_CHARS} chars": pleasantry_bad == 0,
     }
     passed_all = all(checks.values())
     print(f"\ncases: {n}; upstream errors: {errors}")
     print(f"  recall {items_kept}/{items_total} = {recall:.3f}")
+    print(f"  background_repeat cases {repeat_cases}")
     print(f"  fabricated cases {fabricated_cases}; length violations {length_bad}; pleasantry too long {pleasantry_bad}")
     for name, p in checks.items():
         print(f"  [{'ok' if p else 'FAIL'}] {name}")
@@ -145,7 +164,10 @@ async def main() -> int:
         "## Metrics",
         f"- must_keep recall: {items_kept}/{items_total} = {recall:.3f}",
         f"- fabricated cases: {fabricated_cases}/{n}",
+        f"- background_repeat cases: {repeat_cases}/{n}",
         f"- length violations: {length_bad}/{n}",
+        "- check limits: fabrication / background_repeat only cover 4+ digit runs and annotated product models; other invented",
+        "  facts (short numbers, colours, names, claims) are not detected.",
         f"- pleasantry too long: {pleasantry_bad}",
         "",
         "## Pass criteria",
