@@ -8,3 +8,4 @@ __pycache__/
 data/kb/manual/
 evals/reports/
 data/checkpoints.sqlite*
+log/

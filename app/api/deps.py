@@ -25,6 +25,7 @@ from app.knowledge.self_check import build_self_checker
 from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
 from app.memory import tokens
+from app.memory.budget import compute_budget
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -146,7 +147,7 @@ def get_chat_service() -> ChatService:
         prompt=build_chat_prompt(settings.shop_name, settings.agent_name),
         messages=MessageRepository(session_factory),
         session_factory=session_factory,
-        history_token_budget=LEGACY_HISTORY_TOKEN_BUDGET,
+        history_token_budget=compute_budget(settings).history,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
         knowledge=get_pipeline(),

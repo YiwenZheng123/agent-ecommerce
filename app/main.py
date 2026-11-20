@@ -1,5 +1,7 @@
 import asyncio
+import json
 import logging
+import logging.handlers
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -7,32 +9,61 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from app.api.deps import get_embedder, get_engine, get_reranker, get_vector_store
+from app.api.deps import get_embedder, get_engine, get_registry, get_reranker, get_vector_store
 from app.api.routes import chat, extract, health, kb, tickets
 from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
 from app.memory import tokens
+from app.memory.budget import compute_budget, self_check
+from app.prompts.agent import build_agent_prompt
 
 WEB_DIR = Path(__file__).parent / "web"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
-def configure_app_logging() -> None:
-    """Send app.* INFO lines (graph node / turn summaries) to stderr; idempotent, root and uvicorn untouched."""
+def configure_app_logging(log_dir: Path = Path("log")) -> None:
+    """Send app.* INFO lines to stderr and to <log_dir>/app.log (rotating); idempotent, root and uvicorn untouched."""
     app_logger = logging.getLogger("app")
     app_logger.setLevel(logging.INFO)
-    if not app_logger.handlers:
+    formatter = logging.Formatter(LOG_FORMAT)
+    if not any(type(h) is logging.StreamHandler for h in app_logger.handlers):
         handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter(LOG_FORMAT))
+        handler.setFormatter(formatter)
         app_logger.addHandler(handler)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = str((log_dir / "app.log").resolve())
+    if not any(
+        isinstance(h, logging.handlers.RotatingFileHandler) and h.baseFilename == log_path
+        for h in app_logger.handlers
+    ):
+        file_handler = logging.handlers.RotatingFileHandler(
+            log_path, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
+        )
+        file_handler.setFormatter(formatter)
+        app_logger.addHandler(file_handler)
+
+
+def _measure_system_tokens(settings) -> int | None:
+    """Real system prompt + tool schema size, for the self-check; None if it cannot be measured."""
+    try:
+        prompt = tokens.count_tokens([build_agent_prompt(settings.shop_name, settings.agent_name)])
+        schemas = [convert_to_openai_tool(t) for t in get_registry().bind_schemas()]
+        return prompt + tokens.count_text_tokens(json.dumps(schemas, ensure_ascii=False))
+    except Exception:
+        logging.getLogger(__name__).warning("budget self-check: could not measure system prompt tokens", exc_info=True)
+        return None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     tokens.configure(settings.token_chars_per_token)
+    budget = compute_budget(settings)
+    app.state.budget = budget
+    self_check(budget, settings, _measure_system_tokens(settings))
     if settings.kb_preload:
         # Load BGE-M3 and the reranker up front; a missing/broken model fails startup (fail fast).
         await asyncio.to_thread(get_embedder)
