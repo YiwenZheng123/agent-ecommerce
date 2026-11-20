@@ -38,7 +38,7 @@ async def _setup(session_factory, fake, turns=4, compress=None):
         msgs,
         convs,
         SummaryRepository(session_factory),
-        max_chars=500,
+        max_chars=800,
         inject_segments=3,
         inject_max_tokens=600,
         compress=compress,
@@ -129,10 +129,10 @@ async def test_failed_summary_keeps_boundary(session_factory, caplog):
 
 async def test_too_long_summary_rejected(session_factory, caplog):
     async def fake(dialogue, background):
-        assert len(dialogue) > 501  # so only the max_chars rule can reject it, not "shorter than the source"
-        return "字" * 501
+        assert len(dialogue) > 801  # so only the max_chars rule can reject it, not "shorter than the source"
+        return "字" * 801
 
-    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=10)
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=14)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         summarizer.schedule(cid, 0, ids[-1])
         await _settle(summarizer, cid)
@@ -145,35 +145,35 @@ async def test_too_long_summary_compressed_then_stored(session_factory, caplog):
     calls = []
 
     async def fake(dialogue, background):
-        assert len(dialogue) > 600
-        return "长" * 600
+        assert len(dialogue) > 900
+        return "长" * 900
 
     async def compress(draft, max_chars):
         calls.append((draft, max_chars))
         return "短" * 300
 
-    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=12, compress=compress)
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=14, compress=compress)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         summarizer.schedule(cid, 0, ids[-1])
         await _settle(summarizer, cid)
-    assert calls == [("长" * 600, 500)]
+    assert calls == [("长" * 900, 800)]
     segments = await _segments(session_factory, cid)
     assert [s.content for s in segments] == ["短" * 300]
     assert (await convs.get_anchors(cid)).summary_upto == ids[-1]
     line = next(r.message for r in caplog.records if "summary compress" in r.message)
-    assert f"conversation={cid}" in line and "chars_before=600" in line and "chars_after=300" in line
+    assert f"conversation={cid}" in line and "chars_before=900" in line and "chars_after=300" in line
     assert "长" not in line and "短" not in line  # numbers only, never the text
     assert any("summary done" in r.message and "chars=300" in r.message for r in caplog.records)
 
 
 async def test_compress_still_too_long_rejected(session_factory, caplog):
     async def fake(dialogue, background):
-        return "长" * 600
+        return "长" * 900
 
     async def compress(draft, max_chars):
-        return "短" * 501
+        return "短" * 801
 
-    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=12, compress=compress)
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=14, compress=compress)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         summarizer.schedule(cid, 0, ids[-1])
         await _settle(summarizer, cid)
