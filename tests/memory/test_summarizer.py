@@ -380,3 +380,33 @@ async def test_build_summarize_fn_times_out():
     fn = build_summarize_fn(Slow(responses=["x"]), 0.05, 500)
     with pytest.raises(asyncio.TimeoutError):
         await fn("d", [])
+
+
+async def test_empty_summary_logged_as_empty(session_factory, caplog):
+    async def fake(dialogue, background):
+        return "   "
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[3])
+        await _settle(summarizer, cid)
+    failed = [r.message for r in caplog.records if "summary failed" in r.message]
+    assert failed and "reason=empty" in failed[0] and "too_long" not in failed[0]
+    assert await _segments(session_factory, cid) == []
+    assert (await convs.get_anchors(cid)).summary_upto == 0
+
+
+async def test_empty_compress_output_logged_as_empty(session_factory, caplog):
+    async def fake(dialogue, background):
+        return "字" * 801
+
+    async def compress(draft, target_chars):
+        return ""
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake, turns=14, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[-1])
+        await _settle(summarizer, cid)
+    failed = [r.message for r in caplog.records if "summary failed" in r.message]
+    assert failed and "reason=empty" in failed[0]
+    assert await _segments(session_factory, cid) == []

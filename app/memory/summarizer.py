@@ -159,8 +159,9 @@ class Summarizer:
                 )
             if not summary_ok(text, dialogue, self._max_chars):
                 logger.warning(
-                    "summary failed conversation=%s reason=too_long chars=%d latency_ms=%d",
+                    "summary failed conversation=%s reason=%s chars=%d latency_ms=%d",
                     conversation_id,
+                    "too_long" if text else "empty",
                     len(text),
                     elapsed_ms(),
                 )
