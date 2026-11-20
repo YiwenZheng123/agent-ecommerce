@@ -26,9 +26,11 @@ from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
 from app.memory import tokens
 from app.memory.budget import compute_budget
+from app.memory.summarizer import Summarizer, build_summarize_fn
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
+from app.repositories.summaries import SummaryRepository
 from app.schemas.chat import ChatRequest, ResumeRequest
 from app.services.chat_service import ChatService
 from app.services.extract_service import ExtractService, build_extraction_chain
@@ -135,6 +137,26 @@ def get_knowledge_service() -> KnowledgeService:
 @lru_cache
 def get_conversation_repository() -> ConversationRepository:
     return ConversationRepository(get_session_factory())
+
+
+@lru_cache
+def get_summarizer() -> Summarizer:
+    """One per process: its task map is the single-flight guard. Repositories take the session factory, so the
+    background task opens its own sessions and never touches a request-scoped one."""
+    settings = get_settings()
+    session_factory = get_session_factory()
+    return Summarizer(
+        build_summarize_fn(
+            get_chat_model(settings, temperature=0, model=settings.summary_model or None),
+            settings.summary_timeout_seconds,
+        ),
+        MessageRepository(session_factory),
+        ConversationRepository(session_factory),
+        SummaryRepository(session_factory),
+        max_chars=settings.summary_max_chars,
+        inject_segments=settings.summary_inject_segments,
+        inject_max_tokens=settings.summary_inject_max_tokens,
+    )
 
 
 @lru_cache

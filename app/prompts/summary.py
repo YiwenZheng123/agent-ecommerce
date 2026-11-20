@@ -1,0 +1,25 @@
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+
+SUMMARY_SYSTEM = """\
+你是电商客服系统的对话摘要器。把给定的一段客服对话压缩成一段梗概，供后续轮次的客服模型回顾上下文用（用户看不到）。
+
+规则：
+- 只提炼事实与诉求，包括：用户问过哪款商品、报过的订单号和手机号、用户明确提出的诉求、尚未解决的问题。
+- 对话里没有出现的内容一个字都不许编；不确定的不要写，不要推测，不要补充建议。
+- 寒暄、客套、闲聊、情绪宣泄一律不留。
+- 订单号、手机号、型号、金额等原样照抄，不得改写。
+- 用中文写，几十个字到一两百字，越短越好，必须比原对话更短。
+- 纯文本输出，不要 JSON、不要列表符号、不要标题、不要任何前后说明。
+- 如果提供了「Background (already summarized, do not repeat or rewrite)」小节，那只是已经归档的旧梗概，用来帮你理解指代；\
+不要重复它、不要改写它，你的输出只覆盖「本批对话」。"""
+
+_BACKGROUND_HEADER = "Background (already summarized, do not repeat or rewrite):"
+_DIALOGUE_HEADER = "本批对话（只总结这一批）："
+
+
+def build_summary_messages(dialogue: str, background: list[str]) -> list[BaseMessage]:
+    parts: list[str] = []
+    if background:
+        parts.append(_BACKGROUND_HEADER + "\n" + "\n".join(background))
+    parts.append(_DIALOGUE_HEADER + "\n" + dialogue)
+    return [SystemMessage(content=SUMMARY_SYSTEM), HumanMessage(content="\n\n".join(parts))]

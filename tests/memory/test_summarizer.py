@@ -1,0 +1,211 @@
+import asyncio
+import logging
+import time
+
+import pytest
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import select
+
+from app.db.models import ConversationSummary
+from app.memory.summarizer import Summarizer, build_summarize_fn
+from app.repositories.conversations import ConversationRepository
+from app.repositories.messages import MessageRepository
+from app.repositories.summaries import SummaryRepository
+
+LOGGER = "app.memory.summarizer"
+
+
+async def _setup(session_factory, fake, turns=4):
+    convs = ConversationRepository(session_factory)
+    msgs = MessageRepository(session_factory)
+    cid = await convs.create("alice")
+    ids: list[int] = []
+    for n in range(turns):
+        ids += list(
+            (
+                await msgs.append_turn(
+                    cid,
+                    [
+                        HumanMessage(content=f"我想问一下订单 100{n} 的物流情况，已经好几天没有更新了，请帮我看看"),
+                        AIMessage(content=f"好的，已为您查询订单 100{n}，目前显示运输中，预计两天内送达，请耐心等待"),
+                    ],
+                )
+            ).values()
+        )
+    summarizer = Summarizer(
+        fake, msgs, convs, SummaryRepository(session_factory), max_chars=200, inject_segments=3, inject_max_tokens=600
+    )
+    return summarizer, convs, cid, ids
+
+
+async def _segments(session_factory, cid):
+    async with session_factory() as session:
+        stmt = select(ConversationSummary).where(ConversationSummary.conversation_id == cid).order_by(ConversationSummary.seq)
+        return list((await session.execute(stmt)).scalars().all())
+
+
+async def _settle(summarizer, cid):
+    while summarizer.running(cid):
+        await asyncio.sleep(0.01)
+
+
+async def test_schedule_returns_immediately(session_factory):
+    async def fake(dialogue, background):
+        await asyncio.sleep(0.2)
+        return "用户询问订单物流"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    t0 = time.monotonic()
+    assert summarizer.schedule(cid, 0, ids[3]) is True
+    assert time.monotonic() - t0 < 0.05
+    assert summarizer.running(cid)
+    await _settle(summarizer, cid)
+    assert len(await _segments(session_factory, cid)) == 1
+    assert (await convs.get_anchors(cid)).summary_upto == ids[3]
+
+
+async def test_single_flight_skips_second_schedule(session_factory, caplog):
+    async def fake(dialogue, background):
+        await asyncio.sleep(0.1)
+        return "梗概"
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert summarizer.schedule(cid, 0, ids[3]) is True
+        assert summarizer.schedule(cid, 0, ids[3]) is False
+        await _settle(summarizer, cid)
+    assert any("summary skip" in r.message and "reason=running" in r.message for r in caplog.records)
+    assert len(await _segments(session_factory, cid)) == 1
+
+
+async def test_covered_range_skipped(session_factory, caplog):
+    calls = []
+
+    async def fake(dialogue, background):
+        calls.append(dialogue)
+        return "梗概"
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    summarizer.schedule(cid, 0, ids[3])
+    await _settle(summarizer, cid)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[3])  # stale caller anchor: already covered
+        await _settle(summarizer, cid)
+    assert any("reason=covered" in r.message for r in caplog.records)
+    assert len(calls) == 1 and len(await _segments(session_factory, cid)) == 1
+
+
+async def test_failed_summary_keeps_boundary(session_factory, caplog):
+    outcomes = [RuntimeError("boom"), "梗概"]
+
+    async def fake(dialogue, background):
+        out = outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[3])
+        await _settle(summarizer, cid)
+    failed = [r.message for r in caplog.records if "summary failed" in r.message]
+    assert failed and "reason=RuntimeError" in failed[0] and "latency_ms=" in failed[0]
+    assert (await convs.get_anchors(cid)).summary_upto == 0
+    assert await _segments(session_factory, cid) == []
+
+    assert summarizer.schedule(cid, 0, ids[3]) is True
+    await _settle(summarizer, cid)
+    assert (await convs.get_anchors(cid)).summary_upto == ids[3]
+    assert len(await _segments(session_factory, cid)) == 1
+
+
+async def test_too_long_summary_rejected(session_factory, caplog):
+    async def fake(dialogue, background):
+        return "字" * 201
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[3])
+        await _settle(summarizer, cid)
+    assert any("summary failed" in r.message and "reason=too_long" in r.message for r in caplog.records)
+    assert await _segments(session_factory, cid) == []
+    assert (await convs.get_anchors(cid)).summary_upto == 0
+
+
+async def test_summary_not_shorter_than_source_rejected(session_factory, caplog):
+    async def fake(dialogue, background):
+        return dialogue
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake, turns=1)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[1])
+        await _settle(summarizer, cid)
+    assert any("reason=too_long" in r.message for r in caplog.records)
+    assert await _segments(session_factory, cid) == []
+
+
+async def test_old_segments_passed_as_background_only(session_factory, caplog):
+    seen = []
+
+    async def fake(dialogue, background):
+        seen.append((dialogue, list(background)))
+        return f"第{len(seen)}段梗概"
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[1])
+        await _settle(summarizer, cid)
+        summarizer.schedule(cid, ids[1], ids[3])
+        await _settle(summarizer, cid)
+    assert seen[0][1] == []
+    assert seen[1][1] == ["第1段梗概"]
+    assert "订单 1000" not in seen[1][0]
+    assert "订单 1001" in seen[1][0]
+    segs = await _segments(session_factory, cid)
+    assert [(s.seq, s.from_msg_id, s.upto_msg_id) for s in segs] == [(1, ids[0], ids[1]), (2, ids[2], ids[3])]
+    done = [r.message for r in caplog.records if "summary done" in r.message]
+    assert len(done) == 2 and "第2段" in done[1] and "chars=" in done[1] and "第2段梗概" not in done[1]
+
+
+async def test_empty_range_skipped(session_factory, caplog):
+    async def fake(dialogue, background):
+        raise AssertionError("must not be called")
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, ids[-1], ids[-1] + 5)
+        await _settle(summarizer, cid)
+    assert any("reason=empty" in r.message for r in caplog.records)
+
+
+async def test_shutdown_cancels_running_tasks(session_factory):
+    started = asyncio.Event()
+
+    async def fake(dialogue, background):
+        started.set()
+        await asyncio.sleep(30)
+        return "梗概"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    summarizer.schedule(cid, 0, ids[3])
+    await started.wait()
+    await asyncio.wait_for(summarizer.shutdown(), timeout=2)
+    assert not summarizer.running(cid)
+    assert (await convs.get_anchors(cid)).summary_upto == 0
+
+
+async def test_build_summarize_fn_returns_text():
+    fn = build_summarize_fn(FakeListChatModel(responses=["梗概"]), 5)
+    assert await fn("用户：你好", ["旧梗概"]) == "梗概"
+
+
+async def test_build_summarize_fn_times_out():
+    class Slow(FakeListChatModel):
+        async def _agenerate(self, *a, **k):
+            await asyncio.sleep(1)
+            return await super()._agenerate(*a, **k)
+
+    fn = build_summarize_fn(Slow(responses=["x"]), 0.05)
+    with pytest.raises(asyncio.TimeoutError):
+        await fn("d", [])
