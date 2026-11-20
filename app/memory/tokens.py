@@ -8,7 +8,7 @@ from langchain_core.messages.utils import count_tokens_approximately
 
 TokenCounter = Callable[[list[BaseMessage]], int]
 
-DEFAULT_CHARS_PER_TOKEN = 1.5
+DEFAULT_CHARS_PER_TOKEN = 3.0  # calibrated by `make eval-tokens` (ch07 Task 12)
 _chars_per_token = DEFAULT_CHARS_PER_TOKEN
 
 

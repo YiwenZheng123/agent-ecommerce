@@ -88,7 +88,7 @@ class Settings(BaseSettings):
     summary_inject_max_tokens: int = Field(default=600, ge=0)
     summary_inject_segments: int = Field(default=3, ge=1)
     safety_margin_tokens: int = Field(default=950, ge=0)
-    token_chars_per_token: float = Field(default=1.5, gt=0)
+    token_chars_per_token: float = Field(default=3.0, gt=0)
     layer2_reply_chars: int = Field(default=60, ge=1)
     layer2_tool_inline_tokens: int = Field(default=80, ge=0)
     summary_max_chars: int = Field(default=200, ge=1)

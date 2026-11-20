@@ -315,7 +315,7 @@ def test_resume_real_runner_completes_turn(real_env):
 
 
 def test_chat_rejects_message_over_user_input_budget(make_env, monkeypatch):
-    # 11 chars: divisor 1 -> 11 tokens (> 10, rejected); the default 1.5 would give 8 (accepted).
+    # 11 chars: divisor 1 -> 11 tokens (> 10, rejected); the default divisor would accept it.
     monkeypatch.setenv("MAX_USER_INPUT_TOKENS", "10")
     monkeypatch.setenv("TOKEN_CHARS_PER_TOKEN", "1")
     env = make_env()  # TestClient is not entered as a context manager: lifespan never runs
@@ -338,4 +338,4 @@ def test_chat_input_check_uses_settings_divisor_not_stale_global(make_env, monke
     try:
         assert _post(env.client, message="你" * 30).status_code == 200  # 30/4 -> 8 tokens
     finally:
-        tokens.configure(1.5)
+        tokens.configure(tokens.DEFAULT_CHARS_PER_TOKEN)

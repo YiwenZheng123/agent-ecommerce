@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-kb-dedup demo demo-ch06
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -36,6 +36,7 @@ help:
 	@echo make eval-summary - run the summary-prompt eval and write evals/reports/summary-*.md (costs API calls)
 	@echo make eval-dialogue - run the multi-turn dialogue eval (resolver + classifier per turn) and write evals/reports/dialogue-*.md (costs API calls)
 	@echo make eval-expand  - compare run vs run_many on refund / after-sales RAG cases and write evals/reports/expand-*.md (needs MySQL, Milvus, GPU; costs API calls)
+	@echo make eval-tokens  - calibrate TOKEN_CHARS_PER_TOKEN against real upstream input_tokens and write evals/reports/tokens-*.md (needs MySQL; costs API calls)
 	@echo make eval-rag      - run the four-strategy RAG eval and write evals/reports/rag-*.md + .json (needs MySQL, Milvus, GPU; costs API calls)
 	@echo make eval-rag-cases - validate evals/rag_cases.jsonl labels against the KB (needs MySQL)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
@@ -104,6 +105,9 @@ eval-summary:
 
 eval-dialogue:
 	uv run python -m evals.run_dialogue_eval
+
+eval-tokens:
+	uv run python -m evals.run_token_calibration
 
 eval-expand:
 	uv run python -m evals.run_expand_eval
