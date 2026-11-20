@@ -117,3 +117,34 @@ async def test_kb_init_db_idempotent(throwaway_ch03_schema_url):
     assert "`product_category` varchar(32) NOT NULL DEFAULT 'general'" in ddl
     assert "idx_product_category" in ddl
     assert "'未解决','已解决','无需解决'" in faith
+
+
+async def test_append_segment_keeps_updated_at_mysql(mysql_session_factory, created_conversations):
+    """MySQL's ON UPDATE CURRENT_TIMESTAMP must not fire either when a background summary lands."""
+    from datetime import datetime
+
+    from sqlalchemy import delete, update
+
+    from app.db.models import Conversation, ConversationSummary
+    from app.repositories.summaries import SummaryRepository
+
+    conversation_id = await ConversationRepository(mysql_session_factory).create("it-summary-user")
+    created_conversations.append(conversation_id)
+    try:
+        async with mysql_session_factory() as session:
+            await session.execute(
+                update(Conversation).where(Conversation.id == conversation_id).values(updated_at=datetime(2000, 1, 1))
+            )
+            await session.commit()
+        seq = await SummaryRepository(mysql_session_factory).append_segment(
+            conversation_id, from_msg_id=1, upto_msg_id=5, content="x", inject_segments=3, inject_max_tokens=600
+        )
+        assert seq == 1
+        async with mysql_session_factory() as session:
+            conv = (await session.execute(select(Conversation).where(Conversation.id == conversation_id))).scalar_one()
+        assert conv.updated_at == datetime(2000, 1, 1)
+        assert (conv.summary_upto_msg_id, conv.summary) == (5, "x")
+    finally:
+        async with mysql_session_factory() as session:
+            await session.execute(delete(ConversationSummary).where(ConversationSummary.conversation_id == conversation_id))
+            await session.commit()

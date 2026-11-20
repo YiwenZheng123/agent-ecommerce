@@ -43,7 +43,9 @@ class SummaryRepository:
                         Conversation.id == conversation_id,
                         (Conversation.summary_upto_msg_id.is_(None)) | (Conversation.summary_upto_msg_id < upto_msg_id),
                     )
-                    .values(summary_upto_msg_id=upto_msg_id)
+                    # updated_at set to itself: a background summary is not user activity, so neither the ORM
+                    # onupdate nor MySQL's ON UPDATE CURRENT_TIMESTAMP may reorder the sidebar.
+                    .values(summary_upto_msg_id=upto_msg_id, updated_at=Conversation.updated_at)
                 )
                 if advanced.rowcount == 0:
                     await session.rollback()
@@ -69,7 +71,7 @@ class SummaryRepository:
                 await session.execute(
                     update(Conversation)
                     .where(Conversation.id == conversation_id)
-                    .values(summary=_project(recent, inject_max_tokens), updated_at=func.now())
+                    .values(summary=_project(recent, inject_max_tokens), updated_at=Conversation.updated_at)
                 )
                 await session.commit()
                 return seq

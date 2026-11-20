@@ -61,7 +61,8 @@ async def test_projection_drops_oldest_segments_over_token_cap(session_factory, 
     assert "3" * 30 in conv.summary
 
 
-async def test_append_segment_touches_updated_at(session_factory):
+async def test_append_segment_keeps_updated_at(session_factory):
+    """A background summary is not user activity: it must not reorder the sidebar (sorted by updated_at)."""
     conversation_id = await ConversationRepository(session_factory).create("alice")
     async with session_factory() as session:
         await session.execute(
@@ -69,4 +70,6 @@ async def test_append_segment_touches_updated_at(session_factory):
         )
         await session.commit()
     await SummaryRepository(session_factory).append_segment(conversation_id, from_msg_id=1, upto_msg_id=5, content="x", **KW)
-    assert (await _conv_state(session_factory, conversation_id)).updated_at.year > 2000
+    conv = await _conv_state(session_factory, conversation_id)
+    assert conv.updated_at == datetime(2000, 1, 1)
+    assert (conv.summary_upto_msg_id, conv.summary) == (5, "x")  # the anchor and projection still move
