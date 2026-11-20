@@ -402,8 +402,15 @@
     return "web-" + id.slice(0, 36);
   }
   // userId identifies this browser; conversationId comes from the server's first SSE frame.
+  // Conversation ids are numbers on the API; normalise at every entry point (storage, dataset, SSE).
+  function normId(v) {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
   let state = load() || { userId: newUserId(), conversationId: null, messages: [] };
   if (!state.userId) state = { userId: newUserId(), conversationId: null, messages: [] };
+  state.conversationId = normId(state.conversationId);
   let controller = null; // AbortController while streaming
 
   // ---------- rendering ----------
@@ -961,7 +968,7 @@
             fillRow(row, reply);
             scrollToBottom(false);
           } else if (ev.event === "conversation" && ev.data) {
-            state.conversationId = ev.data.conversation_id;
+            state.conversationId = normId(ev.data.conversation_id);
             save();
           } else if (ev.event === "tool" && ev.data) {
             reply.tools = reply.tools || [];
@@ -1094,7 +1101,7 @@
         badge.className = "conv-badge"; badge.textContent = "Summarized";
         b.querySelector(".conv-meta").append(badge);
       }
-      if (c.conversation_id === state.conversationId) { b.classList.add("current"); b.setAttribute("aria-current", "true"); }
+      if (normId(c.conversation_id) === state.conversationId) { b.classList.add("current"); b.setAttribute("aria-current", "true"); }
       b.disabled = busy;
       li.append(b); convList.append(li);
     }
@@ -1118,7 +1125,8 @@
     }
   }
   async function switchConversation(id) {
-    if (controller || !id || id === state.conversationId) { closeDrawer(); return; }
+    id = normId(id);
+    if (controller || id === null || id === state.conversationId) { closeDrawer(); return; }
     const token = ++loadToken;
     let data;
     try {
