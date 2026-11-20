@@ -2,6 +2,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from pydantic import StringConstraints
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.api.deps import get_conversation_repository, get_message_repository
@@ -15,7 +16,8 @@ router = APIRouter(prefix="/api")
 
 _UNAVAILABLE_DETAIL = "Database unavailable. Please try again later."
 
-UserId = Annotated[str, Query(min_length=1, max_length=64)]
+# Same rule as the request bodies (app/schemas/chat.py): stripped, then 1..64 chars.
+UserId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64), Query()]
 
 
 @router.get("/conversations", response_model=list[ConversationItem])
@@ -24,7 +26,7 @@ async def list_conversations(
     repo: Annotated[ConversationRepository, Depends(get_conversation_repository)],
 ) -> list[dict]:
     try:
-        return await repo.list_for_user(user_id.strip())
+        return await repo.list_for_user(user_id)
     except (OperationalError, InterfaceError):
         logger.exception("Database unavailable while listing conversations")
         raise HTTPException(503, _UNAVAILABLE_DETAIL) from None
@@ -38,7 +40,7 @@ async def conversation_messages(
     messages: Annotated[MessageRepository, Depends(get_message_repository)],
 ) -> list[dict]:
     try:
-        owned = await repo.get_owned(conversation_id, user_id.strip())
+        owned = await repo.get_owned(conversation_id, user_id)
         if owned is None:
             raise HTTPException(404, "Conversation not found.")
         return await messages.list_transcript(owned)

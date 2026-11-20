@@ -89,6 +89,21 @@ def test_missing_user_id_422(env):
     assert env.client.get("/api/conversations", params={"user_id": ""}).status_code == 422
 
 
+def test_whitespace_or_overlong_user_id_422(env):
+    """Same rule as the chat / ticket requests: stripped, 1..64 chars."""
+    assert env.client.get("/api/conversations", params={"user_id": "   "}).status_code == 422
+    assert env.client.get("/api/conversations/1/messages", params={"user_id": " \t "}).status_code == 422
+    assert env.client.get("/api/conversations", params={"user_id": "x" * 65}).status_code == 422
+
+
+async def test_user_id_stripped_before_lookup(env):
+    conversation_id = await _seed(env.session_factory, "alice", "hello")
+    listed = env.client.get("/api/conversations", params={"user_id": "  alice  "})
+    assert [c["conversation_id"] for c in listed.json()] == [conversation_id]
+    got = env.client.get(f"/api/conversations/{conversation_id}/messages", params={"user_id": " alice "})
+    assert got.status_code == 200
+
+
 def test_database_unavailable_503(env):
     class Down:
         async def list_for_user(self, user_id):
