@@ -116,6 +116,7 @@ async def test_stale_upto_summarizes_only_after_stored_anchor(session_factory, c
     summarizer.schedule(cid, 0, ids[3])
     await _settle(summarizer, cid)
     assert (await convs.get_anchors(cid)).summary_upto == ids[3]
+    caplog.clear()  # the first run's lines are captured too when app.* is already at INFO (whole-suite order)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         summarizer.schedule(cid, 0, ids[7])  # stale upto=0
         await _settle(summarizer, cid)
