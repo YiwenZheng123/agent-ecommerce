@@ -197,6 +197,13 @@ def output_cap_kwargs(model: BaseChatModel, max_output_tokens: int) -> dict[str,
     return {"max_tokens": max_output_tokens, "extra_body": extra_body}
 
 
+def bound_tools(registry: ToolRegistry, *, refund: bool) -> list[BaseTool]:
+    """The tools the agent binds; the refund route adds record_refund_verdict. The startup budget self-check
+    measures the refund set (the largest), so it reads this same list and cannot drift from what is bound."""
+    tools: list[BaseTool] = [*(registry.get(name) for name in AGENT_TOOL_NAMES), offer_human_options]
+    return [*tools, record_refund_verdict] if refund else tools
+
+
 def build_agent_graph(
     model: BaseChatModel,
     registry: ToolRegistry,
@@ -212,13 +219,13 @@ def build_agent_graph(
     layer1_budget: int,
 ) -> CompiledStateGraph:
     system = build_agent_prompt(shop_name, agent_name)
-    tools: list[BaseTool] = [*(registry.get(name) for name in AGENT_TOOL_NAMES), offer_human_options]
+    tools = bound_tools(registry, refund=False)
     # max_tokens goes through bind_tools' kwargs: a `.bind(max_tokens=...)` made *before* bind_tools is dropped
     # (RunnableBinding delegates bind_tools to the bare model), so the cap must be bound together with the tools.
     cap = output_cap_kwargs(model, max_output_tokens)
     model_with_tools = model.bind_tools(tools, **cap)
     model_final = model.bind_tools(tools, tool_choice="none", **cap)
-    refund_tools = [*tools, record_refund_verdict]
+    refund_tools = bound_tools(registry, refund=True)
     refund_with_tools = model.bind_tools(refund_tools, **cap)
     refund_final = model.bind_tools(refund_tools, tool_choice="none", **cap)
 

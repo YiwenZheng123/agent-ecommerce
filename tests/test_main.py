@@ -57,3 +57,36 @@ def test_app_log_file_written(tmp_path):
                 h.close()
         app_logger.handlers[:] = saved_handlers
         app_logger.setLevel(saved_level)
+
+
+def test_self_check_measures_exactly_the_agent_bound_tools(monkeypatch, tmp_path):
+    """Spec 5.2: the measured size is the prompt plus the tools the agent binds (the refund set, the largest one):
+    no query_faq, and offer_human_options / record_refund_verdict included."""
+    import json
+
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
+    from app.core.config import Settings
+    from app.graph.agent import offer_human_options, record_refund_verdict
+    from app.memory import tokens
+    from app.prompts.agent import build_agent_prompt
+    from app.tools import build_registry
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("KB_PRELOAD", "false")
+    get_settings.cache_clear()
+    try:
+        main = importlib.import_module("app.main")
+        settings = Settings(llm_api_key="sk-test", _env_file=None)
+        registry = build_registry(settings)
+        assert "query_faq" in {t.name for t in registry.bind_schemas()}  # registered, but not bound to the agent
+        monkeypatch.setattr(main, "get_registry", lambda: registry)
+        bound = [registry.get(n) for n in ("query_order", "query_logistics", "query_product")]
+        bound += [offer_human_options, record_refund_verdict]
+        schemas = json.dumps([convert_to_openai_tool(t) for t in bound], ensure_ascii=False)
+        expected = tokens.count_tokens([build_agent_prompt(settings.shop_name, settings.agent_name)])
+        expected += tokens.count_text_tokens(schemas)
+        assert main._measure_system_tokens(settings) == expected
+    finally:
+        get_settings.cache_clear()

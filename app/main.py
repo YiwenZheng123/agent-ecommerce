@@ -16,6 +16,7 @@ from app.api.deps import get_embedder, get_engine, get_registry, get_reranker, g
 from app.api.routes import chat, conversations, extract, health, kb, tickets
 from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
+from app.graph.agent import bound_tools
 from app.memory import tokens
 from app.memory.budget import compute_budget, self_check
 from app.prompts.agent import build_agent_prompt
@@ -47,10 +48,11 @@ def configure_app_logging(log_dir: Path = Path("log")) -> None:
 
 
 def _measure_system_tokens(settings) -> int | None:
-    """Real system prompt + tool schema size, for the self-check; None if it cannot be measured."""
+    """Real system prompt + schema size of the tools the agent binds (refund set, the largest), for the self-check;
+    None if it cannot be measured."""
     try:
         prompt = tokens.count_tokens([build_agent_prompt(settings.shop_name, settings.agent_name)])
-        schemas = [convert_to_openai_tool(t) for t in get_registry().bind_schemas()]
+        schemas = [convert_to_openai_tool(t) for t in bound_tools(get_registry(), refund=True)]
         return prompt + tokens.count_text_tokens(json.dumps(schemas, ensure_ascii=False))
     except Exception:
         logging.getLogger(__name__).warning("budget self-check: could not measure system prompt tokens", exc_info=True)
