@@ -24,7 +24,7 @@ from app.knowledge.reranker import BgeReranker
 from app.knowledge.self_check import build_self_checker
 from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
-from app.memory.tokens import count_text_tokens
+from app.memory import tokens
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -146,7 +146,7 @@ def get_chat_service() -> ChatService:
         prompt=build_chat_prompt(settings.shop_name, settings.agent_name),
         messages=MessageRepository(session_factory),
         session_factory=session_factory,
-        history_token_budget=settings.history_token_budget or LEGACY_HISTORY_TOKEN_BUDGET,
+        history_token_budget=LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
         knowledge=get_pipeline(),
@@ -170,7 +170,7 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         session_factory,
         shop_name=settings.shop_name,
         agent_name=settings.agent_name,
-        history_token_budget=settings.history_token_budget or LEGACY_HISTORY_TOKEN_BUDGET,
+        history_token_budget=LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
         max_steps=settings.max_agent_steps,
         token_budget=settings.agent_token_budget or settings.max_agent_steps * settings.model_context_window,
@@ -231,8 +231,10 @@ async def get_graph_runner(request: Request) -> GraphRunner:
 
 async def check_user_input_length(request: ChatRequest) -> None:
     """422 before resolve_conversation runs, so an over-long message never creates a conversation row."""
-    limit = get_settings().max_user_input_tokens
-    used = count_text_tokens(request.message)
+    settings = get_settings()
+    tokens.configure(settings.token_chars_per_token)  # never trust global divisor state set elsewhere
+    limit = settings.max_user_input_tokens
+    used = tokens.count_text_tokens(request.message)
     if used > limit:
         raise HTTPException(422, f"message too long: {used} tokens exceeds the {limit}-token limit")
 

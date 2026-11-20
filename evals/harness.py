@@ -59,7 +59,7 @@ async def build_eval_stack(
         prompt,
         messages,
         session_factory,
-        history_token_budget=settings.history_token_budget or LEGACY_HISTORY_TOKEN_BUDGET,
+        history_token_budget=LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
         knowledge=knowledge,

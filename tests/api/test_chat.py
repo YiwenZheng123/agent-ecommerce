@@ -315,12 +315,27 @@ def test_resume_real_runner_completes_turn(real_env):
 
 
 def test_chat_rejects_message_over_user_input_budget(make_env, monkeypatch):
+    # 11 chars: divisor 1 -> 11 tokens (> 10, rejected); the default 1.5 would give 8 (accepted).
     monkeypatch.setenv("MAX_USER_INPUT_TOKENS", "10")
     monkeypatch.setenv("TOKEN_CHARS_PER_TOKEN", "1")
-    env = make_env()
-    response = _post(env.client, message="你" * 20)
+    env = make_env()  # TestClient is not entered as a context manager: lifespan never runs
+    response = _post(env.client, message="你" * 11)
     assert response.status_code == 422
     assert "message too long" in str(response.json()["detail"])
     assert env.runner.calls == []
-    # no conversation row was created: the next new conversation is still id 1
-    assert parse_sse(_post(env.client, message="你" * 5).text)[0] == ("conversation", {"conversation_id": 1})
+    # exactly at the limit passes, and no conversation row was created by the rejected request
+    ok = _post(env.client, message="你" * 10)
+    assert parse_sse(ok.text)[0] == ("conversation", {"conversation_id": 1})
+
+
+def test_chat_input_check_uses_settings_divisor_not_stale_global(make_env, monkeypatch):
+    from app.memory import tokens
+
+    monkeypatch.setenv("MAX_USER_INPUT_TOKENS", "10")
+    monkeypatch.setenv("TOKEN_CHARS_PER_TOKEN", "4")
+    env = make_env()
+    tokens.configure(1.0)  # stale global that disagrees with settings
+    try:
+        assert _post(env.client, message="你" * 30).status_code == 200  # 30/4 -> 8 tokens
+    finally:
+        tokens.configure(1.5)
