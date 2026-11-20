@@ -110,15 +110,19 @@ def make_prepare_context(
         )
         layer2_tokens = count_tokens(layer2)
         if layer2_tokens > budget.layer2:
+            # Spec 3.5: rows older than the checkpoint's first turn (a conversation continued after
+            # `make ctx-reset`) are not part of this context, so the summary never reaches below that turn.
+            # layer2 is non-empty here, so turns is too; turns[0].key is its user message's db id.
+            upto = max(anchors.summary_upto, turns[0].key - 1)
             logger.info(
                 "summary trigger 层2 约 %d token > 预算 %d 区间=(%d,%d] conversation=%s",
                 layer2_tokens,
                 budget.layer2,
-                anchors.summary_upto,
+                upto,
                 layer1_from,
                 conversation_id,
             )
-            summarizer.schedule(conversation_id, anchors.summary_upto, layer1_from)
+            summarizer.schedule(conversation_id, upto, layer1_from)
         # Spec 14: the summary keeps failing / lagging -> trim a copy (anchors and State untouched).
         cap = 2 * budget.layer2
         if layer2_tokens > cap:

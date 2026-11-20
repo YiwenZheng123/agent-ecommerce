@@ -303,3 +303,46 @@ async def test_layer2_citation_markers_removed_before_truncation(session_factory
     await collect(make_graph(model, seeded_session_factory), make_state("hi", context=out["context"]))
     sent = "\n".join(str(m.content) for m in model.seen_inputs[0][1:])
     assert "[1" not in sent and "[2" not in sent
+
+
+async def test_pre_ch07_rows_below_checkpoint_never_summarized(session_factory, caplog):
+    """After `make ctx-reset` the checkpoint is empty but MySQL keeps the old rows (spec 3.5): context starts from
+    zero, so the first summary batch starts at the first checkpointed turn, not at message 0 (final review M2)."""
+    from app.memory.summarizer import Summarizer
+    from app.repositories.messages import MessageRepository
+
+    caplog.set_level(logging.INFO)
+    convs, cid = await setup(session_factory)
+    msgs = MessageRepository(session_factory)
+    await msgs.append_turn(cid, [HumanMessage("旧会话：订单 9999 的问题"), AIMessage("旧答复：已处理 9999")])
+    messages = []
+    for i in range(1, 5):
+        turn = [HumanMessage(f"第{i}轮问题：订单 100{i} 到哪了" + "问" * 20), AIMessage(f"第{i}轮答复：运输中" + "答" * 20)]
+        row_ids = await msgs.append_turn(cid, turn)
+        messages += [m.model_copy(update={"id": str(row_ids[k])}) for k, m in enumerate(turn)]
+    first_key = int(messages[0].id)
+    assert first_key > 2  # old rows sit below the checkpoint's first turn
+    await convs.set_layer1_from(cid, int(messages[5].id))
+
+    seen = []
+
+    async def fake(dialogue, background):
+        seen.append(dialogue)
+        return "梗概"
+
+    summarizer = Summarizer(
+        fake, msgs, convs, SummaryRepository(session_factory), max_chars=800, inject_segments=3, inject_max_tokens=600
+    )
+    budget = make_budget(BIG_BUDGET_TOKENS, count_tokens(messages[:6]) - 1)
+    await run_node(convs, summarizer, budget, cid, messages)
+    while summarizer.running(cid):
+        await asyncio.sleep(0.01)
+    assert f"区间=({first_key - 1},{messages[5].id}]" in caplog.text  # the trigger line
+    assert len(seen) == 1 and "9999" not in seen[0] and "订单 1001" in seen[0]
+    async with session_factory() as session:
+        from sqlalchemy import select
+
+        from app.db.models import ConversationSummary
+
+        seg = (await session.execute(select(ConversationSummary))).scalar_one()
+    assert (seg.from_msg_id, seg.upto_msg_id) == (first_key, int(messages[5].id))
