@@ -1,6 +1,7 @@
 """prepare_context: layer split, synchronous demotion, non-blocking summary trigger, fallback trim, history_ctx
 (ch07 spec 6.2, 9, 14)."""
 
+import asyncio
 import logging
 
 import pytest
@@ -89,6 +90,48 @@ async def test_never_demotes_when_layer1_fits(session_factory, caplog):
     messages = make_turns(2)
     out = await run_node(convs, FakeSummarizer(), make_budget(count_tokens(messages), BIG_BUDGET_TOKENS), cid, messages)
     assert "层1 降级" not in caplog.text and ids(out["context"]["layer1"]) == ids(messages)
+
+
+def oversized_turn(i: int) -> list[BaseMessage]:
+    """Turn i (ids 2i-1 / 2i) whose reply alone is far over a small layer-1 budget."""
+    return [HumanMessage(f"第{i}轮问题", id=str(2 * i - 1)), AIMessage("长" * 3000, id=str(2 * i))]
+
+
+async def test_single_oversized_turn_not_demoted(session_factory, caplog):
+    """Review Focus 2: one previous turn alone exceeds layer 1. The current turn is not in `messages`, so the
+    whole previous turn moves to layer 2 and the anchor stops exactly at its last id (the current turn's user
+    message, persisted later by log_turn, gets a larger id and stays in layer 1)."""
+    caplog.set_level(logging.INFO)
+    convs, cid = await setup(session_factory)
+    messages = oversized_turn(1)
+    budget = make_budget(count_tokens(messages) // 4, BIG_BUDGET_TOKENS)
+    out = await asyncio.wait_for(run_node(convs, FakeSummarizer(), budget, cid, messages), timeout=5)
+    context = out["context"]
+    anchor = (await convs.get_anchors(cid)).layer1_from
+    assert anchor == 2 == context["layer1_from"]
+    assert anchor <= max(int(m.id) for m in messages)
+    assert context["layer1"] == [] and context["layer1_tokens"] == 0
+    assert [m.id for m in context["layer2"]] == ["1", "2"]
+    assert "层1 降级 0→2 轮数=1" in caplog.text
+
+
+async def test_only_newest_oversized_moves_anchor_no_further_than_needed(session_factory, caplog):
+    caplog.set_level(logging.INFO)
+    convs, cid = await setup(session_factory)
+    messages = [*make_turns(1), *oversized_turn(2)]
+    budget = make_budget(count_tokens(messages[2:]) // 4, BIG_BUDGET_TOKENS)
+    out = await asyncio.wait_for(run_node(convs, FakeSummarizer(), budget, cid, messages), timeout=5)
+    context = out["context"]
+    # Turn 2 alone is over budget, so both whole turns move, and the anchor stops at turn 2's last id.
+    anchor = (await convs.get_anchors(cid)).layer1_from
+    assert anchor == 4 == context["layer1_from"] == max(int(m.id) for m in messages)
+    assert context["layer1"] == []
+    assert ids(context["layer2"])[:2] == ["1", "2"] and context["layer2"][2].id == "3"
+    assert "层1 降级 0→4 轮数=2" in caplog.text
+    # Next turn: nothing new to demote, the anchor stays put.
+    caplog.clear()
+    await run_node(convs, FakeSummarizer(), budget, cid, messages)
+    assert (await convs.get_anchors(cid)).layer1_from == 4 and "层1 降级" not in caplog.text
 
 
 async def test_triggers_summary_without_waiting(session_factory, caplog):
@@ -199,15 +242,24 @@ async def test_history_ctx_logged_every_turn_including_chitchat(seeded_session_f
 
 
 async def test_resume_does_not_rerun_prepare_context(seeded_session_factory):
-    from tests.graph.test_refund_flow import NO_ORDER, make_graph, resume, start
+    from tests.fakes import ToolScriptedChatModel
+    from tests.graph.helpers import collect
+    from tests.graph.test_refund_flow import NO_ORDER, WITH_ORDER, make_graph, resume, text
 
     summarizer = FakeSummarizer()
-    graph, _ = await make_graph(seeded_session_factory, summarizer=summarizer)
-    _, state, config = await start(graph, seeded_session_factory, NO_ORDER)
+    # Tiny budgets: the earlier turn is demoted and layer 2 overflows, so the paused turn schedules a summary.
+    model = ToolScriptedChatModel(responses=[text("First answer"), text("Second answer")])
+    graph, _ = await make_graph(seeded_session_factory, model=model, summarizer=summarizer, budget=make_budget(1, 1))
+    cid = await ConversationRepository(seeded_session_factory).create("u1")
+    config = {"configurable": {"thread_id": str(cid)}}
+    _, first = await collect(graph, turn_input(cid, "u1", WITH_ORDER), config)
+    assert first["trace"][-1] == "log_turn" and summarizer.calls == []  # no history on the first turn
+
+    _, state = await collect(graph, turn_input(cid, "u1", NO_ORDER), config)
     assert (await graph.aget_state(config)).next == ("pick_order",)
     assert state["trace"].count("prepare_context") == 1
-    scheduled = len(summarizer.calls)
+    assert len(summarizer.calls) == 1
     _, state = await resume(graph, config, "1003")
     assert state["trace"].count("prepare_context") == 1
     assert state["trace"][-1] == "log_turn"
-    assert len(summarizer.calls) == scheduled
+    assert len(summarizer.calls) == 1
