@@ -263,3 +263,43 @@ async def test_resume_does_not_rerun_prepare_context(seeded_session_factory):
     assert state["trace"].count("prepare_context") == 1
     assert state["trace"][-1] == "log_turn"
     assert len(summarizer.calls) == 1
+
+
+async def test_layer2_citation_markers_removed_before_truncation(session_factory, seeded_session_factory):
+    """ch05 regression guard (final review I2): earlier answers reach the model without their [n] markers in layer 2
+    too, including a marker the 60-char cut would otherwise split into a dangling "[1"."""
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from tests.fakes import ToolScriptedChatModel
+    from tests.graph.test_agent import collect, make_graph, make_state, text
+
+    convs, cid = await setup(session_factory, layer1_from=4)
+    faq_call = AIMessage("", tool_calls=[{"id": "f1", "name": "query_faq", "args": {"question": "q"}, "type": "tool_call"}])
+    faq_result = ToolMessage(json.dumps({"ok": True, "items": [{"n": 1, "answer": "30 days."}]}), tool_call_id="f1")
+    half_cut = "A" * 57 + " [1] and more text after the cut"  # text[:60] would end in " [1"
+    messages = [
+        HumanMessage("return window?", id="1"),
+        faq_call,
+        faq_result,
+        AIMessage("It is 30 days [1][2].", id="2"),
+        HumanMessage("and refunds?", id="3"),
+        AIMessage(half_cut, id="4"),
+        HumanMessage("thanks", id="5"),
+        AIMessage("You're welcome.", id="6"),
+    ]
+    out = await run_node(convs, FakeSummarizer(), make_budget(BIG_BUDGET_TOKENS, BIG_BUDGET_TOKENS), cid, messages)
+    layer2 = out["context"]["layer2"]
+    assert [m.content for m in layer2 if isinstance(m, AIMessage) and not m.tool_calls] == [
+        "It is 30 days.",
+        "A" * 57 + " an…",  # marker removed first, then the 60-char cut
+    ]
+    tool_seen = next(m for m in layer2 if isinstance(m, ToolMessage))
+    assert json.loads(tool_seen.content)["items"][0] == {"ref": 1, "answer": "30 days."}
+    assert messages[3].content == "It is 30 days [1][2]."  # State itself is untouched
+
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    await collect(make_graph(model, seeded_session_factory), make_state("hi", context=out["context"]))
+    sent = "\n".join(str(m.content) for m in model.seen_inputs[0][1:])
+    assert "[1" not in sent and "[2" not in sent

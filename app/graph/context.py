@@ -24,6 +24,7 @@ from app.memory.layers import (
 from app.memory.summarizer import Summarizer
 from app.memory.tokens import count_tokens
 from app.repositories.conversations import ConversationRepository
+from app.services.faq_turn import neutralize_history
 
 logger = logging.getLogger("app.graph")
 # The only logger allowed to carry user text (spec 9).
@@ -101,7 +102,12 @@ def make_prepare_context(
         layer1 = _flatten(layer1_turns)
 
         # Step 4: layer 2 over budget -> schedule a summary of (summary_upto, layer1_from]; never awaited.
-        layer2 = render_layer2(layer2_turns, reply_chars=reply_chars, tool_inline_tokens=tool_inline_tokens)
+        # Citation markers go before the rule cut (ch05 neutralize_history), so a half-cut "[1" cannot survive.
+        layer2 = render_layer2(
+            [Turn(t.key, t.last_id, neutralize_history(t.messages)) for t in layer2_turns],
+            reply_chars=reply_chars,
+            tool_inline_tokens=tool_inline_tokens,
+        )
         layer2_tokens = count_tokens(layer2)
         if layer2_tokens > budget.layer2:
             logger.info(
