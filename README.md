@@ -444,7 +444,7 @@ running), each segment with its own `LOG_DIR` and checkpoint file under `.scratc
 | `TOOL_RESULT_MAX_TOKENS` | `1200` | Peak size of one tool result in the per-turn peak. |
 | `HISTORY_TARGET_TURNS` | `20` | Turns the history window aims to hold. |
 | `MAX_AGENT_STEPS` / `RERANK_TOP_K` | `5` / `10` | New names of `AGENT_MAX_STEPS` / `KB_RERANK_TOP_K` (the old names still work). |
-| `SUMMARY_MAX_CHARS` / `SUMMARY_TIMEOUT_SECONDS` | `200` / `20` | A summary longer than this (or than its input) is rejected (`summary failed reason=too_long`). |
+| `SUMMARY_MAX_CHARS` / `SUMMARY_TIMEOUT_SECONDS` | `500` / `20` | The limit is stated in the summary prompt; a summary longer than this (or than its input) is rejected (`summary failed reason=too_long`). |
 | `TOKEN_CHARS_PER_TOKEN` | `3.0` | Divisor of the single token estimate (`app/memory/tokens.py`), calibrated by `make eval-tokens`. |
 | `LOG_DIR` | `log` | Directory of `app.log`. |
 
