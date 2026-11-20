@@ -185,6 +185,18 @@ def _log_model_ctx(conversation_id: int, step: int, messages: list[BaseMessage],
     context_logger.info("\n".join(lines))
 
 
+def output_cap_kwargs(model: BaseChatModel, max_output_tokens: int) -> dict[str, Any]:
+    """Spec 5.3 output cap, in two forms bound together with the tools.
+
+    `max_tokens`: langchain-openai sends it as `max_completion_tokens`, which OpenAI honours but DeepSeek ignores
+    (live check: 703 output tokens, finish_reason=stop with a cap of 20). `extra_body.max_tokens` reaches the
+    request body verbatim and DeepSeek honours it (20 tokens, finish_reason=length). A bound `extra_body` replaces
+    the model's own one, so the model's `extra_body` (e.g. thinking disabled) is merged in, not dropped.
+    """
+    extra_body = {**(getattr(model, "extra_body", None) or {}), "max_tokens": max_output_tokens}
+    return {"max_tokens": max_output_tokens, "extra_body": extra_body}
+
+
 def build_agent_graph(
     model: BaseChatModel,
     registry: ToolRegistry,
@@ -203,7 +215,7 @@ def build_agent_graph(
     tools: list[BaseTool] = [*(registry.get(name) for name in AGENT_TOOL_NAMES), offer_human_options]
     # max_tokens goes through bind_tools' kwargs: a `.bind(max_tokens=...)` made *before* bind_tools is dropped
     # (RunnableBinding delegates bind_tools to the bare model), so the cap must be bound together with the tools.
-    cap = {"max_tokens": max_output_tokens}
+    cap = output_cap_kwargs(model, max_output_tokens)
     model_with_tools = model.bind_tools(tools, **cap)
     model_final = model.bind_tools(tools, tool_choice="none", **cap)
     refund_tools = [*tools, record_refund_verdict]

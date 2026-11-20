@@ -7,7 +7,14 @@ from sqlalchemy import func, select
 
 from app.core.config import Settings
 from app.db.models import Ticket
-from app.graph.agent import AGENT_TOOL_NAMES, OfferHumanOptionsArgs, RefundVerdictArgs, build_agent_graph
+from app.graph.agent import (
+    AGENT_TOOL_NAMES,
+    OfferHumanOptionsArgs,
+    RefundVerdictArgs,
+    build_agent_graph,
+    offer_human_options,
+    output_cap_kwargs,
+)
 from app.graph.orders import order_summary
 from app.graph.state import turn_input
 from app.prompts.agent import MATERIALS_HEADER, MATERIALS_SECTIONS, build_agent_prompt
@@ -389,9 +396,33 @@ async def test_output_capped_with_max_tokens(seeded_session_factory):
     )
     await collect(make_graph(model, seeded_session_factory, max_output_tokens=321, max_steps=2), make_state())
     assert model.seen_max_tokens == [321, 321]  # normal step and the forced final step
+    assert model.seen_extra_body == [{"max_tokens": 321}, {"max_tokens": 321}]
     model = ToolScriptedChatModel(responses=[text("Hi")])
     await collect(make_graph(model, seeded_session_factory, max_output_tokens=123), refund_state())
     assert model.seen_max_tokens == [123]
+    assert model.seen_extra_body == [{"max_tokens": 123}]
+
+
+def test_output_cap_reaches_request_body_for_deepseek():
+    """DeepSeek ignores max_completion_tokens (what langchain-openai sends for max_tokens) but honours
+    max_tokens in the body; the model's own extra_body (thinking switch) must survive the bound one."""
+    from langchain_openai import ChatOpenAI
+
+    model = ChatOpenAI(
+        model="deepseek-chat",
+        api_key="sk-test",
+        base_url="http://localhost:1",
+        extra_body={"thinking": {"type": "disabled"}},
+    )
+    cap = output_cap_kwargs(model, 77)
+    assert cap == {"max_tokens": 77, "extra_body": {"thinking": {"type": "disabled"}, "max_tokens": 77}}
+    for tool_choice in (None, "none"):
+        extra = {"tool_choice": tool_choice} if tool_choice else {}
+        bound = model.bind_tools([offer_human_options], **extra, **cap)
+        payload = model._get_request_payload([HumanMessage("hi")], **bound.kwargs)
+        assert payload["extra_body"] == {"thinking": {"type": "disabled"}, "max_tokens": 77}
+        assert payload["max_completion_tokens"] == 77
+    assert model.extra_body == {"thinking": {"type": "disabled"}}  # not mutated
 
 
 async def test_tool_result_truncated_to_budget(seeded_session_factory):

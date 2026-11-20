@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from app.core.config import Settings
 from app.db.models import LowConfidenceQuestion, Message, Ticket
 from app.graph.agent import build_agent_graph
+from app.prompts.agent import MATERIALS_HEADER
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import IntentDecision, build_classifier
 from app.graph.state import INTENTS, ROUTE_OF, turn_input
@@ -143,10 +144,17 @@ async def test_knowledge_strong_passes_evidence_to_agent(seeded_session_factory)
     assert state["gate"] == "strong"
     assert state["retrieval_status"] == "sufficient"
     assert count_calls(model) == 1
-    assert any("Knowledge evidence" in str(m.content) for m in model.seen_inputs[0])
     cites = [e for e in events if e["type"] == "citations"]
     assert len(cites) == 1 and cites[0]["items"] == state["citations"] and state["citations"]
     assert cites[0]["items"][0]["n"] == 1
+    # The evidence reaches the model in the materials message (a HumanMessage), not the system prompt.
+    seen = model.seen_inputs[0]
+    found = [m for m in seen if isinstance(m, HumanMessage) and m.content.startswith(MATERIALS_HEADER)]
+    assert len(found) == 1
+    evidence = found[0].content.split("Knowledge evidence\n", 1)[1]
+    first = state["citations"][0]
+    assert f"[{first['n']}] Q: {first['question']} A: {first['answer']}" in evidence
+    assert first["answer"] not in seen[0].content
 
 
 async def test_knowledge_weak_returns_fallback_and_pools(seeded_session_factory):
