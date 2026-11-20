@@ -44,10 +44,20 @@ def test_format_history():
     assert format_history([]) == "(no earlier messages)"
 
 
+def test_format_history_prepends_summary_line():
+    summary = "用户先问过订单 1001 的物流"
+    assert format_history(WINDOW, summary) == (
+        f"Earlier summary: {summary}\nCustomer: order 1003?\nAssistant: It has a Smart Watch S2."
+    )
+    assert format_history([], summary) == f"Earlier summary: {summary}"
+    assert format_history(WINDOW, None) == format_history(WINDOW)
+    assert format_history(WINDOW, "") == format_history(WINDOW)
+
+
 async def test_resolver_success():
     model = FakeStructuredModel(ResolveResult(standard_question=f"  {FULL} "))
     resolve = build_resolver(model, "function_calling", timeout=5)
-    assert await resolve(QUESTION, WINDOW) == (FULL, None)
+    assert await resolve(QUESTION, format_history(WINDOW)) == (FULL, None)
     assert model.schema is ResolveResult and model.method == "function_calling"
     assert QUESTION in model.seen[0] and "Smart Watch S2" in model.seen[0]
 
@@ -63,7 +73,7 @@ async def test_resolver_success():
 )
 async def test_resolver_failure_falls_back(model, error):
     resolve = build_resolver(model, "json_schema", timeout=5)
-    assert await resolve(QUESTION, WINDOW) == (QUESTION, error)
+    assert await resolve(QUESTION, format_history(WINDOW)) == (QUESTION, error)
 
 
 def _retrieve_state(resolve_error):
@@ -97,9 +107,9 @@ async def test_resolve_node_passes_history_window():
 
     state = {"messages": messages, **turn_input(1, "u1", QUESTION)}
     out = await make_resolve_reference(resolver, 3)(state)
-    assert received == [(QUESTION, history_window(messages, 3))]
+    assert received == [(QUESTION, format_history(history_window(messages, 3)))]
     assert out["resolved_message"] == FULL and out["resolve_error"] is None
-    assert out["history_window"] == received[0][1]
+    assert out["history_window"] == history_window(messages, 3)
     assert "messages" not in out
 
 
@@ -110,3 +120,84 @@ async def test_resolve_node_first_turn_has_empty_history():
     out = await make_resolve_reference(resolver, 3)(turn_input(1, "u1", QUESTION))
     assert out["history_window"] == [] and "messages" not in out
     assert out["resolved_message"] == QUESTION and out["resolve_error"] == "TimeoutError"
+
+
+def _context(summary, layer2, layer1):
+    return {
+        "summary": summary,
+        "layer2": layer2,
+        "layer1": layer1,
+        "layer2_tokens": 0,
+        "layer1_tokens": 0,
+        "summary_upto": 0,
+        "layer1_from": 0,
+    }
+
+
+async def test_resolver_sees_order_id_from_summary():
+    received = []
+
+    async def resolver(message, history):
+        received.append(history)
+        return message, None
+
+    layer2 = [HumanMessage("q1", id="3"), AIMessage("a1", id="4")]
+    layer1 = [HumanMessage("q2", id="5"), AIMessage("a2", id="6")]
+    state = {
+        # The raw checkpoint history is ignored once the context is there.
+        "messages": [HumanMessage("stale", id="1"), *layer2, *layer1],
+        **turn_input(1, "u1", QUESTION),
+        "context": _context("用户最开始问的是订单 1003 的退货", layer2, layer1),
+    }
+    out = await make_resolve_reference(resolver, 3)(state)
+    assert received[0].splitlines()[0] == "Earlier summary: 用户最开始问的是订单 1003 的退货"
+    assert "1003" in received[0] and "stale" not in received[0]
+    assert out["history_window"] == history_window([*layer2, *layer1], 3)
+
+
+async def test_resolve_window_takes_last_turns_of_layer2_and_layer1():
+    received = []
+
+    async def resolver(message, history):
+        received.append(history)
+        return message, None
+
+    layer2 = [m for i in range(1, 4) for m in (HumanMessage(f"q{i}"), AIMessage(f"a{i}"))]
+    layer1 = [HumanMessage("q4"), AIMessage("a4")]
+    state = {**turn_input(1, "u1", QUESTION), "context": _context(None, layer2, layer1)}
+    out = await make_resolve_reference(resolver, 3)(state)
+    assert [w["text"] for w in out["history_window"]] == ["q2", "a2", "q3", "a3", "q4", "a4"]
+    assert not received[0].startswith("Earlier summary")
+
+
+async def test_classify_intent_gets_summary_line():
+    from app.graph.intent import IntentDecision
+    from app.graph.nodes import make_classify_intent
+
+    seen = []
+
+    async def classifier(message, history):
+        seen.append(history)
+        return IntentDecision("order", 0.9, None, "large")
+
+    state = {
+        **turn_input(1, "u1", QUESTION),
+        "resolved_message": FULL,
+        "history_window": WINDOW,
+        "context": _context("订单 1003", [], []),
+    }
+    await make_classify_intent(classifier)(state)
+    assert seen == [format_history(WINDOW, "订单 1003")]
+
+
+async def test_extract_order_accepts_order_id_from_summary():
+    from app.graph.refund import extract_order
+
+    state = {
+        **turn_input(1, "u1", "最开始那个订单能退吗"),
+        "resolved_message": "Can order 1003 be returned?",
+        "history_window": [],
+        "context": _context("用户最开始问的是订单 1003", [], []),
+    }
+    out = await extract_order(state)
+    assert out["order_id"] == "1003"

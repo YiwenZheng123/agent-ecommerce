@@ -38,28 +38,29 @@ def history_window(messages: list[AnyMessage], turns: int) -> list[dict]:
     return entries[user_at[-turns] :] if len(user_at) > turns else entries
 
 
-def format_history(window: list[dict]) -> str:
-    if not window:
-        return NO_HISTORY
-    return "\n".join(f"{'Customer' if e['role'] == 'user' else 'Assistant'}: {e['text']}" for e in window)
+def format_history(window: list[dict], summary: str | None = None) -> str:
+    """The shared resolve / intent history text: an "Earlier summary" line first when the conversation has one."""
+    lines = [f"Earlier summary: {summary}"] if summary else []
+    lines += [f"{'Customer' if e['role'] == 'user' else 'Assistant'}: {e['text']}" for e in window]
+    return "\n".join(lines) if lines else NO_HISTORY
 
 
 class ResolveResult(BaseModel):
     standard_question: str
 
 
-# (message, history window) -> (resolved message, error type name or None)
-Resolver = Callable[[str, list[dict]], Awaitable[tuple[str, str | None]]]
+# (message, history text from format_history) -> (resolved message, error type name or None)
+Resolver = Callable[[str, str], Awaitable[tuple[str, str | None]]]
 
 
 def build_resolver(model: BaseChatModel, method: str, *, timeout: float) -> Resolver:
     """Never raises and never logs user text: any failure returns the original message plus the error's name."""
     chain = RESOLVE_PROMPT | model.with_structured_output(ResolveResult, method=method)
 
-    async def resolve(message: str, window: list[dict]) -> tuple[str, str | None]:
+    async def resolve(message: str, history: str) -> tuple[str, str | None]:
         try:
             result = await asyncio.wait_for(
-                chain.ainvoke({"history": format_history(window), "message": message}), timeout=timeout
+                chain.ainvoke({"history": history, "message": message}), timeout=timeout
             )
             if not isinstance(result, ResolveResult):
                 raise TypeError(f"resolve returned {type(result).__name__}, expected ResolveResult")

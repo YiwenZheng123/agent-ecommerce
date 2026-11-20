@@ -93,7 +93,7 @@ async def main() -> int:
 
     async def run(c: dict):
         async with sem:
-            return await resolve(c["message"], c["history"])
+            return await resolve(c["message"], format_history(c["history"]))
 
     results = await asyncio.gather(*(run(c) for c in cases))
 

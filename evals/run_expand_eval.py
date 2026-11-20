@@ -29,7 +29,7 @@ from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.llm import get_chat_model
-from app.graph.resolve import build_resolver
+from app.graph.resolve import build_resolver, format_history
 from app.knowledge.pipeline import PipelineResult
 from app.knowledge.query import build_expander
 from evals.rag_metrics import case_retrieval, rank_of
@@ -107,7 +107,7 @@ async def main() -> int:
         async with sem:
             try:
                 base = score(await pipeline.run(case["query"], rewrite=True), case["expect"])
-                standard, resolve_err = await resolve(case["query"], [])
+                standard, resolve_err = await resolve(case["query"], format_history([]))
                 queries = await expand(standard, [])
                 many = score(await pipeline.run_many(standard, queries), case["expect"])
             except Exception as exc:

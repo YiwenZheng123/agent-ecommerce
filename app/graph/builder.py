@@ -9,12 +9,16 @@ from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.graph import nodes, refund
+from app.graph.context import make_prepare_context
 from app.graph.agent import REFUND_ROUTE
 from app.graph.intent import Classifier
 from app.graph.resolve import Resolver
 from app.graph.state import TurnState, route_by_intent
 from app.knowledge.pipeline import RetrievalPipeline
 from app.knowledge.query import Expander
+from app.memory.budget import Budget
+from app.memory.summarizer import Summarizer
+from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.tools.registry import ToolRegistry
 
@@ -33,6 +37,12 @@ class GraphDeps:
     registry: ToolRegistry
     session_factory: async_sessionmaker[AsyncSession]
     max_results: int
+    # ch07 context layers
+    conversations: ConversationRepository
+    summarizer: Summarizer
+    budget: Budget
+    layer2_reply_chars: int
+    layer2_tool_inline_tokens: int
 
 
 def _by_gate(state: TurnState) -> str:
@@ -45,6 +55,16 @@ def _after_agent(state: TurnState) -> str:
 
 def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> CompiledStateGraph:
     graph = StateGraph(TurnState)
+    graph.add_node(
+        "prepare_context",
+        make_prepare_context(
+            deps.conversations,
+            deps.summarizer,
+            deps.budget,
+            reply_chars=deps.layer2_reply_chars,
+            tool_inline_tokens=deps.layer2_tool_inline_tokens,
+        ),
+    )
     graph.add_node("resolve_reference", nodes.make_resolve_reference(deps.resolver, deps.history_turns))
     graph.add_node("classify_intent", nodes.make_classify_intent(deps.classifier))
     graph.add_node("route", nodes.route)
@@ -63,7 +83,8 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
     graph.add_node("fallback_reply", nodes.fallback_reply)
     graph.add_node("log_turn", nodes.make_log_turn(deps.messages))
 
-    graph.add_edge(START, "resolve_reference")
+    graph.add_edge(START, "prepare_context")
+    graph.add_edge("prepare_context", "resolve_reference")
     graph.add_edge("resolve_reference", "classify_intent")
     graph.add_edge("classify_intent", "route")
     graph.add_conditional_edges(

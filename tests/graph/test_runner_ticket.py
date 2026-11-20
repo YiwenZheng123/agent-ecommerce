@@ -138,7 +138,7 @@ async def test_next_turn_sees_ticket_message(seeded_session_factory, saver):
     expected = f"A support ticket {outcome.ticket_no} has been created for this conversation."
     await run(runner, cid, "Where is my order?")
     assert resolver.calls[-1][0] == "Where is my order?"
-    assert {"role": "assistant", "text": expected} in resolver.calls[-1][1]
+    assert f"Assistant: {expected}" in resolver.calls[-1][1]
     assert expected in " ".join(str(m.content) for m in model.seen_inputs[0])
     assert expected in [m.content for m in (await state_of(runner, cid))["messages"]]
 

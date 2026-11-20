@@ -28,13 +28,20 @@ SCRIPT_OPTIONS = ["human", "ticket"]
 AGENT_MARKER = "agent_llm"
 
 
+def _summary(state: TurnState) -> str | None:
+    context = state.get("context")
+    return context["summary"] if context is not None else None
+
+
 def make_resolve_reference(resolver: Resolver, history_turns: int) -> Node:
     async def resolve_reference(state: TurnState) -> dict:
         trace = visit(state, "resolve_reference")
-        # turn_input carries no `messages`: the checkpointed history (empty on a first turn) is read-only here.
-        messages = state.get("messages", [])
-        window = history_window(messages, history_turns)
-        resolved, error = await resolver(state["user_message"], window)
+        # The layered view from prepare_context (ch07 spec 6.3): the last turns of layer 2 (rendered) + layer 1,
+        # plus the summary line. Without a context (node used alone) the raw checkpointed history is used.
+        context = state.get("context")
+        source = [*context["layer2"], *context["layer1"]] if context is not None else state.get("messages", [])
+        window = history_window(source, history_turns)
+        resolved, error = await resolver(state["user_message"], format_history(window, _summary(state)))
         if error is not None:
             logger.info("resolve_error=%s conversation=%s", error, state["conversation_id"])
         return {
@@ -50,7 +57,9 @@ def make_resolve_reference(resolver: Resolver, history_turns: int) -> Node:
 def make_classify_intent(classifier: Classifier) -> Node:
     async def classify_intent(state: TurnState) -> dict:
         trace = visit(state, "classify_intent")
-        decision = await classifier(state["resolved_message"], format_history(state["history_window"]))
+        decision = await classifier(
+            state["resolved_message"], format_history(state["history_window"], _summary(state))
+        )
         if decision.error is not None:
             logger.info("intent_error=%s conversation=%s", decision.error, state["conversation_id"])
         return {

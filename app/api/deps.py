@@ -232,6 +232,11 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         registry=registry,
         session_factory=session_factory,
         max_results=settings.tool_max_results,
+        conversations=get_conversation_repository(),
+        summarizer=get_summarizer(),
+        budget=compute_budget(settings),
+        layer2_reply_chars=settings.layer2_reply_chars,
+        layer2_tool_inline_tokens=settings.layer2_tool_inline_tokens,
     )
     return GraphRunner(build_graph(deps, checkpointer), registry, session_factory, messages, settings.tool_max_results)
 

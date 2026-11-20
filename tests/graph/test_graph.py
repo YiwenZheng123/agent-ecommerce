@@ -19,7 +19,7 @@ from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.tools import build_registry
 from tests.fakes import ScriptedChatModel, ToolScriptedChatModel
-from tests.graph.helpers import collect, deltas
+from tests.graph.helpers import collect, context_deps, deltas
 from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, POSTAGE_ALIASES, make_fake_pipeline, seed_kb
 
 SHOP, AGENT = "Acme Store", "Ava"
@@ -87,6 +87,7 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
         registry=registry,
         session_factory=session_factory,
         max_results=5,
+        **context_deps(session_factory),
     )
     return build_graph(deps, InMemorySaver()), model
 
@@ -114,7 +115,7 @@ async def test_routes_each_intent(seeded_session_factory, intent):
     message = REFUND_Q if ROUTE_OF[intent] == "refund_flow" else RETURNS_Q
     _, state, _ = await run_turn(graph, seeded_session_factory, message)
     trace = state["trace"]
-    assert trace[:3] == ["resolve_reference", "classify_intent", "route"]
+    assert trace[:4] == ["prepare_context", "resolve_reference", "classify_intent", "route"]
     assert trace[-1] == "log_turn"
     assert state["intent"] == intent
     assert state["route"] == ROUTE_OF[intent]
@@ -259,7 +260,7 @@ async def test_summary_log_line_has_no_user_text(seeded_session_factory, caplog)
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("turn ")]
     assert len(lines) == 1
     line = lines[0]
-    for field in ("intent=complaint", "route=escalate", "trace=resolve_reference>", "gate=None",
+    for field in ("intent=complaint", "route=escalate", "trace=prepare_context>resolve_reference>", "gate=None",
                   "confidence=0.90", "intent_error=None", "resolve_error=None", "intent_model=large",
                   "options=human,ticket", "latency_ms=-1", "tools=", "stop_reason=None"):
         assert field in line
@@ -287,7 +288,7 @@ async def test_second_turn_extends_checkpointed_history(seeded_session_factory):
     _, state = await collect(graph, turn_input(conversation_id, "u1", "hello again"), config)
     assert [m.content for m in state["messages"] if isinstance(m, HumanMessage)] == ["hi", "hello again"]
     assert len(state["messages"]) == 4
-    assert state["trace"][0] == "resolve_reference"
+    assert state["trace"][0] == "prepare_context"
     assert state["trace"].count("log_turn") == 1
 
 

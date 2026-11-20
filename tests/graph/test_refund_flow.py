@@ -22,7 +22,7 @@ from app.repositories.messages import MessageRepository
 from app.tools import build_registry
 from app.tools.mock_data import get_order
 from tests.fakes import ToolScriptedChatModel, tool_call_chunks
-from tests.graph.helpers import collect, deltas
+from tests.graph.helpers import collect, context_deps, deltas
 from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, POSTAGE_ALIASES, make_fake_pipeline, seed_kb
 
 SHOP, AGENT = "Acme Store", "Ava"
@@ -65,7 +65,7 @@ async def make_pipeline(session_factory, *, min_rerank_score=0.0, fail=False):
     return make_fake_pipeline(session_factory, embedder=embedder, store=store, min_rerank_score=min_rerank_score)
 
 
-async def make_graph(session_factory, *, model=None, expander=None, pipeline=None, resolver=None):
+async def make_graph(session_factory, *, model=None, expander=None, pipeline=None, resolver=None, summarizer=None):
     model = model or ToolScriptedChatModel(responses=[text("Here is what I found.")])
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
     agent = build_agent_graph(
@@ -92,6 +92,7 @@ async def make_graph(session_factory, *, model=None, expander=None, pipeline=Non
         registry=registry,
         session_factory=session_factory,
         max_results=5,
+        **context_deps(session_factory, summarizer=summarizer),
     )
     return build_graph(deps, InMemorySaver()), model
 

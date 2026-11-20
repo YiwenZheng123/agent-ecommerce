@@ -37,7 +37,10 @@ async def extract_order(state: TurnState) -> dict:
     match = ORDER_ID_RE.search(state["resolved_message"])
     order_id = match.group() if match else None
     if order_id is not None:
-        seen = [state["user_message"], *(entry["text"] for entry in state["history_window"])]
+        # The summary line is part of the history the resolver saw (ch07 spec 6.3: "the first order" may live
+        # only in the summary).
+        summary = (state.get("context") or {}).get("summary")
+        seen = [state["user_message"], *(entry["text"] for entry in state["history_window"]), *([summary] if summary else [])]
         if not any(order_id in ORDER_ID_RE.findall(text) for text in seen):
             logger.info("order_id_rejected=1 conversation=%s", state["conversation_id"])
             order_id = None

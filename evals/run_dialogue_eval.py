@@ -99,7 +99,7 @@ async def main() -> int:
             earlier += [HumanMessage(prev["user"]), AIMessage(prev["assistant"])]
         window = history_window(earlier, settings.resolve_history_turns)
         async with sem:
-            resolved, err = await resolve(turn["user"], window)
+            resolved, err = await resolve(turn["user"], format_history(window))
             decision = await classify(resolved, format_history(window))
         return resolved, err, decision
 

@@ -196,12 +196,4 @@ async def test_history_window_comes_from_checkpoint(seeded_session_factory, tmp_
             model=ToolScriptedChatModel(responses=[text("Second answer")]),
         )
         await turn(runner, cid, "And now?")
-    assert resolver.calls == [
-        (
-            "And now?",
-            [
-                {"role": "user", "text": "Where is order 1001?"},
-                {"role": "assistant", "text": "First answer"},
-            ],
-        )
-    ]
+    assert resolver.calls == [("And now?", "Customer: Where is order 1001?\nAssistant: First answer")]

@@ -23,7 +23,7 @@ from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 from app.tools import build_registry
-from tests.graph.helpers import kinds
+from tests.graph.helpers import context_deps, kinds
 from tests.fakes import ScriptedChatModel, ToolScriptedChatModel, tool_call_chunks
 from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, POSTAGE_ALIASES, make_fake_pipeline, seed_kb
 
@@ -39,13 +39,13 @@ async def passthrough_resolver(message: str, window: list[dict]) -> tuple[str, s
 
 
 class RecordingResolver:
-    """Passes the message through and records (message, history window)."""
+    """Passes the message through and records (message, history text)."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, list[dict]]] = []
+        self.calls: list[tuple[str, str]] = []
 
-    async def __call__(self, message: str, window: list[dict]) -> tuple[str, str | None]:
-        self.calls.append((message, window))
+    async def __call__(self, message: str, history: str) -> tuple[str, str | None]:
+        self.calls.append((message, history))
         return message, None
 
 
@@ -99,6 +99,7 @@ async def make_runner(session_factory, saver, *, classifier=None, model=None, pi
         registry=registry,
         session_factory=session_factory,
         max_results=5,
+        **context_deps(session_factory),
     )
     graph = build_graph(deps, saver)
     return GraphRunner(graph, registry, session_factory, messages, max_results=5), model
@@ -167,14 +168,8 @@ async def test_resolver_sees_earlier_turn_through_history_window(seeded_session_
     await run(runner, cid, "Where is order 1001?")
     await run(runner, cid, "And now?")
     assert resolver.calls == [
-        ("Where is order 1001?", []),
-        (
-            "And now?",
-            [
-                {"role": "user", "text": "Where is order 1001?"},
-                {"role": "assistant", "text": "First answer"},
-            ],
-        ),
+        ("Where is order 1001?", "(no earlier messages)"),
+        ("And now?", "Customer: Where is order 1001?\nAssistant: First answer"),
     ]
 
 
@@ -207,7 +202,7 @@ async def test_failed_turn_does_not_pollute_history(seeded_session_factory, save
     assert joined(await run(runner, cid, "Second question")) == "Second answer"
     state = await state_of(runner, cid)
     assert kinds(state["messages"]) == [(HumanMessage, "Second question"), (AIMessage, "Second answer")]
-    assert state["trace"].count("log_turn") == 1 and state["trace"][0] == "resolve_reference"
+    assert state["trace"].count("log_turn") == 1 and state["trace"][0] == "prepare_context"
     assert "First question" not in " ".join(str(m.content) for m in model.seen_inputs[1])
     assert await message_rows(seeded_session_factory) == [
         ("user", "Second question"),
