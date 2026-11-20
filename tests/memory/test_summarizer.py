@@ -34,7 +34,7 @@ async def _setup(session_factory, fake, turns=4):
             ).values()
         )
     summarizer = Summarizer(
-        fake, msgs, convs, SummaryRepository(session_factory), max_chars=200, inject_segments=3, inject_max_tokens=600
+        fake, msgs, convs, SummaryRepository(session_factory), max_chars=500, inject_segments=3, inject_max_tokens=600
     )
     return summarizer, convs, cid, ids
 
@@ -122,11 +122,12 @@ async def test_failed_summary_keeps_boundary(session_factory, caplog):
 
 async def test_too_long_summary_rejected(session_factory, caplog):
     async def fake(dialogue, background):
-        return "字" * 201
+        assert len(dialogue) > 501  # so only the max_chars rule can reject it, not "shorter than the source"
+        return "字" * 501
 
-    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=10)
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        summarizer.schedule(cid, 0, ids[3])
+        summarizer.schedule(cid, 0, ids[-1])
         await _settle(summarizer, cid)
     assert any("summary failed" in r.message and "reason=too_long" in r.message for r in caplog.records)
     assert await _segments(session_factory, cid) == []
@@ -196,7 +197,7 @@ async def test_shutdown_cancels_running_tasks(session_factory):
 
 
 async def test_build_summarize_fn_returns_text():
-    fn = build_summarize_fn(FakeListChatModel(responses=["梗概"]), 5)
+    fn = build_summarize_fn(FakeListChatModel(responses=["梗概"]), 5, 500)
     assert await fn("用户：你好", ["旧梗概"]) == "梗概"
 
 
@@ -206,6 +207,6 @@ async def test_build_summarize_fn_times_out():
             await asyncio.sleep(1)
             return await super()._agenerate(*a, **k)
 
-    fn = build_summarize_fn(Slow(responses=["x"]), 0.05)
+    fn = build_summarize_fn(Slow(responses=["x"]), 0.05, 500)
     with pytest.raises(asyncio.TimeoutError):
         await fn("d", [])

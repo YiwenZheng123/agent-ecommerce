@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     token_chars_per_token: float = Field(default=3.0, gt=0)
     layer2_reply_chars: int = Field(default=60, ge=1)
     layer2_tool_inline_tokens: int = Field(default=80, ge=0)
-    summary_max_chars: int = Field(default=200, ge=1)
+    summary_max_chars: int = Field(default=500, ge=1)
     summary_timeout_seconds: float = Field(default=20, gt=0)
     summary_model: str | None = None
 

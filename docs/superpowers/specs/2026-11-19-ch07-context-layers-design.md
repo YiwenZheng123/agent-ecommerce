@@ -215,7 +215,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
   2. 再读一次锚点：`summary_upto_msg_id` 已 ≥ `l1from`（别的任务已压过）→ `summary skip reason=covered`。
   3. 从 MySQL 读 `(upto, l1from]` 的消息（表里只有用户消息和最终答复，§3.3），以及最近 `SUMMARY_INJECT_SEGMENTS` 段旧梗概作背景。
   4. 调摘要模型（`SUMMARY_TIMEOUT_SECONDS`，默认 20）。
-  5. 校验：输出空 / 超过 `SUMMARY_MAX_CHARS`（默认 200）/ 比送进去的原文还长 → `summary failed reason=too_long`，不落库。
+  5. 校验：输出空 / 超过 `SUMMARY_MAX_CHARS`（默认 500，上限数值同时写进摘要 Prompt）/ 比送进去的原文还长 → `summary failed reason=too_long`，不落库。（2026-11-20 用户改为 500：端到端演示里首批约 14 轮的批次摘要出来 400–1200 字，200 字上限下每次都被拒。）
   6. 一个事务：`INSERT conversation_summaries(seq=max+1, from_msg_id=upto 之后第一条, upto_msg_id=l1from, content)`；`UPDATE conversations SET summary_upto_msg_id=l1from, summary=<最近几段投影> WHERE id=… AND (summary_upto_msg_id IS NULL OR summary_upto_msg_id < l1from)`（条件更新防并发回退）；`uk_conv_seq` 冲突视为并发，回滚并 `summary skip reason=race`。
   7. 日志 `summary done conversation=… 第{seq}段 区间=[{from},{upto}] chars={n} latency_ms={t}`；异常 → `summary failed conversation=… reason=… latency_ms=…`（不重试；下一轮层 2 仍超预算就会再触发）。
 - 边界推进的是**触发时**的 `l1from`；任务跑的期间层 1 又降级了也不追——那批留给下一次触发。
@@ -223,7 +223,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 ### 7.2 摘要 Prompt（`app/prompts/summary.py`）
 
 - 只提炼事实与诉求：问过哪款商品、报过的订单号 / 手机号、明确诉求、尚未解决的问题。
-- 对话里没出现的内容一个字不许编（最关键）；寒暄闲聊不留；输出几十到一两百字；用中文写（梗概给模型看，不给用户看）。
+- 对话里没出现的内容一个字不许编（最关键）；寒暄闲聊不留；越短越好、不超过 `SUMMARY_MAX_CHARS` 字（Prompt 里写明这个数，由 summarizer 的 max_chars 格式化）；用中文写（梗概给模型看，不给用户看）。
 - 旧梗概以「Background (already summarized, do not repeat or rewrite)」小节给出，只为让模型理解指代，输出只覆盖新这一批。
 - 纯文本输出，不要 JSON。
 
@@ -259,7 +259,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 ### 10.2 评估（替代 TDD 的 Prompt / 数据任务）
 
 - **token 口径校准**（`evals/token_calibration.py`）：取 ch05/ch06 演示与评估里真实的中英混合多轮上下文若干份，用真实上游 `usage_metadata.input_tokens` 对比字符数，拟合 `TOKEN_CHARS_PER_TOKEN`；报告里同时复核 `EVIDENCE_TOKENS_PER_ITEM`、`SYSTEM_PROMPT_TOKENS_EST` 是否还成立。改除数和改预算估计值同一个提交。
-- **摘要评估**（`evals/summary/`）：标注样例 ≥ 12 段对话批次（带订单号、手机号、商品、多诉求、纯寒暄、含旧梗概背景几类），每条标注「必须保留的事实」。指标：必留事实召回率（门槛 ≥ 90%）、编造率（输出里出现的订单号 / 手机号 / 型号不在原文 → 0 容忍）、长度合规（≤ 200 字且短于原文，100%）、纯寒暄批次输出极短。
+- **摘要评估**（`evals/summary/`）：标注样例 ≥ 12 段对话批次（带订单号、手机号、商品、多诉求、纯寒暄、含旧梗概背景几类），每条标注「必须保留的事实」。指标：必留事实召回率（门槛 ≥ 90%）、编造率（输出里出现的订单号 / 手机号 / 型号不在原文 → 0 容忍）、长度合规（≤ `SUMMARY_MAX_CHARS`（500）字且短于原文，100%）、纯寒暄批次输出极短。
 - **回归**：ch05/ch06 已有评估里受拼装改动影响的（证据引用 / 退款判定 / 意图 / 消解）重跑一遍，与 ch06 报告对比不退化。
 
 ### 10.3 端到端演示（`scripts/demo_ch07.ps1` + `dev-notes/ch07-demo-output.txt`）
@@ -278,7 +278,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 
 ## 12. 配置新增（`.env.example` 第 7 章段落）
 
-`MODEL_CONTEXT_WINDOW=64000`、`MAX_OUTPUT_TOKENS=2000`、`MAX_USER_INPUT_TOKENS=2000`、`MAX_AGENT_STEPS=5`、`TOOL_RESULT_MAX_TOKENS=1200`、`RERANK_TOP_K=10`、`HISTORY_TARGET_TURNS=20`、`SYSTEM_PROMPT_TOKENS_EST=1200`、`EVIDENCE_TOKENS_PER_ITEM=400`、`SUMMARY_INJECT_MAX_TOKENS=600`、`SUMMARY_INJECT_SEGMENTS=3`、`SAFETY_MARGIN_TOKENS=950`、`TOKEN_CHARS_PER_TOKEN=<校准值>`、`LAYER2_REPLY_CHARS=60`、`LAYER2_TOOL_INLINE_TOKENS=80`、`SUMMARY_MAX_CHARS=200`、`SUMMARY_TIMEOUT_SECONDS=20`、`SUMMARY_MODEL=`（空 = `LLM_MODEL`）。
+`MODEL_CONTEXT_WINDOW=64000`、`MAX_OUTPUT_TOKENS=2000`、`MAX_USER_INPUT_TOKENS=2000`、`MAX_AGENT_STEPS=5`、`TOOL_RESULT_MAX_TOKENS=1200`、`RERANK_TOP_K=10`、`HISTORY_TARGET_TURNS=20`、`SYSTEM_PROMPT_TOKENS_EST=1200`、`EVIDENCE_TOKENS_PER_ITEM=400`、`SUMMARY_INJECT_MAX_TOKENS=600`、`SUMMARY_INJECT_SEGMENTS=3`、`SAFETY_MARGIN_TOKENS=950`、`TOKEN_CHARS_PER_TOKEN=<校准值>`、`LAYER2_REPLY_CHARS=60`、`LAYER2_TOOL_INLINE_TOKENS=80`、`SUMMARY_MAX_CHARS=500`、`SUMMARY_TIMEOUT_SECONDS=20`、`SUMMARY_MODEL=`（空 = `LLM_MODEL`）。（2026-11-20 用户改为 500：端到端演示里首批约 14 轮的批次摘要出来 400–1200 字，200 字上限下每次都被拒。）
 
 `TOOL_RESULT_MAX_TOKENS` 不只是记账：Agent 的工具结果超过它就截断并带 `truncated` 标记（现有 rule 8 已教模型处理），保证单轮峰值的估算是真上限。
 

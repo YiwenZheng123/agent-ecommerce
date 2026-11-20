@@ -155,6 +155,7 @@ def get_summarizer() -> Summarizer:
         build_summarize_fn(
             get_chat_model(settings, temperature=0, model=settings.summary_model or None),
             settings.summary_timeout_seconds,
+            settings.summary_max_chars,
         ),
         MessageRepository(session_factory),
         ConversationRepository(session_factory),

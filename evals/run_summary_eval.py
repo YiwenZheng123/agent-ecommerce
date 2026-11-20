@@ -86,6 +86,7 @@ async def main() -> int:
     summarize = build_summarize_fn(
         get_chat_model(settings, temperature=0, model=settings.summary_model or None),
         settings.summary_timeout_seconds,
+        settings.summary_max_chars,
     )
     cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
     counts = Counter(c["kind"] for c in cases)

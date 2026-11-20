@@ -2,11 +2,17 @@ from app.prompts.summary import SUMMARY_SYSTEM, build_summary_messages
 
 
 def test_background_section_only_when_old_segments_exist():
-    msgs = build_summary_messages("用户：你好", ["旧梗概A"])
+    msgs = build_summary_messages("用户：你好", ["旧梗概A"], 500)
     human = msgs[1].content
     assert "Background (already summarized, do not repeat or rewrite)" in human
     assert human.index("旧梗概A") < human.index("用户：你好")
-    assert "Background" not in build_summary_messages("用户：你好", [])[1].content
+    assert "Background" not in build_summary_messages("用户：你好", [], 500)[1].content
+
+
+def test_limit_stated_from_max_chars():
+    system = build_summary_messages("用户：你好", [], 437)[0].content
+    assert "不超过 437 字" in system
+    assert "{max_chars}" not in system
 
 
 def test_summary_prompt_has_no_eval_text():

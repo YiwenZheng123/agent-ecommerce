@@ -225,7 +225,7 @@ def test_ch07_defaults():
     assert s.safety_margin_tokens == 950
     assert s.token_chars_per_token == 3.0
     assert (s.layer2_reply_chars, s.layer2_tool_inline_tokens) == (60, 80)
-    assert (s.summary_max_chars, s.summary_timeout_seconds) == (200, 20)
+    assert (s.summary_max_chars, s.summary_timeout_seconds) == (500, 20)
     assert s.summary_model is None
     assert s.agent_token_budget is None
     assert s.history_token_budget is None

@@ -20,9 +20,9 @@ SummarizeFn = Callable[[str, list[str]], Awaitable[str]]
 _ROLE_LABEL = {"user": "用户", "assistant": "客服"}
 
 
-def build_summarize_fn(model: BaseChatModel, timeout: float) -> SummarizeFn:
+def build_summarize_fn(model: BaseChatModel, timeout: float, max_chars: int) -> SummarizeFn:
     async def summarize(dialogue: str, background: list[str]) -> str:
-        reply = await asyncio.wait_for(model.ainvoke(build_summary_messages(dialogue, background)), timeout=timeout)
+        reply = await asyncio.wait_for(model.ainvoke(build_summary_messages(dialogue, background, max_chars)), timeout=timeout)
         content = reply.content
         if isinstance(content, list):  # content blocks: keep the text ones
             content = "".join(b if isinstance(b, str) else b.get("text", "") for b in content)

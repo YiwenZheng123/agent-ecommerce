@@ -9,7 +9,7 @@ SUMMARY_SYSTEM = """\
 - 寒暄、客套、闲聊、情绪宣泄一律不留。
 - 如果整批对话没有任何事实或诉求（全是寒暄客套），只输出「无实质内容」这几个字，不要解释，不要罗列"没提到什么"。
 - 订单号、手机号、型号、金额等原样照抄，不得改写。
-- 用中文写，几十个字到一两百字，越短越好，必须比原对话更短。
+- 用中文写，越短越好，最多不超过 {max_chars} 字，必须比原对话更短；超过上限的梗概会被直接丢弃。
 - 纯文本输出，不要 JSON、不要列表符号、不要标题、不要任何前后说明。
 - 如果提供了「Background (already summarized, do not repeat or rewrite)」小节，那只是已经归档的旧梗概，用来帮你理解指代；\
 不要重复它、不要改写它，你的输出只覆盖「本批对话」。
@@ -19,9 +19,10 @@ _BACKGROUND_HEADER = "Background (already summarized, do not repeat or rewrite):
 _DIALOGUE_HEADER = "本批对话（只总结这一批）："
 
 
-def build_summary_messages(dialogue: str, background: list[str]) -> list[BaseMessage]:
+def build_summary_messages(dialogue: str, background: list[str], max_chars: int) -> list[BaseMessage]:
+    """max_chars is the summarizer's own limit (SUMMARY_MAX_CHARS), stated in the prompt so the model aims under it."""
     parts: list[str] = []
     if background:
         parts.append(_BACKGROUND_HEADER + "\n" + "\n".join(background))
     parts.append(_DIALOGUE_HEADER + "\n" + dialogue)
-    return [SystemMessage(content=SUMMARY_SYSTEM), HumanMessage(content="\n\n".join(parts))]
+    return [SystemMessage(content=SUMMARY_SYSTEM.format(max_chars=max_chars)), HumanMessage(content="\n\n".join(parts))]
