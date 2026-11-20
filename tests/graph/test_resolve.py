@@ -100,7 +100,7 @@ async def test_resolve_node_passes_history_window():
     assert received == [(QUESTION, history_window(messages, 3))]
     assert out["resolved_message"] == FULL and out["resolve_error"] is None
     assert out["history_window"] == received[0][1]
-    assert out["messages"] == messages
+    assert "messages" not in out
 
 
 async def test_resolve_node_first_turn_has_empty_history():
@@ -108,5 +108,5 @@ async def test_resolve_node_first_turn_has_empty_history():
         return message, "TimeoutError"
 
     out = await make_resolve_reference(resolver, 3)(turn_input(1, "u1", QUESTION))
-    assert out["history_window"] == [] and out["messages"] == []
+    assert out["history_window"] == [] and "messages" not in out
     assert out["resolved_message"] == QUESTION and out["resolve_error"] == "TimeoutError"

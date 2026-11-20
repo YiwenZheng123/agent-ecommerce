@@ -1,4 +1,5 @@
 import logging
+from typing import get_type_hints
 
 import pytest
 from langchain_core.messages import HumanMessage
@@ -64,10 +65,17 @@ def test_turn_input_has_no_messages_key():
     assert "messages" not in _input()
 
 
-def test_state_has_no_reducers():
-    assert all(
-        not hasattr(t, "__metadata__") for t in TurnState.__annotations__.values()
-    )
+def test_messages_uses_add_messages_reducer_and_is_the_only_reducer():
+    from langgraph.graph.message import add_messages
+
+    hints = get_type_hints(TurnState, include_extras=True)
+    assert {k for k, t in hints.items() if hasattr(t, "__metadata__")} == {"messages"}
+    assert hints["messages"].__metadata__ == (add_messages,)
+
+
+def test_turn_input_resets_context():
+    assert "context" in TurnState.__annotations__
+    assert _input()["context"] is None
 
 
 def test_route_of_covers_every_intent_once():

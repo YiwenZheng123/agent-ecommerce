@@ -41,3 +41,8 @@ def deltas(events: list[dict]) -> str:
 
 def tool_events(events: list[dict]) -> list[dict]:
     return [e for e in events if e["type"] == "tool"]
+
+
+def kinds(messages: list) -> list[tuple[type, str]]:
+    """(message class, content) pairs: compares History without the ids stamped by log_turn."""
+    return [(type(m), m.content) for m in messages]

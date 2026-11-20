@@ -132,7 +132,7 @@ class GraphRunner:
         async with self._lock(conversation_id):
             # New input always starts a fresh run from START, even after a failed or cancelled turn or over a
             # pending order picker (which is thereby abandoned); log_turn is the only node that writes the
-            # history (resolve_reference merely initialises `messages` to [] on a first turn), so an unfinished
+            # history (this turn's user message lives in `turn_messages` until then), so an unfinished
             # turn leaves no history behind.
             async with aclosing(self._run(conversation_id, turn_input(conversation_id, user_id, message))) as events:
                 async for event in events:
@@ -219,11 +219,15 @@ class GraphRunner:
             # History goes to MySQL first; the checkpoint (which clears the options) only follows a successful
             # write, so a retry hits create_ticket's idempotent "existing" path instead of a 409 or a duplicate.
             try:
-                await self._messages.append_turn(conversation_id, [reply])
-                # State has no reducers: write the full history. as_node="log_turn" is the node that owns `messages`.
+                ids = await self._messages.append_turn(conversation_id, [reply])
+                # `messages` has the add_messages reducer: write only the new message, stamped with its DB id.
                 await self._graph.aupdate_state(
                     config,
-                    {"messages": [*values.get("messages", []), reply], "human_options": [], "ticket_draft": None},
+                    {
+                        "messages": [reply.model_copy(update={"id": str(ids[0])})],
+                        "human_options": [],
+                        "ticket_draft": None,
+                    },
                     as_node="log_turn",
                 )
             except Exception as exc:
@@ -271,10 +275,14 @@ class GraphRunner:
             )
             # Same recovery rule as create_ticket: MySQL first, checkpoint after; a retry then finds the ticket.
             try:
-                await self._messages.append_turn(conversation_id, [reply])
+                ids = await self._messages.append_turn(conversation_id, [reply])
                 await self._graph.aupdate_state(
                     config,
-                    {"messages": [*values.get("messages", []), reply], "human_options": [], "refund_draft": None},
+                    {
+                        "messages": [reply.model_copy(update={"id": str(ids[0])})],
+                        "human_options": [],
+                        "refund_draft": None,
+                    },
                     as_node="log_turn",
                 )
             except Exception as exc:

@@ -13,6 +13,7 @@ from app.graph.orders import picker_orders
 from app.graph.runner import NoPendingSelection, OrderNotOffered, OrderPicker, Options, Paused
 from app.prompts.scripts import chitchat_reply
 from app.services.chat_service import TextDelta
+from tests.graph.helpers import kinds
 from tests.fakes import ToolScriptedChatModel
 from tests.graph.test_runner import (
     AGENT,
@@ -89,7 +90,7 @@ async def test_resume_turn_completes_flow(seeded_session_factory, saver):
     assert await runner.pending_picker(cid) is None
     assert await message_count(seeded_session_factory) == before + 2
     state = await state_of(runner, cid)
-    assert state["messages"] == [HumanMessage(NO_ORDER), AIMessage(REPLY)]
+    assert kinds(state["messages"]) == [(HumanMessage, NO_ORDER), (AIMessage, REPLY)]
     assert state["order_lookup"] == "found" and state["order"]["order_id"] == "1003"
 
 
@@ -111,7 +112,11 @@ async def test_new_message_abandons_pending_picker(seeded_session_factory, saver
     assert await snapshot_next(runner, cid) == ()
     assert await runner.pending_picker(cid) is None
     state = await state_of(runner, cid)
-    assert state["messages"] == [HumanMessage("hi"), AIMessage(chitchat_reply(SHOP, AGENT))]
+    assert [(type(m), m.content) for m in state["messages"]] == [
+        (HumanMessage, "hi"),
+        (AIMessage, chitchat_reply(SHOP, AGENT)),
+    ]
+    assert all(m.id.isdigit() for m in state["messages"])
     assert NO_ORDER not in " ".join(str(m.content) for m in state["messages"])
     with pytest.raises(NoPendingSelection):
         await resume(runner, cid, "1003")
@@ -164,7 +169,10 @@ async def test_cancelled_resume_is_an_unfinished_turn(seeded_session_factory, sa
     # The lock was released (this would hang otherwise) and the next message starts a fresh turn.
     events = await asyncio.wait_for(turn(runner, cid, "hi"), timeout=5)
     assert events == [TextDelta(chitchat_reply(SHOP, AGENT))]
-    assert (await state_of(runner, cid))["messages"] == [HumanMessage("hi"), AIMessage(chitchat_reply(SHOP, AGENT))]
+    assert kinds((await state_of(runner, cid))["messages"]) == [
+        (HumanMessage, "hi"),
+        (AIMessage, chitchat_reply(SHOP, AGENT)),
+    ]
 
 
 async def test_history_window_comes_from_checkpoint(seeded_session_factory, tmp_path):

@@ -23,6 +23,7 @@ from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 from app.tools import build_registry
+from tests.graph.helpers import kinds
 from tests.fakes import ScriptedChatModel, ToolScriptedChatModel, tool_call_chunks
 from tests.knowledge.fakes import FakeEmbedder, FakeVectorStore, POSTAGE_ALIASES, make_fake_pipeline, seed_kb
 
@@ -126,6 +127,21 @@ def joined(events: list) -> str:
     return "".join(e.text for e in events if isinstance(e, TextDelta))
 
 
+async def test_three_turns_do_not_duplicate_history(seeded_session_factory, saver):
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("chitchat"))
+    cid = await new_conversation(seeded_session_factory)
+    per_turn = 0
+    for message in ("hi", "hello again", "thanks"):
+        await run(runner, cid, message)
+        per_turn += len((await state_of(runner, cid))["turn_messages"])
+    messages = (await state_of(runner, cid))["messages"]
+    assert len(messages) == per_turn == 6
+    async with seeded_session_factory() as session:
+        rows = (await session.execute(select(Message).order_by(Message.id))).scalars().all()
+    assert [m.id for m in messages] == [str(r.id) for r in rows]
+    assert [m.content for m in messages] == [r.content for r in rows]
+
+
 async def test_second_turn_sees_first_turn_messages(seeded_session_factory, saver):
     model = ToolScriptedChatModel(responses=[text("First answer"), text("Second answer")])
     runner, _ = await make_runner(seeded_session_factory, saver, model=model)
@@ -190,7 +206,7 @@ async def test_failed_turn_does_not_pollute_history(seeded_session_factory, save
     assert seen == [TextDelta("Partial reply")]
     assert joined(await run(runner, cid, "Second question")) == "Second answer"
     state = await state_of(runner, cid)
-    assert state["messages"] == [HumanMessage("Second question"), AIMessage("Second answer")]
+    assert kinds(state["messages"]) == [(HumanMessage, "Second question"), (AIMessage, "Second answer")]
     assert state["trace"].count("log_turn") == 1 and state["trace"][0] == "resolve_reference"
     assert "First question" not in " ".join(str(m.content) for m in model.seen_inputs[1])
     assert await message_rows(seeded_session_factory) == [
@@ -212,7 +228,10 @@ async def test_cancelled_turn_leaves_history_untouched(seeded_session_factory, s
     # The lock was released: the next turn runs (and would hang otherwise).
     events = await asyncio.wait_for(run(runner, cid, "Second question"), timeout=5)
     assert joined(events) == "Next answer"
-    assert (await state_of(runner, cid))["messages"] == [HumanMessage("Second question"), AIMessage("Next answer")]
+    assert kinds((await state_of(runner, cid))["messages"]) == [
+        (HumanMessage, "Second question"),
+        (AIMessage, "Next answer"),
+    ]
 
 
 async def test_same_conversation_turns_are_serialized(seeded_session_factory, saver):

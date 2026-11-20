@@ -220,7 +220,8 @@ async def test_log_turn_persists_turn_and_merges_messages(seeded_session_factory
     ]
     assert len(state["messages"]) == len(state["turn_messages"]) == 2
     assert isinstance(state["messages"][0], HumanMessage)
-    assert state["messages"][-1] == AIMessage("Your order is on its way.")
+    assert state["messages"][-1].content == "Your order is on its way."
+    assert [m.id for m in state["messages"]] == [str(r.id) for r in rows]
 
 
 async def test_options_event_comes_after_text(seeded_session_factory):

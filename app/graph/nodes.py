@@ -31,7 +31,7 @@ AGENT_MARKER = "agent_llm"
 def make_resolve_reference(resolver: Resolver, history_turns: int) -> Node:
     async def resolve_reference(state: TurnState) -> dict:
         trace = visit(state, "resolve_reference")
-        # turn_input carries no `messages`: a thread's first turn starts with an empty history.
+        # turn_input carries no `messages`: the checkpointed history (empty on a first turn) is read-only here.
         messages = state.get("messages", [])
         window = history_window(messages, history_turns)
         resolved, error = await resolver(state["user_message"], window)
@@ -42,7 +42,6 @@ def make_resolve_reference(resolver: Resolver, history_turns: int) -> Node:
             "resolved_message": resolved,
             "resolve_error": error,
             "history_window": window,
-            "messages": messages,
         }
 
     return resolve_reference
@@ -141,7 +140,7 @@ def make_fallback_script(shop_name: str, agent_name: str) -> Node:
 def make_log_turn(messages: MessageRepository) -> Node:
     async def log_turn(state: TurnState, config: RunnableConfig) -> dict:
         trace = visit(state, "log_turn")["trace"]
-        await messages.append_turn(
+        ids = await messages.append_turn(
             state["conversation_id"],
             state["turn_messages"],
             low_confidence=[LowConfidenceRow(**row) for row in state["low_confidence"]],
@@ -183,6 +182,11 @@ def make_log_turn(messages: MessageRepository) -> Node:
             ",".join(state["human_options"]),
             latency_ms,
         )
-        return {"messages": [*state["messages"], *state["turn_messages"]], "trace": trace}
+        # add_messages appends and merges by id: persisted messages are stamped with their MySQL row id, the
+        # rest (tool steps) get a uuid from the reducer.
+        stamped = [
+            m.model_copy(update={"id": str(ids[i])}) if i in ids else m for i, m in enumerate(state["turn_messages"])
+        ]
+        return {"messages": stamped, "trace": trace}
 
     return log_turn

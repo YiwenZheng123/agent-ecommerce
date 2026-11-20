@@ -1,8 +1,9 @@
 import logging
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 from langchain_core.messages import AnyMessage, HumanMessage
 from langgraph.config import get_stream_writer
+from langgraph.graph.message import add_messages
 
 logger = logging.getLogger("app.graph")
 
@@ -34,8 +35,9 @@ ROUTE_OF: dict[str, str] = {
 
 
 class TurnState(TypedDict):
-    # Persisted across turns by the checkpointer; replaced wholesale by log_turn.
-    messages: list[AnyMessage]
+    # Persisted across turns by the checkpointer; log_turn appends this turn's messages (add_messages merges
+    # by id: persisted messages carry their MySQL row id as a numeric string).
+    messages: Annotated[list[AnyMessage], add_messages]
     # Per-turn inputs.
     conversation_id: int
     user_id: str
@@ -68,6 +70,7 @@ class TurnState(TypedDict):
     queries: list[str]
     refund_verdict: dict | None
     refund_draft: dict | None
+    context: dict | None
 
 
 def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
@@ -103,6 +106,7 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "queries": [],
         "refund_verdict": None,
         "refund_draft": None,
+        "context": None,
     }
 
 

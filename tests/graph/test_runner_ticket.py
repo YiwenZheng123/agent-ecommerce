@@ -2,7 +2,7 @@
 
 from sqlalchemy import select
 
-from app.db.models import Conversation, Ticket
+from app.db.models import Conversation, Message, Ticket
 from app.graph.runner import TicketOutcome
 from tests.graph.test_runner import (
     RecordingClassifier,
@@ -40,6 +40,22 @@ async def test_ticket_created_after_complaint(seeded_session_factory, saver):
     async with seeded_session_factory() as session:
         status = (await session.execute(select(Conversation.status).where(Conversation.id == cid))).scalar_one()
     assert status == "已转人工"  # ch02 side effect is kept
+
+
+async def test_ticket_reply_appends_once_with_db_id(seeded_session_factory, saver):
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("complaint"))
+    cid = await new_conversation(seeded_session_factory)
+    await run(runner, cid, COMPLAINT)
+    before = (await state_of(runner, cid))["messages"]
+    outcome = await runner.create_ticket(cid, "u1")
+    assert outcome.status == "created"
+    after = (await state_of(runner, cid))["messages"]
+    assert len(after) == len(before) + 1
+    assert [m.id for m in after[:-1]] == [m.id for m in before]
+    async with seeded_session_factory() as session:
+        last_id = (await session.execute(select(Message.id).order_by(Message.id.desc()).limit(1))).scalar_one()
+    assert after[-1].id == str(last_id)
+    assert after[-1].content.startswith("A support ticket")
 
 
 async def test_no_option_without_offer(seeded_session_factory, saver):
