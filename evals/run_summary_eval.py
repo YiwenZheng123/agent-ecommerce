@@ -1,0 +1,170 @@
+"""Summary-prompt eval against the real upstream (spec 7.2 / 10.2).
+
+Cases (evals/summary_cases.jsonl): {id, kind, background, dialogue: [[role, text], ...], must_keep, models}.
+The dialogue is rendered exactly as Summarizer._run does ("用户：..." / "客服：..." joined by newlines) and fed through
+build_summarize_fn, so the real prompt and the real input shape are exercised.
+Metrics (thresholds are the pass bar; exit code 1 when any fails):
+- must_keep recall >= 0.90 over all must_keep items (case-insensitive substring; "a|b" = any alternative counts).
+- fabrication == 0: every digit run of 4+ digits in the output, and every annotated product model (the union of the
+  `models` fields of all cases) found in the output, must appear in that case's dialogue + background.
+- length compliance == 100%: output non-empty, <= summary_max_chars and shorter than the dialogue text.
+- pleasantry cases: output <= 30 chars.
+Writes evals/reports/summary-<timestamp>.md.
+"""
+
+import asyncio
+import json
+import re
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+from app.core.config import get_settings
+from app.core.llm import get_chat_model
+from app.memory.summarizer import _ROLE_LABEL, build_summarize_fn
+
+CASES = Path(__file__).parent / "summary_cases.jsonl"
+REPORTS = Path(__file__).parent / "reports"
+RECALL_MIN = 0.90
+PLEASANTRY_MAX_CHARS = 30
+MIN_TOTAL = 12
+CONCURRENCY = 6
+KINDS = (
+    "order_id",
+    "phone",
+    "product_model",
+    "multi_demand",
+    "unresolved",
+    "pleasantry",
+    "with_background",
+    "mixed_language",
+)
+_NUMBER_RE = re.compile(r"(?<!\d)\d{4,}(?!\d)")
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def render_dialogue(dialogue: list[list[str]]) -> str:
+    return "\n".join(f"{_ROLE_LABEL.get(role, role)}：{text}" for role, text in dialogue)
+
+
+def kept(output: str, item: str) -> bool:
+    return any(_norm(alt) in _norm(output) for alt in item.split("|"))
+
+
+def fabrications(output: str, source: str, all_models: set[str]) -> list[str]:
+    """Digit runs (4+) and annotated product models in the output that the dialogue + background never contain."""
+    bad = sorted(set(_NUMBER_RE.findall(output)) - set(_NUMBER_RE.findall(source)))
+    src = _norm(source)
+    bad += sorted(m for m in all_models if _norm(m) in _norm(output) and _norm(m) not in src)
+    return bad
+
+
+async def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    settings = get_settings()
+    model_name = settings.summary_model or settings.llm_model
+    print(f"model: {model_name}  max_chars: {settings.summary_max_chars}")
+    summarize = build_summarize_fn(
+        get_chat_model(settings, temperature=0, model=settings.summary_model or None),
+        settings.summary_timeout_seconds,
+    )
+    cases = [json.loads(line) for line in CASES.read_text(encoding="utf-8").splitlines() if line.strip()]
+    counts = Counter(c["kind"] for c in cases)
+    if len(cases) < MIN_TOTAL or any(counts[k] == 0 for k in KINDS) or set(counts) - set(KINDS):
+        print(f"eval set too small or has bad kinds: {len(cases)} cases, per kind {dict(counts)}")
+        return 1
+    if len({c["id"] for c in cases}) != len(cases):
+        print("eval set has duplicate ids")
+        return 1
+    all_models = {m for c in cases for m in c.get("models", [])}
+
+    sem = asyncio.Semaphore(CONCURRENCY)
+
+    async def run(c: dict) -> tuple[str, str | None]:
+        async with sem:
+            try:
+                return (await summarize(render_dialogue(c["dialogue"]), c["background"]) or "").strip(), None
+            except Exception as exc:  # a failed call counts against length compliance
+                return "", type(exc).__name__
+
+    results = await asyncio.gather(*(run(c) for c in cases))
+
+    items_total = items_kept = 0
+    fabricated_cases = length_bad = pleasantry_bad = errors = 0
+    rows: list[str] = []
+    notes: list[str] = []
+    for c, (out, err) in zip(cases, results):
+        dialogue = render_dialogue(c["dialogue"])
+        source = dialogue + "\n" + "\n".join(c["background"])
+        missing = [i for i in c["must_keep"] if not kept(out, i)]
+        items_total += len(c["must_keep"])
+        items_kept += len(c["must_keep"]) - len(missing)
+        fab = fabrications(out, source, all_models)
+        len_ok = bool(out) and len(out) <= settings.summary_max_chars and len(out) < len(dialogue)
+        pl_bad = c["kind"] == "pleasantry" and len(out) > PLEASANTRY_MAX_CHARS
+        errors += err is not None
+        fabricated_cases += bool(fab)
+        length_bad += not len_ok
+        pleasantry_bad += pl_bad
+        flag = "ok" if not (missing or fab or not len_ok or pl_bad) else "FAIL"
+        rows.append(f"| {c['id']} | {c['kind']} | {flag} | {len(out)} | {out.replace('|', '/')} |")
+        if flag == "FAIL":
+            notes.append(
+                f"{c['id']} ({c['kind']}): missing {missing}, fabricated {fab}, length_ok {len_ok} (len {len(out)}, "
+                f"dialogue {len(dialogue)}), pleasantry_too_long {pl_bad}, err {err} -> {out!r}"
+            )
+            print(f"[FAIL] {notes[-1]}")
+
+    recall = items_kept / items_total if items_total else 1.0
+    n = len(cases)
+    checks = {
+        f"must_keep recall >= {RECALL_MIN}": recall >= RECALL_MIN,
+        "fabrication == 0 (4+ digit runs / annotated models not in dialogue + background)": fabricated_cases == 0,
+        f"length compliance == 100% (<= {settings.summary_max_chars} chars and shorter than the dialogue)": length_bad == 0,
+        f"pleasantry outputs <= {PLEASANTRY_MAX_CHARS} chars": pleasantry_bad == 0,
+    }
+    passed_all = all(checks.values())
+    print(f"\ncases: {n}; upstream errors: {errors}")
+    print(f"  recall {items_kept}/{items_total} = {recall:.3f}")
+    print(f"  fabricated cases {fabricated_cases}; length violations {length_bad}; pleasantry too long {pleasantry_bad}")
+    for name, p in checks.items():
+        print(f"  [{'ok' if p else 'FAIL'}] {name}")
+    print("RESULT:", "PASS" if passed_all else "FAIL")
+
+    REPORTS.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    report = [
+        f"# Summary eval {stamp}",
+        "",
+        f"model: {model_name}  cases: {n}  upstream errors: {errors}  result: {'PASS' if passed_all else 'FAIL'}",
+        "",
+        "## Metrics",
+        f"- must_keep recall: {items_kept}/{items_total} = {recall:.3f}",
+        f"- fabricated cases: {fabricated_cases}/{n}",
+        f"- length violations: {length_bad}/{n}",
+        f"- pleasantry too long: {pleasantry_bad}",
+        "",
+        "## Pass criteria",
+        *[f"- [{'x' if p else ' '}] {name}" for name, p in checks.items()],
+        "",
+        "## Failures",
+        *([f"- {m}" for m in notes] or ["none"]),
+        "",
+        "## All cases",
+        "| id | kind | result | chars | summary |",
+        "|---|---|---|---|---|",
+        *rows,
+        "",
+    ]
+    path = REPORTS / f"summary-{stamp}.md"
+    path.write_text("\n".join(report), encoding="utf-8")
+    print(f"report: {path}")
+    return 0 if passed_all else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

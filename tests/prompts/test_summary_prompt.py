@@ -9,6 +9,32 @@ def test_background_section_only_when_old_segments_exist():
     assert "Background" not in build_summary_messages("用户：你好", [])[1].content
 
 
+def test_summary_prompt_has_no_eval_text():
+    import json
+    from pathlib import Path
+
+    from app.prompts import summary as summary_module
+
+    prompt = " ".join(v for k, v in vars(summary_module).items() if isinstance(v, str) and not k.startswith("__"))
+    prompt = " ".join(prompt.split()).lower()
+    assert "你是电商客服系统的对话摘要器" in prompt  # the constants were actually collected
+    cases = Path(__file__).parents[2] / "evals" / "summary_cases.jsonl"
+    for line in cases.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        case = json.loads(line)
+        for _, text in case["dialogue"]:
+            assert " ".join(text.split()).lower() not in prompt, text
+        for seg in case["background"]:
+            assert " ".join(seg.split()).lower() not in prompt, seg
+        for item in case["must_keep"]:
+            for alt in item.split("|"):
+                if len(alt) >= 5:  # shorter ones are generic words ("退款", "取消") the rules legitimately use
+                    assert alt.lower() not in prompt, alt
+        for model in case.get("models", []):
+            assert model.lower() not in prompt, model
+
+
 def test_system_rules_present():
     for needle in ("不许编", "寒暄", "纯文本", "订单号"):
         assert needle in SUMMARY_SYSTEM
