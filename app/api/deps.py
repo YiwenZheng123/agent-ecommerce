@@ -8,7 +8,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import LEGACY_HISTORY_TOKEN_BUDGET, get_settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.graph.agent import build_agent_graph
@@ -24,6 +24,7 @@ from app.knowledge.reranker import BgeReranker
 from app.knowledge.self_check import build_self_checker
 from app.knowledge.service import KnowledgeService
 from app.knowledge.vector_store import MilvusVectorStore
+from app.memory.tokens import count_text_tokens
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -109,7 +110,7 @@ def get_pipeline() -> RetrievalPipeline:
         sparse_top_k=settings.kb_sparse_top_k,
         rrf_k=settings.kb_rrf_k,
         fusion_top_k=settings.kb_fusion_top_k,
-        rerank_top_k=settings.kb_rerank_top_k,
+        rerank_top_k=settings.rerank_top_k,
         min_rerank_score=settings.kb_rerank_min_score,
     )
 
@@ -145,7 +146,7 @@ def get_chat_service() -> ChatService:
         prompt=build_chat_prompt(settings.shop_name, settings.agent_name),
         messages=MessageRepository(session_factory),
         session_factory=session_factory,
-        history_token_budget=settings.history_token_budget,
+        history_token_budget=settings.history_token_budget or LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
         knowledge=get_pipeline(),
@@ -169,10 +170,10 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         session_factory,
         shop_name=settings.shop_name,
         agent_name=settings.agent_name,
-        history_token_budget=settings.history_token_budget,
+        history_token_budget=settings.history_token_budget or LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
-        max_steps=settings.agent_max_steps,
-        token_budget=settings.agent_token_budget,
+        max_steps=settings.max_agent_steps,
+        token_budget=settings.agent_token_budget or settings.max_agent_steps * settings.model_context_window,
     )
     deps = GraphDeps(
         resolver=build_resolver(
@@ -226,6 +227,14 @@ async def get_graph_runner(request: Request) -> GraphRunner:
         runner = getattr(state, "graph_runner", None) or built
         state.graph_runner = runner
     return runner
+
+
+async def check_user_input_length(request: ChatRequest) -> None:
+    """422 before resolve_conversation runs, so an over-long message never creates a conversation row."""
+    limit = get_settings().max_user_input_tokens
+    used = count_text_tokens(request.message)
+    if used > limit:
+        raise HTTPException(422, f"message too long: {used} tokens exceeds the {limit}-token limit")
 
 
 async def resolve_conversation(

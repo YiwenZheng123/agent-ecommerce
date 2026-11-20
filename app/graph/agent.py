@@ -5,7 +5,6 @@ from typing import Annotated, Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
-from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -13,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.graph.state import TurnState, emit, visit
+from app.memory.tokens import count_tokens
 from app.memory.trimming import TokenCounter, trim_history
 from app.prompts.agent import build_agent_prompt, evidence_message, refund_message, standardized_message
 from app.prompts.scripts import HUMAN_OPTIONS_ORDER
@@ -118,7 +118,7 @@ def build_agent_graph(
     max_results: int,
     max_steps: int,
     token_budget: int,
-    token_counter: TokenCounter = count_tokens_approximately,
+    token_counter: TokenCounter = count_tokens,
 ) -> CompiledStateGraph:
     system = build_agent_prompt(shop_name, agent_name)
     tools: list[BaseTool] = [*(registry.get(name) for name in AGENT_TOOL_NAMES), offer_human_options]

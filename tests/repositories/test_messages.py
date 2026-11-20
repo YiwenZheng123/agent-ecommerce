@@ -58,7 +58,7 @@ async def test_trimmed_history_starts_with_human(session_factory):
     for n in (1, 2, 3):
         await repo.append_turn(conversation_id, _tool_turn(n))
 
-    trimmed = trim_history(await repo.load_history(conversation_id), budget=60)
+    trimmed = trim_history(await repo.load_history(conversation_id), budget=130)  # default divisor is 1.5 chars/token, so ~1.5x the old 60
 
     assert trimmed
     assert isinstance(trimmed[0], HumanMessage)

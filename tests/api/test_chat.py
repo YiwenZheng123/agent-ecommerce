@@ -312,3 +312,15 @@ def test_resume_real_runner_completes_turn(real_env):
     assert events[-1] == ("done", {"conversation_id": 1, "paused": False})
     assert any(e is None for e, _ in events[1:-1])  # at least one message delta
     assert asyncio.run(real_env.runner.pending_picker(1)) is None
+
+
+def test_chat_rejects_message_over_user_input_budget(make_env, monkeypatch):
+    monkeypatch.setenv("MAX_USER_INPUT_TOKENS", "10")
+    monkeypatch.setenv("TOKEN_CHARS_PER_TOKEN", "1")
+    env = make_env()
+    response = _post(env.client, message="你" * 20)
+    assert response.status_code == 422
+    assert "message too long" in str(response.json()["detail"])
+    assert env.runner.calls == []
+    # no conversation row was created: the next new conversation is still id 1
+    assert parse_sse(_post(env.client, message="你" * 5).text)[0] == ("conversation", {"conversation_id": 1})

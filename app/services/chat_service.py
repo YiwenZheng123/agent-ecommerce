@@ -11,13 +11,13 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage,
 )
-from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.prompts import ChatPromptTemplate
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.knowledge.citations import Citation
 from app.knowledge.pipeline import RetrievalPipeline
 from app.knowledge.self_check import SelfChecker
+from app.memory.tokens import count_tokens
 from app.memory.trimming import TokenCounter, trim_history
 from app.repositories.messages import MessageRepository
 from app.services.faq_turn import assess, build_follow_up, neutralize_history, renumber
@@ -76,7 +76,7 @@ class ChatService:
         history_token_budget: int,
         max_results: int,
         max_calls_per_turn: int,
-        token_counter: TokenCounter = count_tokens_approximately,
+        token_counter: TokenCounter = count_tokens,
         knowledge: RetrievalPipeline | None = None,
         self_checker: SelfChecker | None = None,
     ) -> None:

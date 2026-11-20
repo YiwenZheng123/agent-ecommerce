@@ -6,13 +6,14 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.config import Settings
+from app.core.config import LEGACY_HISTORY_TOKEN_BUDGET, Settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, load_sql_file, make_session_factory
 from app.db.models import Base
 from app.knowledge.pipeline import RetrievalPipeline
 from app.knowledge.query import Rewriter, build_rewriter
 from app.knowledge.self_check import SelfChecker, build_self_checker
+from app.memory import tokens
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -25,6 +26,7 @@ SEED_PATH = Path(__file__).resolve().parent.parent / "db" / "init" / "02_seed.sq
 
 def build_chat_parts(settings: Settings) -> tuple[ChatOpenAI, ToolRegistry, ChatPromptTemplate]:
     """The production chat model, tool registry and system prompt (what ChatService is built from)."""
+    tokens.configure(settings.token_chars_per_token)
     return (
         get_chat_model(settings),
         build_registry(settings),
@@ -57,7 +59,7 @@ async def build_eval_stack(
         prompt,
         messages,
         session_factory,
-        history_token_budget=settings.history_token_budget,
+        history_token_budget=settings.history_token_budget or LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
         max_calls_per_turn=settings.tool_max_calls_per_turn,
         knowledge=knowledge,
@@ -139,7 +141,7 @@ def build_real_pipeline(settings: Settings) -> tuple[RetrievalPipeline, AsyncEng
         sparse_top_k=settings.kb_sparse_top_k,
         rrf_k=settings.kb_rrf_k,
         fusion_top_k=settings.kb_fusion_top_k,
-        rerank_top_k=settings.kb_rerank_top_k,
+        rerank_top_k=settings.rerank_top_k,
         min_rerank_score=settings.kb_rerank_min_score,
     )
     return pipeline, engine

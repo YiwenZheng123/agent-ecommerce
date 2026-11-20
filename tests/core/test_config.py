@@ -39,6 +39,9 @@ ENV_VARS = [
     "KB_RRF_K",
     "KB_FUSION_TOP_K",
     "KB_RERANK_TOP_K",
+    "RERANK_TOP_K",
+    "MAX_AGENT_STEPS",
+    "HISTORY_TOKEN_BUDGET",
     "KB_RERANK_MIN_SCORE",
     "RERANKER_MODEL_NAME",
     "RERANKER_MODEL_DIR",
@@ -63,7 +66,7 @@ def test_defaults_with_only_api_key(monkeypatch):
     s = Settings(_env_file=None)
     assert s.llm_base_url == "https://api.deepseek.com"
     assert s.llm_model == "deepseek-chat"
-    assert s.history_token_budget == 2000
+    assert s.history_token_budget is None
     assert s.llm_structured_output_method == "function_calling"
     assert s.llm_api_key.get_secret_value() == "sk-test"
 
@@ -153,7 +156,7 @@ def test_ch04_defaults():
     assert s.kb_sparse_top_k == 50
     assert s.kb_rrf_k == 60
     assert s.kb_fusion_top_k == 50
-    assert s.kb_rerank_top_k == 10
+    assert s.rerank_top_k == 10
     assert s.kb_rerank_min_score == 0.05
     assert s.reranker_model_name == "BAAI/bge-reranker-v2-m3"
     assert s.reranker_model_dir == "F:/models/bge-reranker-v2-m3"
@@ -170,10 +173,10 @@ def test_ch04_bounds(monkeypatch):
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
     monkeypatch.delenv("KB_RERANK_MIN_SCORE")
-    monkeypatch.setenv("KB_RERANK_TOP_K", "0")
+    monkeypatch.setenv("RERANK_TOP_K", "0")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
-    monkeypatch.delenv("KB_RERANK_TOP_K")
+    monkeypatch.delenv("RERANK_TOP_K")
     for name in ("KB_REWRITE_TIMEOUT_SECONDS", "KB_SELF_CHECK_TIMEOUT_SECONDS"):
         monkeypatch.setenv(name, "0")
         with pytest.raises(ValidationError):
@@ -184,15 +187,79 @@ def test_ch04_bounds(monkeypatch):
 def test_ch05_defaults():
     s = Settings(llm_api_key="k", _env_file=None)
     assert s.checkpoint_db_path == "data/checkpoints.sqlite"
-    assert s.agent_max_steps == 5
-    assert s.agent_token_budget == 8000
+    assert s.max_agent_steps == 5
+    assert s.agent_token_budget is None
     assert s.intent_timeout_seconds == 8
 
 
 def test_ch05_bounds(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "sk-test")
-    for name in ("AGENT_MAX_STEPS", "AGENT_TOKEN_BUDGET", "INTENT_TIMEOUT_SECONDS"):
+    for name in ("MAX_AGENT_STEPS", "AGENT_TOKEN_BUDGET", "INTENT_TIMEOUT_SECONDS"):
         monkeypatch.setenv(name, "0")
         with pytest.raises(ValidationError):
             Settings(_env_file=None)
         monkeypatch.delenv(name)
+
+
+@pytest.mark.parametrize(
+    ("env_name", "field", "value"),
+    [
+        ("AGENT_MAX_STEPS", "max_agent_steps", 7),
+        ("MAX_AGENT_STEPS", "max_agent_steps", 3),
+        ("KB_RERANK_TOP_K", "rerank_top_k", 4),
+        ("RERANK_TOP_K", "rerank_top_k", 6),
+    ],
+)
+def test_new_names_and_legacy_aliases(monkeypatch, env_name, field, value):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv(env_name, str(value))
+    assert getattr(Settings(_env_file=None), field) == value
+
+
+def test_ch07_defaults():
+    s = Settings(llm_api_key="k", _env_file=None)
+    assert (s.model_context_window, s.max_output_tokens, s.max_user_input_tokens) == (64000, 2000, 2000)
+    assert (s.tool_result_max_tokens, s.history_target_turns) == (1200, 20)
+    assert (s.system_prompt_tokens_est, s.evidence_tokens_per_item) == (1200, 400)
+    assert (s.summary_inject_max_tokens, s.summary_inject_segments) == (600, 3)
+    assert s.safety_margin_tokens == 950
+    assert s.token_chars_per_token == 1.5
+    assert (s.layer2_reply_chars, s.layer2_tool_inline_tokens) == (60, 80)
+    assert (s.summary_max_chars, s.summary_timeout_seconds) == (200, 20)
+    assert s.summary_model is None
+    assert s.agent_token_budget is None
+    assert s.history_token_budget is None
+
+
+def test_demo_config_fields(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    for name, value in {
+        "MODEL_CONTEXT_WINDOW": "18000",
+        "MAX_OUTPUT_TOKENS": "2000",
+        "MAX_USER_INPUT_TOKENS": "2000",
+        "MAX_AGENT_STEPS": "3",
+        "TOOL_RESULT_MAX_TOKENS": "1200",
+        "RERANK_TOP_K": "5",
+    }.items():
+        monkeypatch.setenv(name, value)
+    s = Settings(_env_file=None)
+    assert s.model_context_window == 18000
+    assert s.max_output_tokens == 2000
+    assert s.max_user_input_tokens == 2000
+    assert s.max_agent_steps == 3
+    assert s.tool_result_max_tokens == 1200
+    assert s.rerank_top_k == 5
+
+
+def test_history_token_budget_deprecated_warning(monkeypatch, caplog):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("HISTORY_TOKEN_BUDGET", "500")
+    get_settings.cache_clear()
+    try:
+        with caplog.at_level("WARNING"):
+            assert get_settings().history_token_budget == 500
+        assert "HISTORY_TOKEN_BUDGET 已废弃" in caplog.text
+    finally:
+        get_settings.cache_clear()

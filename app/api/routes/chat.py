@@ -8,6 +8,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.api.deps import (
     NO_PENDING_SELECTION_DETAIL,
+    check_user_input_length,
     ORDER_NOT_OFFERED_DETAIL,
     get_graph_runner,
     resolve_conversation,
@@ -67,7 +68,7 @@ async def _frames(conversation_id: int, events: AsyncIterator[GraphEvent]) -> As
     yield done_event(conversation_id, paused)
 
 
-@router.post("/chat/stream", response_class=EventSourceResponse)
+@router.post("/chat/stream", response_class=EventSourceResponse, dependencies=[Depends(check_user_input_length)])
 async def chat_stream(
     request: ChatRequest,
     conversation_id: Annotated[int, Depends(resolve_conversation)],

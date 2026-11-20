@@ -13,6 +13,7 @@ from app.api.deps import get_embedder, get_engine, get_reranker, get_vector_stor
 from app.api.routes import chat, extract, health, kb, tickets
 from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
+from app.memory import tokens
 
 WEB_DIR = Path(__file__).parent / "web"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -31,6 +32,7 @@ def configure_app_logging() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    tokens.configure(settings.token_chars_per_token)
     if settings.kb_preload:
         # Load BGE-M3 and the reranker up front; a missing/broken model fails startup (fail fast).
         await asyncio.to_thread(get_embedder)

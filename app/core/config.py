@@ -1,8 +1,15 @@
+import logging
 from functools import lru_cache
 from typing import Any, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+logger = logging.getLogger(__name__)
+
+# Stand-in until ch07 Budget.history replaces the fixed ch01 window (a later task).
+LEGACY_HISTORY_TOKEN_BUDGET = 2000
 
 
 class Settings(BaseSettings):
@@ -15,7 +22,7 @@ class Settings(BaseSettings):
         "function_calling", "json_schema", "json_mode"
     ] = "function_calling"
     llm_extra_body: dict[str, Any] | None = None
-    history_token_budget: int = Field(default=2000, gt=0)
+    history_token_budget: int | None = Field(default=None, gt=0)  # deprecated since ch07
     shop_name: str = "Acme Store"
     agent_name: str = "Ava"
     database_url: str = (
@@ -44,7 +51,7 @@ class Settings(BaseSettings):
     kb_sparse_top_k: int = Field(default=50, gt=0)
     kb_rrf_k: int = Field(default=60, gt=0)
     kb_fusion_top_k: int = Field(default=50, gt=0)
-    kb_rerank_top_k: int = Field(default=10, gt=0)
+    rerank_top_k: int = Field(default=10, gt=0, validation_alias=AliasChoices("RERANK_TOP_K", "KB_RERANK_TOP_K"))
     kb_rerank_min_score: float = Field(default=0.05, ge=0, le=1)
     reranker_model_name: str = "BAAI/bge-reranker-v2-m3"
     reranker_model_dir: str = "F:/models/bge-reranker-v2-m3"
@@ -54,8 +61,11 @@ class Settings(BaseSettings):
     kb_self_check_timeout_seconds: float = Field(default=10, gt=0)
     judge_model: str | None = None
     checkpoint_db_path: str = "data/checkpoints.sqlite"
-    agent_max_steps: int = Field(default=5, ge=1)
-    agent_token_budget: int = Field(default=8000, gt=0)
+    max_agent_steps: int = Field(
+        default=5, ge=1, validation_alias=AliasChoices("MAX_AGENT_STEPS", "AGENT_MAX_STEPS")
+    )
+    # None = derived as max_agent_steps * model_context_window where the budget is consumed.
+    agent_token_budget: int | None = Field(default=None, gt=0)
     intent_timeout_seconds: float = Field(default=8, gt=0)
     intent_min_confidence: float = Field(default=0.6, ge=0, le=1)
     intent_cascade_enabled: bool = False
@@ -66,9 +76,30 @@ class Settings(BaseSettings):
     expand_timeout_seconds: float = Field(default=8, gt=0)
     expand_query_count: int = Field(default=3, ge=1)
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # ch07 context layers: budget derived from the model window
+    model_context_window: int = Field(default=64000, gt=0)
+    max_output_tokens: int = Field(default=2000, gt=0)
+    max_user_input_tokens: int = Field(default=2000, gt=0)
+    tool_result_max_tokens: int = Field(default=1200, gt=0)
+    history_target_turns: int = Field(default=20, ge=1)
+    system_prompt_tokens_est: int = Field(default=1200, ge=0)
+    evidence_tokens_per_item: int = Field(default=400, ge=0)
+    summary_inject_max_tokens: int = Field(default=600, ge=0)
+    summary_inject_segments: int = Field(default=3, ge=1)
+    safety_margin_tokens: int = Field(default=950, ge=0)
+    token_chars_per_token: float = Field(default=1.5, gt=0)
+    layer2_reply_chars: int = Field(default=60, ge=1)
+    layer2_tool_inline_tokens: int = Field(default=80, ge=0)
+    summary_max_chars: int = Field(default=200, ge=1)
+    summary_timeout_seconds: float = Field(default=20, gt=0)
+    summary_model: str | None = None
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    if settings.history_token_budget is not None:
+        logger.warning("HISTORY_TOKEN_BUDGET 已废弃，改由 MODEL_CONTEXT_WINDOW 派生的预算决定，该配置不再生效")
+    return settings
