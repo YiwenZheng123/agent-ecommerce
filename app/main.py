@@ -87,8 +87,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    get_settings()  # fail fast at startup if configuration (e.g. LLM_API_KEY) is missing
-    configure_app_logging()
+    settings = get_settings()  # fail fast at startup if configuration (e.g. LLM_API_KEY) is missing
+    configure_app_logging(Path(settings.log_dir))
     app = FastAPI(title="E-Commerce Customer Service API", lifespan=lifespan)
     app.include_router(health.router)
     app.include_router(chat.router)

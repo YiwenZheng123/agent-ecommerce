@@ -1,9 +1,14 @@
+import os
+import tempfile
 from pathlib import Path
 
 import pytest_asyncio
 
 from app.db.engine import create_engine_from_url, load_sql_file, make_session_factory
 from app.db.models import Base
+
+# app.main runs create_app() at import (collection time), so redirect app.log away from the repo before any test module imports it.
+os.environ["LOG_DIR"] = tempfile.mkdtemp(prefix="mewhelp-test-log-")
 
 SEED_PATH = Path(__file__).resolve().parent.parent / "db" / "init" / "02_seed.sql"
 

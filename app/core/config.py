@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     ] = "function_calling"
     llm_extra_body: dict[str, Any] | None = None
     history_token_budget: int | None = Field(default=None, gt=0)  # deprecated since ch07
+    log_dir: str = "log"  # directory of the rotating app.log
     shop_name: str = "Acme Store"
     agent_name: str = "Ava"
     database_url: str = (
