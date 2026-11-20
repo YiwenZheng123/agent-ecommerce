@@ -1,4 +1,7 @@
+from datetime import datetime
+
 import pytest
+from sqlalchemy import update
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from sqlalchemy import select
 
@@ -27,19 +30,15 @@ async def test_append_and_load_round_trip(session_factory):
 
     history = await repo.load_history(conversation_id)
 
-    assert [type(m) for m in history] == [HumanMessage, AIMessage, ToolMessage, AIMessage]
+    # Ch07 section 3.3: only the user message and the final answer are persisted.
+    assert [type(m) for m in history] == [HumanMessage, AIMessage]
     assert history[0].content == "Where is my order 1?"
-    assert history[1].content == ""
-    assert history[1].tool_calls[0]["args"] == {"order_id": 1}
-    assert history[1].tool_calls[0]["id"] == "c1"
-    assert history[2].tool_call_id == "c1"
-    assert history[3].content == "Order 1 has shipped."
+    assert history[1].content == "Order 1 has shipped."
 
     async with session_factory() as session:
         rows = (await session.execute(select(Message).order_by(Message.id))).scalars().all()
-    assert rows[1].content is None
-    assert rows[1].tool_calls == [{"id": "c1", "name": "lookup_order", "args": {"order_id": 1}}]
-    assert rows[0].tool_calls is None
+    assert [r.role for r in rows] == ["user", "assistant"]
+    assert all(r.tool_calls is None for r in rows)
 
 
 async def test_append_rejects_unsupported_message_type(session_factory):
@@ -66,3 +65,57 @@ async def test_trimmed_history_starts_with_human(session_factory):
     for m in trimmed:
         if isinstance(m, ToolMessage):
             assert m.tool_call_id in call_ids
+
+
+async def test_append_turn_skips_tool_steps_and_returns_ids(session_factory):
+    conversation_id = await ConversationRepository(session_factory).create("alice")
+    repo = MessageRepository(session_factory)
+
+    ids = await repo.append_turn(conversation_id, _tool_turn(1))
+
+    assert set(ids) == {0, 3}
+    assert ids[0] < ids[3]
+    async with session_factory() as session:
+        rows = (await session.execute(select(Message).order_by(Message.id))).scalars().all()
+    assert [(r.id, r.role) for r in rows] == [(ids[0], "user"), (ids[3], "assistant")]
+
+
+async def test_load_range_bounds_and_filters_legacy_tool_rows(session_factory):
+    conversation_id = await ConversationRepository(session_factory).create("alice")
+    repo = MessageRepository(session_factory)
+    first = await repo.append_turn(conversation_id, [HumanMessage(content="q1"), AIMessage(content="a1")])
+    async with session_factory() as session:  # legacy rows written by ch02-ch06
+        session.add_all(
+            [
+                Message(conversation_id=conversation_id, role="assistant", content=None, tool_calls=[{"id": "c", "name": "t", "args": {}}]),
+                Message(conversation_id=conversation_id, role="tool", content="{}", tool_call_id="c"),
+            ]
+        )
+        await session.commit()
+    second = await repo.append_turn(conversation_id, [HumanMessage(content="q2"), AIMessage(content="a2")])
+
+    rows = await repo.load_range(conversation_id, first[0], second[1])
+
+    assert rows == [(first[1], "assistant", "a1"), (second[0], "user", "q2"), (second[1], "assistant", "a2")]
+    assert await repo.load_range(conversation_id, 0, first[0]) == [(first[0], "user", "q1")]
+    assert await repo.load_range(conversation_id, second[1], second[1]) == []
+
+    transcript = await repo.list_transcript(conversation_id)
+    assert [(t["role"], t["content"]) for t in transcript] == [
+        ("user", "q1"), ("assistant", "a1"), ("user", "q2"), ("assistant", "a2")
+    ]
+    assert set(transcript[0]) == {"id", "role", "content", "created_at"}
+
+
+async def test_append_turn_touches_conversation_updated_at(session_factory):
+    from app.db.models import Conversation
+
+    conversation_id = await ConversationRepository(session_factory).create("alice")
+    async with session_factory() as session:
+        await session.execute(
+            update(Conversation).where(Conversation.id == conversation_id).values(updated_at=datetime(2000, 1, 1))
+        )
+        await session.commit()
+    await MessageRepository(session_factory).append_turn(conversation_id, [HumanMessage(content="hi")])
+    async with session_factory() as session:
+        assert (await session.execute(select(Conversation.updated_at))).scalar_one().year > 2000

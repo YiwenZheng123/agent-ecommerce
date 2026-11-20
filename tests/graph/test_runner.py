@@ -4,7 +4,7 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from sqlalchemy import func, select
@@ -348,5 +348,7 @@ async def test_user_id_drives_order_ownership(seeded_session_factory, saver, use
     runner, _ = await make_runner(seeded_session_factory, saver, model=model)
     cid = await new_conversation(seeded_session_factory)
     [e async for e in runner.stream_turn(cid, "Where is order 1011?", user_id=user_id)]
-    tool_rows = [content for role, content in await message_rows(seeded_session_factory) if role == "tool"]
-    assert json.loads(tool_rows[0])["found"] is found
+    # ch07: tool results are not persisted to MySQL; read the one the model saw on its follow-up call.
+    assert not [role for role, _ in await message_rows(seeded_session_factory) if role == "tool"]
+    tool_msg = next(m for m in model.seen_inputs[1] if isinstance(m, ToolMessage))
+    assert json.loads(tool_msg.content)["found"] is found

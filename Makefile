@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-dialogue eval-expand eval-kb-dedup demo demo-ch06
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-dialogue eval-expand eval-kb-dedup demo demo-ch06
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -14,6 +14,8 @@ help:
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
 	@echo make db-migrate-ch06 - add order_id and refund_reason to tickets on the running MySQL (skips what exists)
+	@echo make db-migrate-ch07 - add the ch07 context columns to conversations and create conversation_summaries on the running MySQL (skips what exists)
+	@echo make ctx-reset     - delete data/checkpoints.sqlite* (ch06 checkpoints are incompatible with ch07; run once before the demo)
 	@echo make kb-init-db    - create the ch03/ch04 tables and add the product_category column on the running MySQL (skips what exists)
 	@echo make kb-model      - download the BGE-M3 and bge-reranker-v2-m3 models into F:/models
 	@echo make kb-preview    - list knowledge materials with chunk counts (dry run, no database)
@@ -107,6 +109,14 @@ demo:
 
 db-migrate-ch06:
 	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/05_ch06_tickets.sql
+
+db-migrate-ch07:
+	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/06_ch07_context.sql
+	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/07_ch07_layers.sql
+
+# python -c keeps this identical under cmd.exe, PowerShell and sh (no rm / del differences).
+ctx-reset:
+	uv run python -c "import glob, os; [os.remove(f) for f in glob.glob('data/checkpoints.sqlite*')]; print('checkpoints cleared')"
 
 kb-init-db:
 	uv run python scripts/kb_init_db.py

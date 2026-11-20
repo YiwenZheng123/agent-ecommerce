@@ -2,10 +2,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import LowConfidenceQuestion, Message
+from app.db.models import Conversation, LowConfidenceQuestion, Message
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,15 @@ def _to_row(conversation_id: int, message: BaseMessage) -> Message:
     raise TypeError(f"Unsupported message type: {type(message).__name__}")
 
 
+def _is_transcript(message: BaseMessage) -> bool:
+    return isinstance(message, HumanMessage) or (isinstance(message, AIMessage) and not message.tool_calls)
+
+
+# ch02-ch06 data still has assistant tool-call rows and role="tool" rows. The tool_calls filter is applied in Python
+# because a JSON column can hold either SQL NULL or JSON null for "no calls", and the two need dialect-specific SQL.
+_TRANSCRIPT = Message.role.in_(("user", "assistant"))
+
+
 def _from_row(row: Message) -> BaseMessage:
     if row.role == "user":
         return HumanMessage(content=row.content or "")
@@ -60,18 +69,57 @@ class MessageRepository:
         messages: Sequence[BaseMessage],
         *,
         low_confidence: Sequence[LowConfidenceRow] = (),
-    ) -> None:
-        """Persist all messages of one turn, and its low-confidence pool rows, in a single transaction."""
-        rows: list[Message | LowConfidenceQuestion] = [_to_row(conversation_id, m) for m in messages]
-        rows += [
+    ) -> dict[int, int]:
+        """Persist the transcript part of one turn (user messages and final answers) plus its low-confidence rows.
+
+        Tool-calling steps and tool results stay in the checkpoint only (ch07 spec 3.3). Returns
+        {index in `messages`: inserted db id} for the rows written. Touches conversations.updated_at.
+        """
+        indexed: list[tuple[int, Message]] = []
+        for index, message in enumerate(messages):
+            if not _is_transcript(message):
+                if not isinstance(message, (AIMessage, ToolMessage)):
+                    raise TypeError(f"Unsupported message type: {type(message).__name__}")
+                continue
+            indexed.append((index, _to_row(conversation_id, message)))
+        extras = [
             LowConfidenceQuestion(
                 conversation_id=conversation_id, raw_question=r.raw_question, source=r.source, reason=r.reason
             )
             for r in low_confidence
         ]
         async with self._session_factory() as session:
-            session.add_all(rows)
+            session.add_all([row for _, row in indexed] + extras)
+            await session.flush()
+            await session.execute(
+                update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now())
+            )
+            ids = {index: row.id for index, row in indexed}
             await session.commit()
+        return ids
+
+    async def load_range(self, conversation_id: int, after_id: int, upto_id: int) -> list[tuple[int, str, str]]:
+        """Transcript rows with after_id < id <= upto_id as (id, role, content)."""
+        async with self._session_factory() as session:
+            stmt = (
+                select(Message.id, Message.role, Message.content, Message.tool_calls)
+                .where(Message.conversation_id == conversation_id, Message.id > after_id, Message.id <= upto_id, _TRANSCRIPT)
+                .order_by(Message.id)
+            )
+            return [(r.id, r.role, r.content or "") for r in (await session.execute(stmt)).all() if not r.tool_calls]
+
+    async def list_transcript(self, conversation_id: int) -> list[dict]:
+        async with self._session_factory() as session:
+            stmt = (
+                select(Message.id, Message.role, Message.content, Message.created_at, Message.tool_calls)
+                .where(Message.conversation_id == conversation_id, _TRANSCRIPT)
+                .order_by(Message.id)
+            )
+            return [
+                {"id": r.id, "role": r.role, "content": r.content or "", "created_at": r.created_at}
+                for r in (await session.execute(stmt)).all()
+                if not r.tool_calls
+            ]
 
     async def load_history(self, conversation_id: int) -> list[BaseMessage]:
         async with self._session_factory() as session:

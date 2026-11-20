@@ -120,7 +120,7 @@ async def test_single_tool_round(session_factory, conversation_id):
     assert isinstance(ai_msg, AIMessage) and ai_msg.tool_calls[0]["id"] == "c1"
     assert isinstance(tool_msg, ToolMessage) and tool_msg.tool_call_id == "c1"
     rows = await stored(session_factory)
-    assert [r.role for r in rows] == ["user", "assistant", "tool", "assistant"]
+    assert [r.role for r in rows] == ["user", "assistant"]  # ch07: tool steps are not persisted
 
 
 async def test_preamble_text_kept(session_factory, conversation_id):
@@ -131,9 +131,9 @@ async def test_preamble_text_kept(session_factory, conversation_id):
     events = await collect(service, conversation_id)
     assert events[0] == TextDelta("Let me check. ")
     rows = await stored(session_factory)
-    assert rows[1].role == "assistant"
-    assert rows[1].content == "Let me check. "
-    assert rows[1].tool_calls
+    assert [r.role for r in rows] == ["user", "assistant"]
+    assert rows[1].content == "Done"  # the preamble belongs to a tool-calling step, which is not persisted
+    assert not rows[1].tool_calls
 
 
 async def test_preamble_separated_from_final_answer(session_factory, conversation_id):
@@ -145,8 +145,7 @@ async def test_preamble_separated_from_final_answer(session_factory, conversatio
     deltas = [e.text for e in events if isinstance(e, TextDelta)]
     assert deltas == ["Let me check.", "\n\n", "Done"]
     rows = await stored(session_factory)
-    assert rows[1].content == "Let me check."
-    assert rows[-1].content == "Done"
+    assert [r.content for r in rows[1:]] == ["Done"]
 
 
 async def test_no_separator_without_preamble(session_factory, conversation_id):
@@ -168,7 +167,7 @@ async def test_second_call_tool_calls_ignored(session_factory, conversation_id):
     assert state["lookup_calls"] == 1
     assert [s.call_id for s in statuses(events)] == ["c1", "c1"]
     rows = await stored(session_factory)
-    assert [r.role for r in rows] == ["user", "assistant", "tool", "assistant"]
+    assert [r.role for r in rows] == ["user", "assistant"]
     assert rows[-1].content == "Final"
     assert not rows[-1].tool_calls
 
@@ -205,7 +204,7 @@ async def test_two_tools_in_one_response(session_factory, conversation_id):
     assert [(s.call_id, s.status) for s in statuses(events)] == [
         ("c1", "running"), ("c1", "done"), ("c2", "running"), ("c2", "done"),
     ]
-    assert len(await stored(session_factory)) == 5
+    assert len(await stored(session_factory)) == 2
 
 
 async def test_calls_over_limit_get_error(session_factory, conversation_id):
@@ -230,7 +229,7 @@ async def test_tool_failure_still_converges(session_factory, conversation_id):
     events = await collect(service, conversation_id)
     assert statuses(events)[-1] == ToolStatus("c1", "fails", "done", False)
     assert events[-1] == TextDelta("Sorry")
-    assert len(await stored(session_factory)) == 4
+    assert len(await stored(session_factory)) == 2
 
 
 async def test_invalid_tool_args_fed_back(session_factory, conversation_id):
@@ -245,7 +244,7 @@ async def test_invalid_tool_args_fed_back(session_factory, conversation_id):
     assert json.loads(tool_msg.content) == {"ok": False, "error": "Invalid tool arguments (not valid JSON)."}
     assert state["lookup_calls"] == 0
     assert events[-1] == TextDelta("Sorry")
-    assert len(await stored(session_factory)) == 4
+    assert len(await stored(session_factory)) == 2
 
 
 async def test_second_call_failure_persists_nothing(session_factory, conversation_id):
@@ -285,8 +284,9 @@ async def test_history_loaded_from_db(session_factory, conversation_id):
     await collect(service, conversation_id, "second")
     seen = model.seen_inputs[2]
     assert HumanMessage("first") in seen
-    assert any(isinstance(m, AIMessage) and m.tool_calls for m in seen)
-    assert any(isinstance(m, ToolMessage) for m in seen)
+    # ch07: history from MySQL is transcript-only, so the earlier turn's tool steps are gone.
+    assert not any(isinstance(m, AIMessage) and m.tool_calls for m in seen)
+    assert not any(isinstance(m, ToolMessage) for m in seen)
     assert AIMessage("Done") in seen
     assert seen[-1] == HumanMessage("second")
 
@@ -436,12 +436,12 @@ async def test_faq_turn_emits_citations_before_end(session_factory, conversation
     assert [c.n for c in citations] == list(range(1, len(citations) + 1))
     assert checked == [("shipping cost and returns?", ["c1", "c2"])]
 
-    # The follow-up and the persisted ToolMessages carry the renumbered evidence.
+    # The follow-up ToolMessages carry the renumbered evidence (tool rows are not persisted in ch07).
     first, second = (json.loads(m.content)["items"] for m in faq_tool_messages(model))
     assert [c.to_dict() for c in citations] == first + second
     assert second[0]["n"] == len(first) + 1
     rows = await stored(session_factory)
-    assert [json.loads(r.content)["items"] for r in rows if r.role == "tool"] == [first, second]
+    assert [r.role for r in rows] == ["user", "assistant"]
     assert await pool_rows(session_factory) == []
 
 
@@ -533,7 +533,7 @@ async def test_tool_error_writes_no_pool_row(session_factory, conversation_id):
     assert checked == []
     assert not [e for e in events if isinstance(e, Citations)]
     assert await pool_rows(session_factory) == []
-    assert len(await stored(session_factory)) == 4
+    assert len(await stored(session_factory)) == 2
 
 
 async def test_refusal_instruction_not_persisted(session_factory, conversation_id):
@@ -548,9 +548,9 @@ async def test_refusal_instruction_not_persisted(session_factory, conversation_i
     assert OFF_TOPIC in follow_up[-1].content
     assert isinstance(follow_up[-2], ToolMessage)
     rows = await stored(session_factory)
-    assert [r.role for r in rows] == ["user", "assistant", "tool", "assistant"]
+    assert [r.role for r in rows] == ["user", "assistant"]
     history = await MessageRepository(session_factory).load_history(conversation_id)
-    assert len(history) == 4
+    assert len(history) == 2
     assert not any(isinstance(m, SystemMessage) for m in history)
 
 
@@ -578,10 +578,9 @@ async def test_earlier_turn_citations_do_not_collide_with_this_turn(session_fact
     await collect(service, conversation_id, "shipping cost?")
     events = await collect(service, conversation_id, "and returns?")
 
+    # ch07: the earlier turn's tool steps are not in the DB history, only its final answer.
+    assert not any(isinstance(m, ToolMessage) for m in model.seen_inputs[2])
     for seen in (model.seen_inputs[2], model.seen_inputs[3]):
-        old_tool = next(m for m in seen if isinstance(m, ToolMessage))
-        old_items = json.loads(old_tool.content)["items"]
-        assert old_items and all("n" not in i and "ref" in i for i in old_items)
         old_answers = [m for m in seen if isinstance(m, AIMessage) and not m.tool_calls]
         assert [m.content for m in old_answers] == ["Shipping is free over $50."]
 
@@ -590,8 +589,6 @@ async def test_earlier_turn_citations_do_not_collide_with_this_turn(session_fact
     assert [i["n"] for i in current] == list(range(1, len(current) + 1))
     assert [c.n for c in events[-1].items] == [i["n"] for i in current]
 
-    # What is stored is unchanged: the history transform is for the model input only.
     rows = await stored(session_factory)
-    first_tool = next(r for r in rows if r.role == "tool")
-    assert all("n" in i for i in json.loads(first_tool.content)["items"])
+    assert [r.role for r in rows] == ["user", "assistant", "user", "assistant"]
     assert any(r.content == "Shipping is free over $50 [2]." for r in rows)

@@ -76,16 +76,14 @@ async def test_message_round_trip_mysql(mysql_session_factory, created_conversat
         ToolMessage(content='{"status": "in transit"}', tool_call_id="call_1"),
         AIMessage(content="It is in transit."),
     ]
-    await messages.append_turn(conversation_id, turn)
+    ids = await messages.append_turn(conversation_id, turn)
 
+    # ch07: only the user message and the final answer are persisted.
+    assert set(ids) == {0, 3}
     history = await messages.load_history(conversation_id)
-    assert [type(m) for m in history] == [HumanMessage, AIMessage, ToolMessage, AIMessage]
+    assert [type(m) for m in history] == [HumanMessage, AIMessage]
     assert history[0].content == "Where is order 1001?"
-    assert history[1].tool_calls[0]["id"] == "call_1"
-    assert history[1].tool_calls[0]["name"] == "query_logistics"
-    assert history[1].tool_calls[0]["args"] == {"order_id": "1001"}
-    assert history[2].tool_call_id == "call_1"
-    assert history[3].content == "It is in transit."
+    assert history[1].content == "It is in transit."
 
 
 async def test_kb_init_db_idempotent(throwaway_ch03_schema_url):
