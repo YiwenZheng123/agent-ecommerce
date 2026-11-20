@@ -84,6 +84,36 @@ async def test_append_turn_skips_tool_steps_and_returns_ids(session_factory):
     assert [(r.id, r.role) for r in rows] == [(ids[0], "user"), (ids[3], "assistant")]
 
 
+async def test_final_answer_row_keeps_text_written_on_tool_call_steps(session_factory):
+    # The agent often writes its reply on the step that calls offer_human_options and closes with a short line;
+    # the user saw all of it (steps joined by the stream's "\n\n" separator), so the stored final answer holds all of it.
+    conversation_id = await ConversationRepository(session_factory).create("alice")
+    repo = MessageRepository(session_factory)
+    turn = [
+        HumanMessage(content="改一下订单 1009 的地址"),
+        AIMessage(content="I'll look up your order first.", tool_calls=[{"id": "a", "name": "query_order", "args": {}, "type": "tool_call"}]),
+        ToolMessage(content='{"ok": true}', tool_call_id="a"),
+        AIMessage(content="", tool_calls=[{"id": "b", "name": "query_logistics", "args": {}, "type": "tool_call"}]),
+        ToolMessage(content='{"ok": true}', tool_call_id="b"),
+        AIMessage(content="Sorry, the address cannot be changed.", tool_calls=[{"id": "c", "name": "offer_human_options", "args": {}, "type": "tool_call"}]),
+        ToolMessage(content='{"ok": true}', tool_call_id="c"),
+        AIMessage(content="You can choose an option below."),
+        HumanMessage(content="next"),
+        AIMessage(content="Plain answer."),
+    ]
+
+    ids = await repo.append_turn(conversation_id, turn)
+
+    assert set(ids) == {0, 7, 8, 9}
+    rows = await repo.load_range(conversation_id, 0, ids[9])
+    assert [(role, content) for _, role, content in rows] == [
+        ("user", "改一下订单 1009 的地址"),
+        ("assistant", "I'll look up your order first.\n\nSorry, the address cannot be changed.\n\nYou can choose an option below."),
+        ("user", "next"),
+        ("assistant", "Plain answer."),
+    ]
+
+
 async def test_load_range_bounds_and_filters_legacy_tool_rows(session_factory):
     conversation_id = await ConversationRepository(session_factory).create("alice")
     repo = MessageRepository(session_factory)

@@ -91,3 +91,11 @@ def test_evidence_references_point_at_materials_message():
         assert "Knowledge evidence message" not in text
     phrase = "the Knowledge evidence section of the materials message after the customer's question"
     assert phrase in system and phrase in refund
+
+
+def test_system_prompt_explains_the_summary_section():
+    from app.prompts.agent import build_agent_prompt
+
+    text = build_agent_prompt("Shop", "Ava").content
+    assert "Earlier conversation summary" in text
+    assert "oldest part of this conversation" in text and "oldest first" in text

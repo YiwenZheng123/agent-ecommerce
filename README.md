@@ -433,6 +433,9 @@ running), each segment with its own `LOG_DIR` and checkpoint file under `.scratc
    Startup logs history 5650 / layer 1 3954 / layer 2 1695. Turn 1 gives an order number and a request; the script keeps
    chatting (at most 40 turns) until `层1 降级`, `summary trigger` and `summary done 第1段` appear, then asks
    「最开始那个订单后来怎么说」 and checks the reply names the order and the request.
+   Non-blocking check (user decision 2026-11-20: "the triggering turn keeps running"): the turn logs graph / context
+   lines between `summary start` and `summary done`, and its `latency_ms` is no higher than the slowest earlier turn
+   without a summary running. Whether the summary finishes before or after the reply does not matter.
 3. `model_ctx` / `history_ctx` excerpts from the segment 2 log.
 
 ### Configuration (chapter 7)

@@ -76,12 +76,23 @@ class MessageRepository:
         {index in `messages`: inserted db id} for the rows written. Touches conversations.updated_at.
         """
         indexed: list[tuple[int, Message]] = []
+        step_texts: list[str] = []  # visible text of this turn's tool-calling steps, since the last user message
         for index, message in enumerate(messages):
             if not _is_transcript(message):
                 if not isinstance(message, (AIMessage, ToolMessage)):
                     raise TypeError(f"Unsupported message type: {type(message).__name__}")
+                if isinstance(message, AIMessage) and message.text.strip():
+                    step_texts.append(message.text.strip())
                 continue
-            indexed.append((index, _to_row(conversation_id, message)))
+            row = _to_row(conversation_id, message)
+            if isinstance(message, HumanMessage):
+                step_texts = []
+            elif step_texts:
+                # The user saw every step's text (the stream joins steps with "\n\n"); the final answer row keeps
+                # all of it, not just the closing step.
+                row.content = "\n\n".join([*step_texts, *([message.text.strip()] if message.text.strip() else [])])
+                step_texts = []
+            indexed.append((index, row))
         extras = [
             LowConfidenceQuestion(
                 conversation_id=conversation_id, raw_question=r.raw_question, source=r.source, reason=r.reason

@@ -96,6 +96,9 @@ def _render_turn(turn: Turn, reply_chars: int, tool_inline_tokens: int) -> list[
             if sum(count_text_tokens(_text(t)) for t in results) <= tool_inline_tokens:
                 out.extend(msgs[i:j])
             else:
+                text = _text(m).strip()
+                if text:  # the visible reply can sit on the tool-calling step: keep it, cut like any reply
+                    out.append(AIMessage(text[:reply_chars] + "…" if len(text) > reply_chars else text))
                 by_id = {t.tool_call_id: t for t in results}
                 for call in m.tool_calls:
                     result = by_id.get(call["id"])

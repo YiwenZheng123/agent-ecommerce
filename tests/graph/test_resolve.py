@@ -201,3 +201,12 @@ async def test_extract_order_accepts_order_id_from_summary():
     }
     out = await extract_order(state)
     assert out["order_id"] == "1003"
+
+
+def test_resolve_prompt_explains_the_earlier_summary_line():
+    from app.prompts.resolve import RESOLVE_PROMPT
+
+    system = RESOLVE_PROMPT.messages[0].prompt.template
+    assert "Earlier summary:" in system
+    assert "oldest part of the conversation" in system and "oldest first" in system
+    assert "first" in system and "earliest" in system  # positional references resolve against the summary

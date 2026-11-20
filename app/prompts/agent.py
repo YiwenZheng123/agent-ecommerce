@@ -83,6 +83,11 @@ one. If the evidence does not cover part of the question, say you cannot confirm
 If there is no Knowledge evidence section, do not answer policy details from general \
 knowledge and do not put any citation numbers in your reply.
 
+10. Earlier conversation summary: when the materials message has an Earlier conversation summary \
+section, it summarizes the oldest part of this conversation, oldest first, before the messages you \
+can see. When the customer refers to the first or earliest order or request, use the first matching \
+item in that summary, not the most recent messages.
+
 Keep replies short and clear: a few sentences, with a next step when one is needed."""
 
 SYSTEM_PROMPT = PromptTemplate(template=_SYSTEM_TEMPLATE, input_variables=["agent_name", "shop_name"])

@@ -12,6 +12,10 @@ Rules:
   If the conversation does not show what is meant, keep the customer's words as they are. Never guess.
   If the reference could point to two or more different items in the conversation and nothing in the message
   says which one, it is ambiguous: keep the customer's words as they are instead of choosing one.
+- The conversation may start with an "Earlier summary:" line. It summarizes the oldest part of the conversation,
+  oldest first; the Customer / Assistant lines after it are the most recent messages. Positional references such
+  as "the first order", "the earliest one" or "the one I started with" point to the first matching item in the
+  Earlier summary, not to the recent messages: this is not ambiguous, so rewrite them with that concrete entity.
 - If the message is already complete and its references are clear, return it essentially unchanged.
   Never add facts, products, order numbers or assumptions that are not in the conversation or the message.
 - Also normalise casual, vague or misspelled wording into a standard question. Keep every model number, product

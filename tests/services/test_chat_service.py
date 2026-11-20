@@ -132,7 +132,8 @@ async def test_preamble_text_kept(session_factory, conversation_id):
     assert events[0] == TextDelta("Let me check. ")
     rows = await stored(session_factory)
     assert [r.role for r in rows] == ["user", "assistant"]
-    assert rows[1].content == "Done"  # the preamble belongs to a tool-calling step, which is not persisted
+    # The tool-calling step is not persisted (ch07 3.3), but its visible preamble is part of the stored answer.
+    assert rows[1].content == "Let me check.\n\nDone"
     assert not rows[1].tool_calls
 
 
@@ -145,7 +146,7 @@ async def test_preamble_separated_from_final_answer(session_factory, conversatio
     deltas = [e.text for e in events if isinstance(e, TextDelta)]
     assert deltas == ["Let me check.", "\n\n", "Done"]
     rows = await stored(session_factory)
-    assert [r.content for r in rows[1:]] == ["Done"]
+    assert [r.content for r in rows[1:]] == ["Let me check.\n\nDone"]
 
 
 async def test_no_separator_without_preamble(session_factory, conversation_id):

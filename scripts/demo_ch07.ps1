@@ -262,24 +262,38 @@ try {
     }
 
     Say ""
-    Say "--- acceptance 4: the summary does not block the triggering turn"
+    # Acceptance 4 (user decision 2026-11-20): the triggering turn keeps running while the summary runs. The order of
+    # "summary done" and the reply does not matter. Rule:
+    #   (a) the turn progressed during the summary: at least one app.graph / app.context line of this conversation is
+    #       logged strictly between "summary start" and "summary done" (or the turn line itself comes after the start);
+    #   (b) the turn was not slowed down by it: its latency_ms is no higher than the slowest turn of this segment that
+    #       had no summary running (i.e. it is not an outlier).
+    Say "--- acceptance 4: the triggering turn keeps running while the summary runs"
     if ($triggerLine -and $doneLine) {
-        $tTrigger = Get-Time $triggerLine
         $tDone = Get-Time $doneLine
-        $startLine = Get-Lines $log2 "summary start conversation=$conv2 " | Select-Object -First 1
-        $turnLine = Get-Lines $log2 "turn conversation=$conv2 " | Where-Object { (Get-Time $_) -ge $tTrigger } | Select-Object -First 1
-        $modelLines = @(Get-Lines $log2 "model_ctx conversation=$conv2 " | Where-Object { (Get-Time $_) -ge $tTrigger -and (Get-Time $_) -lt $tDone })
-        Say "trigger:      $triggerLine"
+        # The start of the run that produced this done line, and the trigger that scheduled it.
+        $startLine = Get-Lines $log2 "summary start conversation=$conv2 " | Where-Object { (Get-Time $_) -le $tDone } | Select-Object -Last 1
+        $tStart = Get-Time $startLine
+        $trigLine = Get-Lines $log2 "$reTrigger .*conversation=$conv2\b" | Where-Object { (Get-Time $_) -le $tStart } | Select-Object -Last 1
+        $turnLine = Get-Lines $log2 "turn conversation=$conv2 " | Where-Object { (Get-Time $_) -ge $tStart } | Select-Object -First 1
+        $during = @(Get-Lines $log2 "INFO app\.(graph|context): .*conversation=$conv2\b" |
+            Where-Object { (Get-Time $_) -gt $tStart -and (Get-Time $_) -lt $tDone -and $_ -notmatch 'summary ' })
+        Say "trigger:      $trigLine"
         Say "start:        $startLine"
-        foreach ($m in $modelLines) { Say "model call:   $(($m -split ' tokens')[0]) ..." }
-        Say "turn done:    $turnLine"
+        foreach ($d in $during) { Say "during:       $(if ($d.Length -gt 160) { $d.Substring(0, 160) + '...' } else { $d })" }
         Say "summary done: $doneLine"
-        $tTurn = if ($turnLine) { Get-Time $turnLine } else { $null }
-        $afterTurn = $tTurn -and ($tDone -gt $tTurn)
-        $concurrent = $modelLines.Count -gt 0
-        Check "seg2 summary non-blocking (done after the triggering turn's reply, or the agent called the model while the summary was still running)" ($afterTurn -or $concurrent) `
-            ("summary done {0} turn line {1}; model calls between trigger and done: {2}" -f $(if ($afterTurn) { "after" } else { "before" }),
-                $(if ($turnLine) { [regex]::Match($turnLine, 'latency_ms=\S+').Value } else { "-" }), $modelLines.Count)
+        Say "turn done:    $(if ($turnLine.Length -gt 120) { $turnLine.Substring(0, 120) + '...' } else { $turnLine }) ... $([regex]::Match($turnLine, 'latency_ms=\S+').Value)"
+        $progressed = $during.Count -gt 0 -or ($turnLine -and (Get-Time $turnLine) -gt $tStart)
+        # Turns of this conversation that finished before any summary started (no summary running).
+        $firstStart = Get-Time (Get-Lines $log2 "summary start conversation=$conv2 " | Select-Object -First 1)
+        $quiet = @(Get-Lines $log2 "turn conversation=$conv2 " | Where-Object { (Get-Time $_) -lt $firstStart } |
+            ForEach-Object { [int][regex]::Match($_, 'latency_ms=(\d+)').Groups[1].Value })
+        $maxQuiet = ($quiet | Measure-Object -Maximum).Maximum
+        $latency = [int][regex]::Match($turnLine, 'latency_ms=(\d+)').Groups[1].Value
+        $summaryMs = [regex]::Match($doneLine, 'latency_ms=(\d+)').Groups[1].Value
+        Say ("turn latency_ms={0}; slowest of the {1} earlier turns without a summary running: {2}; summary latency_ms={3}" -f $latency, $quiet.Count, $maxQuiet, $summaryMs)
+        Check "seg2 triggering turn kept running during the summary ($($during.Count) turn log lines between summary start and done)" $progressed
+        Check "seg2 triggering turn not slowed down (latency_ms $latency <= slowest earlier turn $maxQuiet)" ($quiet.Count -gt 0 -and $latency -le $maxQuiet)
     } else {
         Check "seg2 summary non-blocking" $false "no trigger/done pair to compare"
     }

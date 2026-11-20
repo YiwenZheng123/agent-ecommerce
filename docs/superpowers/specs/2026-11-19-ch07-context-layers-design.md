@@ -268,7 +268,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 ### 10.3 端到端演示（`scripts/demo_ch07.ps1` + `dev-notes/ch07-demo-output.txt`）
 
 1. 默认配置连聊 22 轮（物流 / 订单 / 商品 / 退款混合，带工具调用）：无降级、无摘要、无报错（验收 1、3）。
-2. 演示配置重启，脚本先在第 1–2 轮报订单号和诉求，然后连聊到触发降级 → 摘要 → `summary done 第1段`，再问「最开始那个订单后来怎么说」，答复里出现那个订单号和诉求（验收 2）；对比该轮 `turn` 行时间戳与 `summary done` 时间戳证明不阻塞（验收 4）。
+2. 演示配置重启，脚本先在第 1–2 轮报订单号和诉求，然后连聊到触发降级 → 摘要 → `summary done 第1段`，再问「最开始那个订单后来怎么说」，答复里出现那个订单号和诉求（验收 2）；验收 4 的判定（2026-11-20 用户改为「该轮继续在跑」）：`summary start` 与 `summary done` 之间有该会话的图节点 / 上下文日志行（该轮在摘要期间照常推进），且该轮 `latency_ms` 不高于本段摘要开始前各轮的最大值（没被拖慢）；`summary done` 与该轮回复谁先谁后不再要求。
 3. 摘录 `grep model_ctx` / `grep history_ctx` 片段进 demo 输出。
 4. 浏览器：两个会话来回切、历史回载、接着聊（验收 5），截图进 `dev-notes/ch07-assets/`。
 

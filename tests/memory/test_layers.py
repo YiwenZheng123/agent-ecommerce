@@ -87,6 +87,22 @@ def test_render_layer2_rules():
     assert out[6].content == long60
 
 
+def test_render_layer2_keeps_visible_text_of_a_marker_step():
+    # The reply the user saw can sit on the step that calls a tool; replacing the step by a marker must not drop it.
+    big = json.dumps({"ok": True, "data": "x" * 2000})
+    ai = AIMessage("说" * 70, tool_calls=[{"name": "query_order", "args": {}, "id": "c1"}], id="uuid-1")
+    tm = ToolMessage(big, tool_call_id="c1", name="query_order", id="uuid-t1")
+    turn = Turn(1, 2, [_h(1), ai, tm, _a(2, "closing")])
+    out = render_layer2([turn], reply_chars=60, tool_inline_tokens=80)
+    assert [m.content for m in out[1:]] == [
+        "说" * 60 + "…",
+        out[2].content,
+        "closing",
+    ]
+    assert out[2].content.startswith("[tool query_order → ok")
+    assert not out[1].tool_calls
+
+
 def test_render_layer2_failed_marker():
     big = json.dumps({"ok": False, "error": "e" * 2000})
     turn = Turn(1, 2, [_h(1), *_tool_step("c1", "refund", big, 1), _a(2)])
