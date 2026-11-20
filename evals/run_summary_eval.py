@@ -104,15 +104,15 @@ async def main() -> int:
 
     sem = asyncio.Semaphore(CONCURRENCY)
 
-    async def run(c: dict) -> tuple[str, int | None, str | None]:
+    async def run(c: dict) -> tuple[str, list[tuple[int, int]], str | None]:
         async with sem:
             try:
-                text, before = await summarize_batch(
+                text, rounds = await summarize_batch(
                     summarize, compress, render_dialogue(c["dialogue"]), c["background"], settings.summary_max_chars
                 )
-                return text, before, None
+                return text, rounds, None
             except Exception as exc:  # a failed call counts against length compliance
-                return "", None, type(exc).__name__
+                return "", [], type(exc).__name__
 
     results = await asyncio.gather(*(run(c) for c in cases))
 
@@ -120,7 +120,7 @@ async def main() -> int:
     repeat_cases = fabricated_cases = length_bad = pleasantry_bad = errors = compressed = kept_bad = 0
     rows: list[str] = []
     notes: list[str] = []
-    for c, (out, before, err) in zip(cases, results):
+    for c, (out, rounds, err) in zip(cases, results):
         dialogue = render_dialogue(c["dialogue"])
         source = dialogue + "\n" + "\n".join(c["background"])
         missing = [i for i in c["must_keep"] if not kept(out, i)]
@@ -130,8 +130,8 @@ async def main() -> int:
         rep = background_repeats(out, dialogue, c["background"], all_models)
         repeat_cases += bool(rep)
         len_ok = summary_ok(out, dialogue, settings.summary_max_chars)
-        compressed += before is not None
-        size = f"{before}->{len(out)}" if before is not None else str(len(out))
+        compressed += bool(rounds)
+        size = "->".join([str(rounds[0][0])] + [str(a) for _, a in rounds]) if rounds else str(len(out))
         pl_bad = c["kind"] == "pleasantry" and len(out) > PLEASANTRY_MAX_CHARS
         not_dropped = [d for d in c.get("should_drop", []) if _norm(d) in _norm(out)]
         kept_bad += bool(not_dropped)
@@ -180,7 +180,7 @@ async def main() -> int:
         f"- fabricated cases: {fabricated_cases}/{n}",
         f"- background_repeat cases: {repeat_cases}/{n}",
         f"- length violations: {length_bad}/{n}",
-        f"- compress step used: {compressed}/{n} cases (chars column shows draft->final)",
+        f"- compress step used: {compressed}/{n} cases (chars column shows draft->round1->...->final, up to 3 rounds)",
         "- check limits: fabrication / background_repeat only cover 4+ digit runs and annotated product models; other invented",
         "  facts (short numbers, colours, names, claims) are not detected.",
         f"- pleasantry too long: {pleasantry_bad}",

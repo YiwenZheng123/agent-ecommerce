@@ -182,6 +182,52 @@ async def test_compress_still_too_long_rejected(session_factory, caplog):
     assert (await convs.get_anchors(cid)).summary_upto == 0
 
 
+async def test_compress_rounds_until_fit(session_factory, caplog):
+    calls = []
+    outputs = iter(["二" * 850, "三" * 700, "四" * 100])
+
+    async def fake(dialogue, background):
+        return "一" * 900
+
+    async def compress(draft, max_chars):
+        calls.append(len(draft))
+        return next(outputs)
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=14, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[-1])
+        await _settle(summarizer, cid)
+    assert calls == [900, 850]  # each round compresses the latest draft; stops once it fits
+    assert [s.content for s in await _segments(session_factory, cid)] == ["三" * 700]
+    assert (await convs.get_anchors(cid)).summary_upto == ids[-1]
+    lines = [r.message for r in caplog.records if "summary compress" in r.message]
+    assert len(lines) == 2
+    assert "round=1" in lines[0] and "chars_before=900" in lines[0] and "chars_after=850" in lines[0]
+    assert "round=2" in lines[1] and "chars_before=850" in lines[1] and "chars_after=700" in lines[1]
+    assert not any(ch in line for line in lines for ch in "一二三")
+
+
+async def test_compress_gives_up_after_three_rounds(session_factory, caplog):
+    calls = []
+
+    async def fake(dialogue, background):
+        return "长" * 900
+
+    async def compress(draft, max_chars):
+        calls.append(len(draft))
+        return "长" * 900
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=14, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[-1])
+        await _settle(summarizer, cid)
+    assert calls == [900, 900, 900]
+    assert sum("summary compress" in r.message for r in caplog.records) == 3
+    assert any("summary failed" in r.message and "reason=too_long" in r.message for r in caplog.records)
+    assert await _segments(session_factory, cid) == []
+    assert (await convs.get_anchors(cid)).summary_upto == 0
+
+
 async def test_short_summary_skips_compress(session_factory, caplog):
     calls = []
 

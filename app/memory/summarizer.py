@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 SummarizeFn = Callable[[str, list[str]], Awaitable[str]]
 # (over-long draft, max_chars) -> the compressed draft (one retry; user decision 2026-11-20)
 CompressFn = Callable[[str, int], Awaitable[str]]
+COMPRESS_MAX_ROUNDS = 3
 
 _ROLE_LABEL = {"user": "用户", "assistant": "客服"}
 
@@ -55,13 +56,17 @@ async def summarize_batch(
     dialogue: str,
     background: list[str],
     max_chars: int,
-) -> tuple[str, int | None]:
-    """Summarize one batch; a draft over max_chars is sent back once to compress. Returns (text, chars_before) where
-    chars_before is the draft length when the compress step ran, else None. The caller validates with summary_ok."""
+) -> tuple[str, list[tuple[int, int]]]:
+    """Summarize one batch; while the draft is over max_chars, compress the latest draft again, at most
+    COMPRESS_MAX_ROUNDS times (user decision 2026-11-20: one call only cuts about 20-30%). Returns (text, rounds) with
+    (chars_before, chars_after) per compress round. The caller validates the final text with summary_ok."""
     text = (await summarize(dialogue, background) or "").strip()
-    if compress is None or len(text) <= max_chars:
-        return text, None
-    return (await compress(text, max_chars) or "").strip(), len(text)
+    rounds: list[tuple[int, int]] = []
+    while compress is not None and len(text) > max_chars and len(rounds) < COMPRESS_MAX_ROUNDS:
+        before = len(text)
+        text = (await compress(text, max_chars) or "").strip()
+        rounds.append((before, len(text)))
+    return text, rounds
 
 
 class Summarizer:
@@ -129,15 +134,16 @@ class Summarizer:
                 return
             background = await self._summaries.recent(conversation_id, self._inject_segments)
             dialogue = "\n".join(f"{_ROLE_LABEL.get(role, role)}：{content}" for _, role, content in rows)
-            text, chars_before = await summarize_batch(
+            text, rounds = await summarize_batch(
                 self._summarize, self._compress, dialogue, background, self._max_chars
             )
-            if chars_before is not None:
+            for k, (before, after) in enumerate(rounds, start=1):
                 logger.info(
-                    "summary compress conversation=%s chars_before=%d chars_after=%d",
+                    "summary compress conversation=%s round=%d chars_before=%d chars_after=%d",
                     conversation_id,
-                    chars_before,
-                    len(text),
+                    k,
+                    before,
+                    after,
                 )
             if not summary_ok(text, dialogue, self._max_chars):
                 logger.warning(
