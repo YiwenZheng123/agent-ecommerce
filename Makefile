@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -42,6 +42,7 @@ help:
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
 	@echo make demo-ch06     - run the ch06 end-to-end demo (server must be running; optional SERVER_LOG=path to show turn log lines)
+	@echo make demo-ch07     - run the ch07 context-layers demo (starts its own servers on DEMO_PORT=8017; writes dev-notes/ch07-demo-output.txt; costs API calls)
 
 dev:
 	uv run uvicorn app.main:app --reload --port $(PORT)
@@ -152,3 +153,7 @@ kb-rebuild:
 
 demo-ch06:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch06.ps1 $(if $(SERVER_LOG),-ServerLog $(SERVER_LOG),)
+
+# Starts and stops its own servers on DEMO_PORT (default 8017), so a dev server on 8000 can keep running.
+demo-ch07:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch07.ps1 -Port $(or $(DEMO_PORT),8017) -OutFile dev-notes/ch07-demo-output.txt

@@ -269,7 +269,7 @@ cases (A/B/C/E); D refusal covers the 30 out-of-KB cases. The confidence gate ap
 | `KB_DENSE_TOP_K` / `KB_SPARSE_TOP_K` | `50` / `50` | Candidates from the dense and the BM25 route. |
 | `KB_RRF_K` | `60` | RRF constant. |
 | `KB_FUSION_TOP_K` | `50` | Candidates kept after fusion and sent to the reranker. |
-| `KB_RERANK_TOP_K` | `10` | Evidence items after reranking. |
+| `RERANK_TOP_K` | `10` | Evidence items after reranking (renamed in chapter 7; the old name `KB_RERANK_TOP_K` still works). |
 | `KB_RERANK_MIN_SCORE` | `0.05` | Confidence gate on the top-1 rerank score (0-1), calibrated by `make eval-rag` (2026-11-16 sweep): the gate blocks 76.7% of out-of-KB (D) questions with 2.5% false refusals; the rest of D is caught by the self-check. |
 | `RERANKER_MODEL_NAME` / `RERANKER_MODEL_DIR` | `BAAI/bge-reranker-v2-m3` / `F:/models/bge-reranker-v2-m3` | Reranker (fp16 on `cuda:0`, loaded in the API process; with `KB_PRELOAD=true` at startup). |
 | `KB_SYNONYMS_FILE` | `data/kb/synonyms.json` | Synonym groups for BM25 query expansion. |
@@ -317,7 +317,7 @@ user message
                                   weak   -> fallback_reply (fixed refusal + options human/ticket, low-confidence row)
        business   (logistics, order, after_sales, unknown)
          -> agent_llm <-> agent_tools   ReAct loop: query_order, query_logistics, query_product, offer_human_options
-                                        stops on an answer, AGENT_MAX_STEPS or AGENT_TOKEN_BUDGET
+                                        stops on an answer, MAX_AGENT_STEPS or AGENT_TOKEN_BUDGET
        complaint  -> complaint_reply   (fixed apology + options human/ticket; no ticket is created)
        chitchat   -> chitchat_reply    (fixed greeting, no LLM call after classification)
   -> log_turn                     (persists the turn, emits citations / options, logs one "turn ..." line)
@@ -331,7 +331,7 @@ tickets: POST /api/conversations/{id}/tickets, only when the user clicks "ticket
 | Exit | Intents | What runs | LLM calls after classification | Stream |
 | --- | --- | --- | --- | --- |
 | knowledge | `product_inquiry`, `refund_return` | forced retrieval, confidence gate, then the agent answers from the evidence (or the fixed fallback when the gate is weak) | 1 (0 on fallback) | deltas, `citations` (or `options` on fallback) |
-| business | `logistics`, `order`, `after_sales`, `unknown` | ReAct agent with the order / logistics / product tools, multi-step | 1 per step, up to `AGENT_MAX_STEPS` | `tool` running/done, deltas, `options` if the agent offers a human |
+| business | `logistics`, `order`, `after_sales`, `unknown` | ReAct agent with the order / logistics / product tools, multi-step | 1 per step, up to `MAX_AGENT_STEPS` | `tool` running/done, deltas, `options` if the agent offers a human |
 | complaint | `complaint` | fixed apology | 0 | one delta, `options` `["human","ticket"]` |
 | chitchat | `chitchat` | fixed greeting | 0 | one delta |
 
@@ -356,7 +356,7 @@ tickets: POST /api/conversations/{id}/tickets, only when the user clicks "ticket
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `CHECKPOINT_DB_PATH` | `data/checkpoints.sqlite` | SQLite file of the LangGraph checkpointer (created on startup). |
-| `AGENT_MAX_STEPS` | `5` | Maximum agent LLM calls in one turn; the last allowed step must answer without tools (`stop_reason=max_steps`). |
+| `MAX_AGENT_STEPS` | `5` | Maximum agent LLM calls in one turn; the last allowed step must answer without tools (`stop_reason=max_steps`). Renamed in chapter 7; the old name `AGENT_MAX_STEPS` still works. |
 | `AGENT_TOKEN_BUDGET` | `8000` | Token budget of the agent in one turn; once spent the next step must answer (`stop_reason=token_budget`). |
 | `INTENT_TIMEOUT_SECONDS` | `8` | Timeout of the intent-classification call; on timeout or any failure the intent is `unknown` (business exit). |
 
@@ -392,6 +392,63 @@ Captured output with the matching server log lines: `dev-notes/ch05-demo-output.
   same conversation can interleave.
 - Checkpoints are never pruned (each super-step stores the full `messages` list, so `data/checkpoints.sqlite` grows with
   conversation length) and the per-conversation lock dict is never evicted (single-process app).
+
+## Chapter 7: three-layer conversation context
+
+Each turn the `prepare_context` node splits the conversation into layer 1 (recent turns, raw), layer 2 (older turns,
+rule-truncated: user text kept, replies cut to 60 chars, large tool results reduced to one line) and layer 3 (summary
+segments written in the background into `conversation_summaries`). The token budget is derived from
+`MODEL_CONTEXT_WINDOW` at startup (`budget self-check ...` log line). When layer 1 is over budget its oldest whole turns
+move to layer 2 (`层1 降级 ...`); when layer 2 is over budget a summary is scheduled without blocking the reply
+(`summary trigger / start / done / failed ...`). The chat page has a conversation sidebar
+(`GET /api/conversations`, `GET /api/conversations/{id}/messages`).
+
+### Upgrade (from a chapter 6 setup)
+
+```powershell
+make db-migrate-ch07   # adds summary / summary_upto_msg_id / layer1_from_msg_id to conversations and creates conversation_summaries (idempotent)
+make ctx-reset         # deletes data/checkpoints.sqlite*: chapter 6 checkpoints are incompatible, run once with the server stopped
+```
+
+### Logs
+
+`log/app.log` (rotating, 10 MB x 5; directory from `LOG_DIR`). Two lines contain user text on purpose: `history_ctx`
+(every turn, the layered view) and `model_ctx` (before every agent model call, what is sent to the model), both on the
+`app.context` logger. `Select-String model_ctx log/app.log` / `Select-String history_ctx log/app.log` find them.
+
+### Demo (chapter 7)
+
+`make demo-ch07` starts and stops its own servers on `DEMO_PORT` (default 8017, so a dev server on 8000 can keep
+running), each segment with its own `LOG_DIR` and checkpoint file under `.scratch/ch07-demo/`, and writes
+`dev-notes/ch07-demo-output.txt`. Turns are in `scripts/payloads/ch07_turns.json`. Costs API calls (about 60 turns).
+
+1. Default config: 22 turns in one conversation, no layer-1 demotion, no summary, no error event.
+2. Small demo window, which makes the cascade visible within a few dozen turns:
+
+   ```text
+   MODEL_CONTEXT_WINDOW=18000 MAX_OUTPUT_TOKENS=2000 MAX_USER_INPUT_TOKENS=2000
+   MAX_AGENT_STEPS=3 TOOL_RESULT_MAX_TOKENS=1200 RERANK_TOP_K=5
+   ```
+
+   Startup logs history 5650 / layer 1 3954 / layer 2 1695. Turn 1 gives an order number and a request; the script keeps
+   chatting (at most 40 turns) until `层1 降级`, `summary trigger` and `summary done 第1段` appear, then asks
+   「最开始那个订单后来怎么说」 and checks the reply names the order and the request.
+3. `model_ctx` / `history_ctx` excerpts from the segment 2 log.
+
+### Configuration (chapter 7)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MODEL_CONTEXT_WINDOW` | `64000` | Model context window the budget is derived from. |
+| `MAX_OUTPUT_TOKENS` / `MAX_USER_INPUT_TOKENS` | `2000` / `2000` | Output reserve per call (`max_tokens`) and input cap (longer messages get 422). |
+| `TOOL_RESULT_MAX_TOKENS` | `1200` | Peak size of one tool result in the per-turn peak. |
+| `HISTORY_TARGET_TURNS` | `20` | Turns the history window aims to hold. |
+| `MAX_AGENT_STEPS` / `RERANK_TOP_K` | `5` / `10` | New names of `AGENT_MAX_STEPS` / `KB_RERANK_TOP_K` (the old names still work). |
+| `SUMMARY_MAX_CHARS` / `SUMMARY_TIMEOUT_SECONDS` | `200` / `20` | A summary longer than this (or than its input) is rejected (`summary failed reason=too_long`). |
+| `TOKEN_CHARS_PER_TOKEN` | `3.0` | Divisor of the single token estimate (`app/memory/tokens.py`), calibrated by `make eval-tokens`. |
+| `LOG_DIR` | `log` | Directory of `app.log`. |
+
+`HISTORY_TOKEN_BUDGET` is deprecated (a WARNING at startup if set).
 
 ## Run
 
