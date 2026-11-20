@@ -16,9 +16,16 @@ logger = logging.getLogger(__name__)
 
 # (this batch's dialogue text, older segments as background) -> the new segment
 SummarizeFn = Callable[[str, list[str]], Awaitable[str]]
-# (over-long draft, max_chars) -> the compressed draft (one retry; user decision 2026-11-20)
+# (over-long draft, target_chars) -> the compressed draft (user decisions 2026-11-20)
 CompressFn = Callable[[str, int], Awaitable[str]]
 COMPRESS_MAX_ROUNDS = 3
+# The compress step is asked for 60% of max_chars: aimed at the limit itself, the model returns a draft that is only
+# slightly over it unchanged. Acceptance is still len(text) <= max_chars.
+COMPRESS_TARGET_RATIO = 0.6
+
+
+def compress_target(max_chars: int) -> int:
+    return int(max_chars * COMPRESS_TARGET_RATIO)
 
 _ROLE_LABEL = {"user": "用户", "assistant": "客服"}
 
@@ -38,8 +45,8 @@ def build_summarize_fn(model: BaseChatModel, timeout: float, max_chars: int) -> 
 
 
 def build_compress_fn(model: BaseChatModel, timeout: float) -> CompressFn:
-    async def compress(draft: str, max_chars: int) -> str:
-        reply = await asyncio.wait_for(model.ainvoke(build_compress_messages(draft, max_chars)), timeout=timeout)
+    async def compress(draft: str, target_chars: int) -> str:
+        reply = await asyncio.wait_for(model.ainvoke(build_compress_messages(draft, target_chars)), timeout=timeout)
         return _text(reply.content)
 
     return compress
@@ -64,7 +71,7 @@ async def summarize_batch(
     rounds: list[tuple[int, int]] = []
     while compress is not None and len(text) > max_chars and len(rounds) < COMPRESS_MAX_ROUNDS:
         before = len(text)
-        text = (await compress(text, max_chars) or "").strip()
+        text = (await compress(text, compress_target(max_chars)) or "").strip()
         rounds.append((before, len(text)))
     return text, rounds
 
@@ -139,9 +146,10 @@ class Summarizer:
             )
             for k, (before, after) in enumerate(rounds, start=1):
                 logger.info(
-                    "summary compress conversation=%s round=%d chars_before=%d chars_after=%d",
+                    "summary compress conversation=%s round=%d target=%d chars_before=%d chars_after=%d",
                     conversation_id,
                     k,
+                    compress_target(self._max_chars),
                     before,
                     after,
                 )

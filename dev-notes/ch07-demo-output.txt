@@ -3,406 +3,281 @@ make db-migrate-ch07 run twice on the live MySQL (second run clean, the DDL is i
 Each segment below starts its own server on port 8017 with LOG_DIR and CHECKPOINT_DB_PATH under .scratch/ch07-demo/<segment>.
 
 === ch07-1) Default config: 22 turns in one conversation -> no layer-1 demotion, no summary, no error event (acceptance 1, 3) ===
-    log> 2026-11-20 16:01:23,239 WARNING app.memory.budget: budget self-check: system prompt + tools measured 2796 tokens vs SYSTEM_PROMPT_TOKENS_EST 1200 (133% off)
-    log> 2026-11-20 16:01:23,240 INFO app.memory.budget: budget self-check window=64000 fixed=8750 turn_peak=8000 available=47250 steady=80000 history=47250 layer1=33075 layer2=14175
---- turn 1 (4s, tools=query_logistics)
+    log> 2026-11-20 16:52:09,851 WARNING app.memory.budget: budget self-check: system prompt + tools measured 2796 tokens vs SYSTEM_PROMPT_TOKENS_EST 1200 (133% off)
+    log> 2026-11-20 16:52:09,852 INFO app.memory.budget: budget self-check window=64000 fixed=8750 turn_peak=8000 available=47250 steady=80000 history=47250 layer1=33075 layer2=14175
+--- turn 1 (4.3s, tools=query_logistics)
     user: 订单 1001 的物流到哪了？我买的是 Wireless Mouse M3，下周要出差，想知道这周能不能送到，如果送不到我得改一下收货安排。
-    bot:  订单 1001 的包裹目前正在运输中，承运商是 YTO Express，运单号为 YT467911927936。最新物流信息显示，2026-10-31 10:52 包裹已到达杭州中转枢纽。 我无法确认它能否在本周送达，也无法承诺具体送达日期。建议您留意物流更新，并据此安排收货。如果您需要，我可以帮您查询其他信息。
-    log> 2026-11-20 16:01:39,426 INFO app.graph: turn conversation=900144 intent=logistics confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=4312 stop_reason=answered tools=query_logistics options= latency_ms=3780
---- turn 2 (3.5s, tools=query_logistics)
+    bot:  订单 1001 的包裹目前仍在运输中，由 YTO Express 承运，运单号为 YT467911927936。最新物流更新显示，包裹已于 10 月 31 日 10:52 到达杭州中转枢纽。 我无法确认它能否在本周送达，也无法承诺具体的送达日期。如果送达时间对您很重要，建议您提前安排收货。您希望我帮您做其他事情吗？
+    log> 2026-11-20 16:52:24,412 INFO app.graph: turn conversation=900146 intent=logistics confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=4316 stop_reason=answered tools=query_logistics options= latency_ms=4110
+--- turn 2 (3.7s, tools=query_order,query_logistics)
     user: 帮我查一下订单 1006 的状态，里面是一件 Classic Cotton T-Shirt，我记得下单好几天了，一直没看到派送的通知，是不是卡在哪个中转站了？
-    bot:  订单 1006 目前状态是运输中，承运商为 SF Express，运单号 JD417342849824。最新物流记录显示，2026-10-03 17:00 包裹已到达武汉中转枢纽，之后暂无新的更新。 我无法确认它是否卡在中转站，也无法承诺送达时间。如果您希望有人跟进这个包裹，我可以为您提供人工客服或工单选项。
-    log> 2026-11-20 16:01:43,005 INFO app.graph: turn conversation=900144 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=4996 stop_reason=answered tools=query_logistics options= latency_ms=3436
---- turn 3 (1.9s, paused)
+    bot:  订单 1006 包含 2 件 Classic Cotton T-Shirt，总金额为 847.16，下单时间为 10 月 1 日，目前状态为运输中。 物流信息显示，包裹由 SF Express 承运，运单号为 JD417342849824。最新一条更新是 10 月 3 日 17:00 到达武汉中转枢纽，之后没有新的记录...
+    log> 2026-11-20 16:52:28,227 INFO app.graph: turn conversation=900146 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=5238 stop_reason=answered tools=query_order,query_logistics options= latency_ms=3719
+--- turn 3 (7.5s, tools=record_refund_verdict)
     user: 你们的退货政策是怎样的？比如衣服拆了吊牌但是没穿过，还在 30 天以内，能不能退？运费是谁出？需要原包装吗？
-    bot:  
---- turn 4 (3.6s, tools=query_logistics)
+    bot:  很抱歉，这件衣服目前不符合退货条件。 - 退货要求商品未使用，并且保留原包装，所有配件、说明书和吊牌齐全；吊牌已拆除就不符合这一条件 [7]。 - 30 天退货期从快递标记“已送达”当天开始计算，而不是从下单日算起；订单 1006 目前仍在运输中，尚未送达 [8]。 关于运费：只有在商品损坏、有缺陷或发错货的情况下，退...
+    log> 2026-11-20 16:52:35,721 INFO app.graph: turn conversation=900146 intent=refund_return confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.6142 order_lookup=found queries=3 verdict=not_eligible agent_steps=2 agent_tokens=8449 stop_reason=answered tools=record_refund_verdict options=human,ticket latency_ms=7406
+--- turn 4 (3.7s, tools=query_logistics)
     user: 订单 1004 是 The Pragmatic Programmer，显示已签收，能告诉我是哪天签收的吗？当时是在哪个城市派送的？我这边周末可能不在家，担心被别人代收了。
-    bot:  订单 1004 的物流显示已签收：签收时间为 2026-10-26 00:22，派送城市是上海，承运商为 ZTO Express，运单号 JD838380007535，记录显示由收件人签收。 如果您担心是他人代收，建议您先向家人或邻居确认。需要我为您提供人工客服或工单选项来进一步核实吗？
-    log> 2026-11-20 16:01:48,546 INFO app.graph: turn conversation=900144 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=5727 stop_reason=answered tools=query_logistics options= latency_ms=3515
---- turn 5 (4.8s, tools=query_product)
+    bot:  订单 1004 由 ZTO Express 承运，运单号为 JD838380007535，状态为已签收。 - 签收时间：2026 年 10 月 26 日 00:22 - 派送城市：上海 - 物流记录显示“Delivered. Signed for by recipient.”，即由收件人签收。 物流记录中没有显示代收人...
+    log> 2026-11-20 16:52:39,438 INFO app.graph: turn conversation=900146 intent=logistics confidence=0.92 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=6734 stop_reason=answered tools=query_logistics options= latency_ms=3640
+--- turn 5 (4.5s, tools=query_product)
     user: Noise-Cancelling Headphones 这款耳机现在还有货吗？价格多少？降噪效果怎么样，适合在地铁上用吗？续航大概多久？
-    bot:  Noise-Cancelling Headphones 目前有货，库存 94 件，价格为 496.84。产品描述显示它是头戴式耳机，续航约 30 小时。 关于降噪效果和是否适合在地铁上使用，我这边没有更具体的参数可以确认。一般来说，头戴式主动降噪耳机对地铁这类持续低频噪音效果较好，但实际表现会因型号和个人感受不同。如果...
-    log> 2026-11-20 16:01:53,327 INFO app.graph: turn conversation=900144 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=6381 stop_reason=answered tools=query_product options= latency_ms=4703
---- turn 6 (4s, tools=query_order)
+    bot:  Noise-Cancelling Headphones（商品编号 P010）目前有货，库存为 94 件，价格为 496.84。 商品描述显示，这是一款头戴式耳机，续航约 30 小时。关于降噪效果的具体表现，以及它在地铁等嘈杂环境中是否适用，商品信息中没有说明，因此我无法确认。一般来说，头戴式耳机的耳罩能提供一定的物理隔...
+    log> 2026-11-20 16:52:43,929 INFO app.graph: turn conversation=900146 intent=order confidence=0.72 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=7431 stop_reason=answered tools=query_product options= latency_ms=4437
+--- turn 6 (3.5s, tools=query_order)
     user: 订单 1003 里有 Bamboo Storage Box、Classic Cotton T-Shirt 和 Adjustable Dumbbell Set，帮我确认一下这单的总金额和每件商品的数量，我要对一下账。
-    bot:  订单 1003 的详情如下（状态：已签收，下单时间 2026-10-13）： - Bamboo Storage Box：2 件，单价 197.95 - Classic Cotton T-Shirt：3 件，单价 423.58 - Adjustable Dumbbell Set：2 件，单价 212.2 订单总金额为 2...
-    log> 2026-11-20 16:01:57,349 INFO app.graph: turn conversation=900144 intent=order confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=7025 stop_reason=answered tools=query_order options= latency_ms=3968
---- turn 7 (6s)
+    bot:  订单 1003 的明细如下，状态为已签收： - Bamboo Storage Box：2 件，单价 197.95 - Classic Cotton T-Shirt：3 件，单价 423.58 - Adjustable Dumbbell Set：2 件，单价 212.20 订单总金额为 2091.04。如果您需要核对其他...
+    log> 2026-11-20 16:52:47,408 INFO app.graph: turn conversation=900146 intent=order confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=8076 stop_reason=answered tools=query_order options= latency_ms=3406
+--- turn 7 (3.6s)
     user: 运费怎么算？我这次想买两件衣服加一个台灯，总价大概 45 美元，能不能免运费？标准快递和加急快递分别多久能到？
-    bot:  标准配送费用为 4.99 USD，订单满 50 USD 可享标准配送免运费 [2]。您这单约 45 USD，因此未达到免运费门槛 [1]。 时效方面：标准配送需 3 至 5 个工作日，加急配送需 1 至 2 个工作日 [10]。国际订单使用标准国际配送，需 7 至 14 个工作日，运费在结账时显示 [1]。 如果您想凑...
-    log> 2026-11-20 16:02:03,363 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.92 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8688 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=4549 stop_reason=answered tools= options= latency_ms=5952
---- turn 8 (4s, tools=query_order)
+    bot:  标准配送费用为 4.99 美元，订单满 50 美元可享受免费标准配送 [1][2]。您这单约 45 美元，因此未达到免运费门槛 [2]。 时效方面：标准配送需 3 到 5 个工作日，加急配送需 1 到 2 个工作日 [1][10]。国际订单使用标准国际配送，需 7 到 14 个工作日，运费在结账时显示 [1][5]。 ...
+    log> 2026-11-20 16:52:51,021 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.92 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8453 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=5082 stop_reason=answered tools= options= latency_ms=3530
+--- turn 8 (4.7s, tools=query_order,query_logistics)
     user: 订单 1007 还是已付款状态，里面有 Webcam HD 1080p、Ceramic Coffee Mug Set 和 T 恤，什么时候能发货？发货以后会不会有短信通知？大概几天能到？
-    bot:  订单 1007 目前状态为已付款，包含 Webcam HD 1080p 3 件、Ceramic Coffee Mug Set 1 件和 Classic Cotton T-Shirt 3 件，总金额 1625.88。 关于具体发货时间，我这边没有可确认的信息，也无法承诺发货日期。发货后是否会发送短信通知，我同样无法确认。...
-    log> 2026-11-20 16:02:07,438 INFO app.graph: turn conversation=900144 intent=logistics confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=8120 stop_reason=answered tools=query_order options= latency_ms=4000
---- turn 9 (2s)
+    bot:  订单 1007 目前状态为已付款，尚未发货，因此还没有物流记录。订单包含 Webcam HD 1080p 3 件、Ceramic Coffee Mug Set 1 件、Classic Cotton T-Shirt 3 件，总金额为 1625.88。 我无法确认具体发货时间，也无法承诺送达日期。发货后是否会发送短信通知，...
+    log> 2026-11-20 16:52:55,713 INFO app.graph: turn conversation=900146 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=9259 stop_reason=answered tools=query_order,query_logistics options= latency_ms=4625
+--- turn 9 (1.8s)
     user: LED Desk Lamp 这款台灯有几档亮度？能不能调色温？我想放在书桌上晚上看书用，现在有库存吗，价格是多少？
     bot:  Sorry, I couldn't find reliable information to answer that, so I'd rather not guess. You can rephrase your question, or talk to a human agent or create a ticket...
-    log> 2026-11-20 16:02:09,506 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>fallback_reply>log_turn gate=weak top_score=0.0001 order_lookup=None queries=0 verdict=- agent_steps=0 agent_tokens=0 stop_reason=None tools= options=human,ticket latency_ms=2000
---- turn 10 (4.7s, tools=query_logistics)
+    log> 2026-11-20 16:52:57,570 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>fallback_reply>log_turn gate=weak top_score=0.0001 order_lookup=None queries=0 verdict=- agent_steps=0 agent_tokens=0 stop_reason=None tools= options=human,ticket latency_ms=1795
+--- turn 10 (4.5s, tools=query_logistics)
     user: 订单 1004 是 The Pragmatic Programmer，已经签收了，我想再确认一下签收时间和收件城市，家里人说没看到包裹。
-    bot:  I understand your concern — it's worrying when a parcel shows as delivered but nobody at home saw it. For order 1004 (The Pragmatic Programmer), the tracking sh...
-    log> 2026-11-20 16:02:14,251 INFO app.graph: turn conversation=900144 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=9034 stop_reason=answered tools=query_logistics options= latency_ms=4703
---- turn 11 (5.9s, tools=record_refund_verdict)
+    bot:  订单 1004 的物流记录显示： - 签收时间：2026 年 10 月 26 日 00:22 - 派送城市：上海 - 承运商：ZTO Express，运单号 JD838380007535 - 记录内容为“Delivered. Signed for by recipient.”，即由收件人签收 物流记录中没有显示签收人姓...
+    log> 2026-11-20 16:53:02,037 INFO app.graph: turn conversation=900146 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=10238 stop_reason=answered tools=query_logistics options= latency_ms=4406
+--- turn 11 (6.1s, tools=record_refund_verdict)
     user: 订单 1002 显示已取消，里面有防晒霜、T 恤和降噪耳机，钱什么时候退回来？退到原来的支付方式吗？一般要几个工作日？
-    bot:  订单 1002 已取消，包含 Mineral Sunscreen SPF 50 1 件、Classic Cotton T-Shirt 2 件和 Noise-Cancelling Headphones 2 件，总金额 2128.63。 退款会退回原支付方式，在我们收到退回商品后的 5 至 7 个工作日内发出 [1][2]...
-    log> 2026-11-20 16:02:20,206 INFO app.graph: turn conversation=900144 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.9775 order_lookup=found queries=3 verdict=not_applicable agent_steps=2 agent_tokens=12290 stop_reason=answered tools=record_refund_verdict options= latency_ms=5889
---- turn 12 (3.8s)
+    bot:  订单 1002 已取消，包含 Mineral Sunscreen SPF 50 1 件、Classic Cotton T-Shirt 2 件、Noise-Cancelling Headphones 2 件，总金额 2128.63。 退款会退回到原来的支付方式 [1][10]。退款会在我们收到退回的商品后 5 到 7 个...
+    log> 2026-11-20 16:53:08,141 INFO app.graph: turn conversation=900146 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.9730 order_lookup=found queries=3 verdict=not_applicable agent_steps=2 agent_tokens=13504 stop_reason=answered tools=record_refund_verdict options= latency_ms=6015
+--- turn 12 (2.8s)
     user: 你们支持哪些付款方式？能用 PayPal 或者 Apple Pay 吗？如果用信用卡付款，开发票的话从哪里下载？
-    bot:  我们支持 Visa、Mastercard、American Express、PayPal 和 Apple Pay [1]。 用信用卡付款后，发票会随订单确认邮件发送，您也可以在账户的订单详情页下载副本 [2][10]。
-    log> 2026-11-20 16:02:23,998 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9862 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=5664 stop_reason=answered tools= options= latency_ms=3718
---- turn 13 (4.2s, tools=query_product)
+    bot:  我们支持 Visa、Mastercard、American Express、PayPal 和 Apple Pay [1]。 发票方面：订单确认邮件中会附上发票，您也可以从账户中的订单详情页下载副本 [2][10]。
+    log> 2026-11-20 16:53:11,019 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9465 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6331 stop_reason=answered tools= options= latency_ms=2780
+--- turn 13 (4.1s, tools=query_product)
     user: Adjustable Dumbbell Set 这套哑铃最重能调到多少公斤？换重量方便吗？有没有现货？我想买两套送朋友。
-    bot:  Adjustable Dumbbell Set 每只哑铃可在 2 kg 到 20 kg 之间调节，一套包含一对哑铃 [1][10]。目前有货，库存 169 套，价格 212.2，买两套送朋友没有问题。 关于换重量是否方便，我这边没有具体说明可以确认，一般这类产品通过旋钮或插销调节，实际操作手感建议以实物为准。需要我帮您...
-    log> 2026-11-20 16:02:28,234 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9974 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=11603 stop_reason=answered tools=query_product options= latency_ms=4155
---- turn 14 (4.6s, tools=query_order,query_product,query_product)
+    bot:  Adjustable Dumbbell Set 是一对哑铃，每只可在 2 公斤到 20 公斤之间调节 [1][10]。目前有货，库存 169 套，单价 212.20。 关于换重量是否方便，商品信息里没有说明，我无法确认。您想买两套送朋友的话，可以直接下单；需要我帮您确认其他信息吗？
+    log> 2026-11-20 16:53:15,171 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9980 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=12803 stop_reason=answered tools=query_product options= latency_ms=4077
+--- turn 14 (6.2s, tools=query_order,query_product,query_product)
     user: 订单 1008 已取消了，里面是 LED Desk Lamp 和 Wireless Mouse M3，我想重新下单这两样，现在价格和下单时一样吗？还有库存吗？
-    bot:  两件商品目前的价格与订单 1008 下单时一致，并且都有库存： - LED Desk Lamp：单价 32.23（原订单 3 件，单价相同），库存 32 件 - Wireless Mouse M3：单价 482.81（原订单 1 件，单价相同），库存 133 件 需要我帮您重新下单吗？
-    log> 2026-11-20 16:02:32,855 INFO app.graph: turn conversation=900144 intent=order confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=11194 stop_reason=answered tools=query_order,query_product,query_product options= latency_ms=4530
---- turn 15 (3.6s)
+    bot:  订单 1008 已取消，当时包含 LED Desk Lamp 3 件，单价 32.23；Wireless Mouse M3 1 件，单价 482.81。 当前价格与下单时一致： - LED Desk Lamp：32.23，有货，库存 32 件 - Wireless Mouse M3：482.81，有货，库存 133 件...
+    log> 2026-11-20 16:53:21,422 INFO app.graph: turn conversation=900146 intent=order confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=12432 stop_reason=answered tools=query_order,query_product,query_product options= latency_ms=6171
+--- turn 15 (3.4s)
     user: 电子产品的保修是多久？如果鼠标用了三个月滚轮坏了，算不算在保修范围里？需要我提供什么凭证？
-    bot:  Wireless Mouse M3 享有 12 个月有限保修 [1]。电子产品的保修期为 12 个月，覆盖制造缺陷，意外损坏、液体损坏和正常磨损不在保修范围内 [9][10]。 您使用三个月后滚轮损坏，仍在 12 个月保修期内；是否属于保修范围，取决于这是否属于制造缺陷，我无法在此确认 [9]。 申请保修时，请提供订单...
-    log> 2026-11-20 16:02:36,455 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.85 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9272 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6442 stop_reason=answered tools= options= latency_ms=3531
---- turn 16 (4.4s, tools=query_order)
+    bot:  电子产品的保修期为 12 个月有限保修，覆盖制造缺陷；意外损坏、液体损坏和正常磨损不在保修范围内 [9][10]。Wireless Mouse M3 同样享有 12 个月有限保修 [1]。 使用三个月后滚轮损坏，仍在 12 个月保修期内；但能否保修，要看损坏是否属于制造缺陷，这需要由人工审核确认，我无法在此判断 [9]...
+    log> 2026-11-20 16:53:24,858 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.80 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9350 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7076 stop_reason=answered tools= options= latency_ms=3344
+--- turn 16 (3.6s, tools=query_order)
     user: 订单 1010 也是取消状态，是 The Pragmatic Programmer，我想知道当时为什么被取消了，是库存问题还是付款没成功？
-    bot:  订单 1010 确实已取消，包含 The Pragmatic Programmer 1 件，金额 407.8，下单时间为 2026-10-14。 不过系统里只显示取消状态，没有记录取消原因，因此我无法确认是库存问题还是付款失败。这需要人工同事进一步核查，我可以为您提供人工客服或工单选项。
-    log> 2026-11-20 16:02:40,865 INFO app.graph: turn conversation=900144 intent=order confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=12168 stop_reason=answered tools=query_order options= latency_ms=4327
---- turn 17 (3.5s)
+    bot:  订单 1010 确实已取消，包含 The Pragmatic Programmer 1 件，金额 407.80，下单时间为 2026 年 10 月 14 日。 不过，订单记录里只显示“已取消”状态，没有说明取消原因，因此我无法确认是库存问题还是付款未成功。如果您需要查明原因，我可以为您提供人工客服或工单选项，请他们进一...
+    log> 2026-11-20 16:53:28,480 INFO app.graph: turn conversation=900146 intent=order confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=13453 stop_reason=answered tools=query_order options= latency_ms=3515
+--- turn 17 (3.2s)
     user: Webcam HD 1080p 这个摄像头支持 Mac 吗？需不需要装驱动？自带麦克风吗？视频会议用效果怎么样？
-    bot:  Webcam HD 1080p 是即插即用的摄像头，自带麦克风，无需安装驱动 [1]。它也享有 12 个月有限保修 [1]。 关于是否支持 Mac 以及视频会议的实际效果，现有资料没有说明，我无法确认这两点。一般来说，即插即用的 USB 摄像头在 macOS 上通常可直接使用，但建议您以实物兼容性为准。
-    log> 2026-11-20 16:02:44,391 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9895 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7027 stop_reason=answered tools= options= latency_ms=3436
---- turn 18 (5.7s, tools=record_refund_verdict)
+    bot:  Webcam HD 1080p 是即插即用型摄像头，内置麦克风，无需安装驱动 [1]。它享有 12 个月有限保修 [1]。 关于是否支持 Mac 以及视频会议的实际效果，现有资料没有说明，我无法确认。一般来说，即插即用的 USB 摄像头在 Mac 上通常无需额外驱动即可使用，但建议您下单前先确认兼容性。需要我帮您查一下...
+    log> 2026-11-20 16:53:31,675 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9895 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7693 stop_reason=answered tools= options= latency_ms=3109
+--- turn 18 (6.5s, tools=record_refund_verdict)
     user: 订单 1001 的鼠标我想顺便问一下，如果到了之后不喜欢颜色，能不能换一个别的颜色？换货流程大概要多久？
-    bot:  可以换颜色。您在收货后 30 天内提出换货申请即可，我们会在原商品退回仓库后寄出替换品 [1][10]。如果替换的颜色价格更高，我们会通过邮件发送差额付款链接；如果价格更低，差额会退回原支付方式 [10]。 订单 1001 目前仍在运输中，等包裹签收后您就可以发起换货。需要我帮您做别的吗？
-    log> 2026-11-20 16:02:50,142 INFO app.graph: turn conversation=900144 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.4994 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=15347 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=5672
---- turn 19 (3.3s)
+    bot:  可以换颜色。收到货后 30 天内提出换货申请即可；我们会在原商品退回仓库后寄出替换品 [1][10]。 订单 1001 目前仍在运输中，30 天从快递标记“已送达”当天开始计算 [4]。如果替换品价格更高，我们会通过邮件发送差额付款链接；如果价格更低，差额会退回原支付方式 [10]。 换货流程的具体时长我无法确认；商品...
+    log> 2026-11-20 16:53:38,217 INFO app.graph: turn conversation=900146 intent=after_sales confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.7830 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=16681 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=6453
+--- turn 19 (3.1s)
     user: 你们国际配送到哪些国家？我有朋友在新加坡，想直接寄过去，大概多久能到，运费贵不贵？
-    bot:  我们支持国际配送，可送达 40 多个国家 [1]。寄到新加坡属于亚太地区，标准配送时效为 9 至 12 个工作日 [2]。 运费方面，标准配送为 4.99 USD，订单满 50 USD 可享标准配送免运费 [4]。国际订单的运费会在结账时显示 [9]。
-    log> 2026-11-20 16:02:53,448 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.90 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.7019 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7346 stop_reason=answered tools= options= latency_ms=3219
---- turn 20 (4.9s, tools=query_product)
+    bot:  我们提供国际配送，可送达 40 多个国家 [1]。新加坡在配送范围内，标准配送时效为 9 到 12 个工作日 [2]。 运费方面：标准配送费用为 4.99 美元，订单满 50 美元可享受免费标准配送 [4]。国际订单的运费会在结账时显示 [9]。 需要我帮您看看要寄给朋友的商品吗？
+    log> 2026-11-20 16:53:41,341 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.92 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8622 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=8038 stop_reason=answered tools= options= latency_ms=3016
+--- turn 20 (4.6s, tools=query_product)
     user: Mineral Sunscreen SPF 50 适合敏感肌吗？会不会泛白？一支能用多久？我想在夏天之前多囤几支，现在有库存吗？
-    bot:  Mineral Sunscreen SPF 50 是专为敏感肌设计的轻盈矿物配方，适合敏感肌使用 [1]。目前有货，库存 97 支，价格 287.79。 关于是否泛白和一支能用多久，我这边没有可确认的信息。使用时建议在户外每两小时补涂一次，游泳或出汗后也要补涂 [10]。 需要我帮您下单吗？
-    log> 2026-11-20 16:02:58,451 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9990 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=14513 stop_reason=answered tools=query_product options= latency_ms=4906
---- turn 21 (5.7s, tools=record_refund_verdict)
+    bot:  Mineral Sunscreen SPF 50 是一款轻薄的矿物配方防晒，专为敏感肌设计 [1]。目前有货，库存 97 支，单价 287.79。 关于会不会泛白、一支能用多久，我无法确认。使用时建议在户外每两小时补涂一次，游泳或出汗后也要补涂 [10]。 需要我帮您确认其他信息吗？
+    log> 2026-11-20 16:53:45,948 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9990 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=15902 stop_reason=answered tools=query_product options= latency_ms=4514
+--- turn 21 (5.5s, tools=record_refund_verdict)
     user: 订单 1006 的 T 恤如果到了尺码不合适，可以换大一号吗？换货的运费需要我自己出吗？
-    bot:  可以换大一号。您在收货后 30 天内提出换货申请，我们会在原商品退回仓库后寄出替换品 [1][2]。如果替换尺码价格更高，我们会通过邮件发送差额付款链接；如果更低，差额会退回原支付方式 [2]。 关于换货的运费由谁承担，现有政策没有明确说明，我无法确认这一点。订单 1006 目前仍在运输中，等签收后您就可以发起换货。
-    log> 2026-11-20 16:03:04,209 INFO app.graph: turn conversation=900144 intent=after_sales confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.7158 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=16678 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=5671
---- turn 22 (3.5s)
+    bot:  可以换大一号。请在收到货后 30 天内提出换货申请，我们会在原商品退回仓库后寄出替换品 [1][10]。订单 1006 目前仍在运输中，30 天从快递标记“已送达”当天开始计算。 换货的运费由谁承担，我无法确认；现有政策只说明，商品损坏、有缺陷或发错货时，退货运费由我们承担 [9]。如果替换品价格更高，我们会通过邮件发...
+    log> 2026-11-20 16:53:51,460 INFO app.graph: turn conversation=900146 intent=after_sales confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.6569 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=18084 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=5422
+--- turn 22 (3.3s)
     user: Ceramic Coffee Mug Set 一套几个杯子？能不能进洗碗机和微波炉？我想当礼物送人，有没有礼品包装服务？
-    bot:  Ceramic Coffee Mug Set 一套包含四个陶瓷杯，每个容量 350ml [1][10]。 关于能否进洗碗机和微波炉，以及是否有礼品包装服务，现有资料没有说明，我无法确认这两点。建议您下单前向人工客服确认，我可以为您提供人工客服或工单选项。
-    log> 2026-11-20 16:03:07,788 INFO app.graph: turn conversation=900144 intent=product_inquiry confidence=0.90 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8653 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7886 stop_reason=answered tools= options= latency_ms=3485
+    bot:  Ceramic Coffee Mug Set 一套包含四个陶瓷马克杯，每个容量为 350ml [1][10]。 关于能否进洗碗机和微波炉，以及是否有礼品包装服务，现有资料没有说明，我无法确认。需要我帮您查一下这款的库存和价格吗？
+    log> 2026-11-20 16:53:54,793 INFO app.graph: turn conversation=900146 intent=product_inquiry confidence=0.90 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8555 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=8575 stop_reason=answered tools= options= latency_ms=3234
 
-conversation=900144 turn lines=21
-last history_ctx header: 2026-11-20 16:03:04,305 INFO app.context: history_ctx conversation=900144 summary=- window_msgs=70 tokens≈4683
-[FAIL] seg1 22 turns logged -- 21 turn lines
+conversation=900146 turn lines=22
+last history_ctx header: 2026-11-20 16:53:51,575 INFO app.context: history_ctx conversation=900146 summary=- window_msgs=76 tokens≈5230
+[PASS] seg1 every completed turn logged (22 completed + 0 paused at the order picker = 22 streamed) -- 22 turn lines
 [PASS] seg1 no layer-1 demotion
 [PASS] seg1 no summary trigger
 [PASS] seg1 no error event -- 0 error events
 
 === ch07-2) Demo config restart: budget 5650 / 3954 / 1695, then the cascade, then recall from the summary (acceptance 2, 4) ===
 config: MODEL_CONTEXT_WINDOW=18000 MAX_OUTPUT_TOKENS=2000 MAX_USER_INPUT_TOKENS=2000 MAX_AGENT_STEPS=3 TOOL_RESULT_MAX_TOKENS=1200 RERANK_TOP_K=5
-    log> 2026-11-20 16:03:12,442 WARNING app.memory.budget: budget self-check: system prompt + tools measured 2796 tokens vs SYSTEM_PROMPT_TOKENS_EST 1200 (133% off)
-    log> 2026-11-20 16:03:12,443 INFO app.memory.budget: budget self-check window=18000 fixed=6750 turn_peak=5600 available=5650 steady=80000 history=5650 layer1=3954 layer2=1695
-[PASS] seg2 startup budget history=5650 layer1=3954 layer2=1695 -- 2026-11-20 16:03:12,443 INFO app.memory.budget: budget self-check window=18000 fixed=6750 turn_peak=5600 available=5650 steady=80000 history=5650 layer1=3954 layer2=1695
---- turn 1 (5.4s, tools=query_order,query_logistics)
+    log> 2026-11-20 16:53:59,391 WARNING app.memory.budget: budget self-check: system prompt + tools measured 2796 tokens vs SYSTEM_PROMPT_TOKENS_EST 1200 (133% off)
+    log> 2026-11-20 16:53:59,392 INFO app.memory.budget: budget self-check window=18000 fixed=6750 turn_peak=5600 available=5650 steady=80000 history=5650 layer1=3954 layer2=1695
+[PASS] seg2 startup budget history=5650 layer1=3954 layer2=1695 -- 2026-11-20 16:53:59,392 INFO app.memory.budget: budget self-check window=18000 fixed=6750 turn_peak=5600 available=5650 steady=80000 history=5650 layer1=3954 layer2=1695
+--- turn 1 (5.7s, tools=query_order,offer_human_options)
     user: 你好，我的订单 1009 买的是 Resistance Bands Set，我下周要搬家，想把这单的收货地址改成公司地址：上海市浦东新区张江路 88 号。麻烦帮我改一下，如果改不了请告诉我该怎么处理。
-    bot:  I'll look up your order first to check its status. I'm sorry, but I can't change the address on this order. Order 1009 (Resistance Bands Set) has already shipped — it was picked up by ZTO Express in Wuhan, tracking number ZT668027809529 — so the delivery address can no longer be edited on our side. What you can do: contact ZTO Express directly with the tracking number to ask about a redirect to 上海市浦东新区张江路 88 号, or arrange to have someone receive the parcel at the original address. If the parcel can't be delivered, it would typically come back to us and a colleague would handle the next step with you. Would you like me to connect you with a human colleague to follow up on this?
-    log> 2026-11-20 16:03:27,921 INFO app.graph: turn conversation=900145 intent=order confidence=0.80 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=5782 stop_reason=max_steps tools=query_order,query_logistics options= latency_ms=5281
---- turn 2 (4.1s, tools=query_logistics)
+    bot:  I'll look up your order first. I'm sorry, but I'm not able to change a delivery address on an order myself — and this order (1009, Resistance Bands Set) has already shipped, so an address change may no longer be possible. Here's what I'd suggest: please contact a human colleague to see whether the address can still be updated or what alternatives exist. You can choose an option using the buttons below. You can choose an option using the buttons below to reach a human colleague.
+    log> 2026-11-20 16:54:15,425 INFO app.graph: turn conversation=900147 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=5868 stop_reason=max_steps tools=query_order,offer_human_options options=human,ticket latency_ms=5561
+--- turn 2 (5.2s, tools=query_logistics,offer_human_options)
     user: 订单 1001 的物流到哪了？我买的是 Wireless Mouse M3，下周要出差，想知道这周能不能送到，如果送不到我得改一下收货安排。
-    bot:  Order 1001 (Wireless Mouse M3) is in transit with YTO Express, tracking number YT467911927936. The latest update: it arrived at the Hangzhou transit hub on 2026...
-    log> 2026-11-20 16:03:32,038 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=5360 stop_reason=answered tools=query_logistics options= latency_ms=4047
---- turn 3 (4.9s, tools=query_order,query_logistics)
+    bot:  Your order 1001 (Wireless Mouse M3) is in transit with YTO Express, tracking number YT467911927936. The latest update: it arrived at the transit hub in Hangzhou...
+    log> 2026-11-20 16:54:20,642 INFO app.graph: turn conversation=900147 intent=logistics confidence=0.92 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=7302 stop_reason=max_steps tools=query_logistics,offer_human_options options=human,ticket latency_ms=5155
+--- turn 3 (5.3s, tools=query_logistics,offer_human_options)
     user: 帮我查一下订单 1006 的状态，里面是一件 Classic Cotton T-Shirt，我记得下单好几天了，一直没看到派送的通知，是不是卡在哪个中转站了？
-    bot:  Order 1006 (2 × Classic Cotton T-Shirt) is marked as in transit with SF Express, tracking number JD417342849824. The latest tracking event shows it arrived at t...
-    log> 2026-11-20 16:03:37,001 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=8328 stop_reason=max_steps tools=query_order,query_logistics options= latency_ms=4890
---- turn 4 (7.9s, tools=record_refund_verdict)
-    user: 你们的退货政策是怎样的？比如衣服拆了吊牌但是没穿过，还在 30 天以内，能不能退？运费是谁出？需要原包装吗？
-    bot:  Here's what I can tell you about returns: - Most items can be returned within 30 days of delivery, as long as they are unused and in the original packaging [1][...
-    log> 2026-11-20 16:03:44,943 INFO app.graph: turn conversation=900145 intent=refund_return confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.5806 order_lookup=found queries=3 verdict=not_eligible agent_steps=2 agent_tokens=9027 stop_reason=answered tools=record_refund_verdict options=human,ticket latency_ms=7875
---- turn 5 (4.6s, tools=query_logistics)
-    user: 订单 1004 是 The Pragmatic Programmer，显示已签收，能告诉我是哪天签收的吗？当时是在哪个城市派送的？我这边周末可能不在家，担心被别人代收了。
-    bot:  Order 1004 (The Pragmatic Programmer) was delivered on 2026-10-26 at 00:22, in Shanghai, with the tracking noting it was signed for by the recipient. The carrie...
-    log> 2026-11-20 16:03:49,564 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=7931 stop_reason=answered tools=query_logistics options= latency_ms=4547
---- turn 6 (4.4s, tools=query_product)
-    user: Noise-Cancelling Headphones 这款耳机现在还有货吗？价格多少？降噪效果怎么样，适合在地铁上用吗？续航大概多久？
-    bot:  The Noise-Cancelling Headphones (P010) are in stock — 94 units available — at 496.84 each. The listing describes them as over-ear headphones with 30 hours of ba...
-    log> 2026-11-20 16:03:54,051 INFO app.graph: turn conversation=900145 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=8599 stop_reason=answered tools=query_product options= latency_ms=4405
---- turn 7 (4.7s, tools=query_order)
-    user: 订单 1003 里有 Bamboo Storage Box、Classic Cotton T-Shirt 和 Adjustable Dumbbell Set，帮我确认一下这单的总金额和每件商品的数量，我要对一下账。
-    bot:  Here's order 1003 (status: delivered, placed 2026-10-13): - Bamboo Storage Box — 2 × 197.95 - Classic Cotton T-Shirt — 3 × 423.58 - Adjustable Dumbbell Set — 2 ...
-    log> 2026-11-20 16:03:58,765 INFO app.graph: turn conversation=900145 intent=order confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=9256 stop_reason=answered tools=query_order options= latency_ms=4625
---- turn 8 (3.5s)
-    user: 运费怎么算？我这次想买两件衣服加一个台灯，总价大概 45 美元，能不能免运费？标准快递和加急快递分别多久能到？
-    bot:  Standard delivery costs 4.99 USD, and orders over 50 USD qualify for free standard delivery [1][2]. Since your cart is about 45 USD, it would fall below that th...
-    log> 2026-11-20 16:04:02,342 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.92 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8580 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=5346 stop_reason=answered tools= options= latency_ms=3484
---- turn 9 (4.5s, tools=query_order)
-    user: 订单 1007 还是已付款状态，里面有 Webcam HD 1080p、Ceramic Coffee Mug Set 和 T 恤，什么时候能发货？发货以后会不会有短信通知？大概几天能到？
-    bot:  Order 1007 is confirmed as paid, with 3 × Webcam HD 1080p, 1 × Ceramic Coffee Mug Set and 3 × Classic Cotton T-Shirt (total 1625.88). It hasn't shipped yet, so ...
-    log> 2026-11-20 16:04:06,899 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=10365 stop_reason=answered tools=query_order options= latency_ms=4469
---- turn 10 (3.9s, tools=query_product)
-    user: LED Desk Lamp 这款台灯有几档亮度？能不能调色温？我想放在书桌上晚上看书用，现在有库存吗，价格是多少？
-    bot:  The LED Desk Lamp (P022) is in stock — 32 units — at 32.23. The listing describes it as a dimmable desk lamp with a USB charging port. I can't confirm how many ...
-    log> 2026-11-20 16:04:10,909 INFO app.graph: turn conversation=900145 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=10984 stop_reason=answered tools=query_product options= latency_ms=3906
---- turn 11 (3.4s)
-    user: 订单 1004 是 The Pragmatic Programmer，已经签收了，我想再确认一下签收时间和收件城市，家里人说没看到包裹。
-    bot:  Order 1004 (The Pragmatic Programmer) shows as delivered on 2026-10-26 at 00:22, in Shanghai, with the tracking noting it was signed for by the recipient. The c...
-    log> 2026-11-20 16:04:11,029 INFO app.graph: 层1 降级 0→829 轮数=1 层1 4220→3647 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:14,356 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=5469 stop_reason=answered tools= options= latency_ms=3327
---- turn 12 (6.4s, tools=record_refund_verdict)
-    user: 订单 1002 显示已取消，里面有防晒霜、T 恤和降噪耳机，钱什么时候退回来？退到原来的支付方式吗？一般要几个工作日？
-    bot:  Order 1002 is cancelled, and refunds are issued to the original payment method within 5 to 7 business days after we receive the returned item [1][5]. Your bank ...
-    log> 2026-11-20 16:04:20,867 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.90 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.9880 order_lookup=found queries=3 verdict=not_applicable agent_steps=2 agent_tokens=13174 stop_reason=answered tools=record_refund_verdict options= latency_ms=6390
---- turn 13 (2.8s)
-    user: 你们支持哪些付款方式？能用 PayPal 或者 Apple Pay 吗？如果用信用卡付款，开发票的话从哪里下载？
-    bot:  We accept Visa, Mastercard, American Express, PayPal and Apple Pay [1]. For an invoice, one is emailed with your order confirmation, and you can also download a...
-    log> 2026-11-20 16:04:20,973 INFO app.graph: 层1 降级 829→831 轮数=1 层1 4156→3741 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:23,770 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9862 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=5780 stop_reason=answered tools= options= latency_ms=2813
---- turn 14 (4.1s, tools=query_product)
-    user: Adjustable Dumbbell Set 这套哑铃最重能调到多少公斤？换重量方便吗？有没有现货？我想买两套送朋友。
-    bot:  The Adjustable Dumbbell Set is a pair of dumbbells, each adjustable from 2 kg to 20 kg [1][5]. It's in stock — 169 sets available — at 212.20 each, so two sets ...
-    log> 2026-11-20 16:04:27,993 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9917 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=11922 stop_reason=answered tools=query_product options= latency_ms=4109
---- turn 15 (4.3s, tools=query_order,query_product,query_product)
-    user: 订单 1008 已取消了，里面是 LED Desk Lamp 和 Wireless Mouse M3，我想重新下单这两样，现在价格和下单时一样吗？还有库存吗？
-    bot:  Both items are still in stock, and the prices are unchanged from your cancelled order 1008: - LED Desk Lamp (P022) — 32.23, 32 in stock (you had 3) - Wireless M...
-    log> 2026-11-20 16:04:28,112 INFO app.graph: 层1 降级 831→833 轮数=1 层1 4142→3555 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:32,343 INFO app.graph: turn conversation=900145 intent=order confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=11283 stop_reason=answered tools=query_order,query_product,query_product options= latency_ms=4234
---- turn 16 (4s)
-    user: 电子产品的保修是多久？如果鼠标用了三个月滚轮坏了，算不算在保修范围里？需要我提供什么凭证？
-    bot:  Electronics carry a 12 month limited warranty covering manufacturing defects [2][5]. The Wireless Mouse M3 specifically has a 12 month limited warranty [1]. A s...
-    log> 2026-11-20 16:04:32,469 INFO app.graph: 层1 降级 833→835 轮数=1 层1 4128→3635 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:36,446 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.85 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8559 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6104 stop_reason=answered tools= options= latency_ms=3985
---- turn 17 (4s, tools=query_order)
-    user: 订单 1010 也是取消状态，是 The Pragmatic Programmer，我想知道当时为什么被取消了，是库存问题还是付款没成功？
-    bot:  I can confirm order 1010 (1 × The Pragmatic Programmer, 407.80, placed 2026-10-14) is cancelled, but the order record doesn't show the reason for the cancellati...
-    log> 2026-11-20 16:04:40,526 INFO app.graph: turn conversation=900145 intent=order confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=11901 stop_reason=answered tools=query_order options= latency_ms=3938
---- turn 18 (3.4s)
-    user: Webcam HD 1080p 这个摄像头支持 Mac 吗？需不需要装驱动？自带麦克风吗？视频会议用效果怎么样？
-    bot:  The Webcam HD 1080p is plug-and-play with a built-in microphone, and no driver installation is needed [1]. I can't confirm Mac compatibility or how it performs ...
-    log> 2026-11-20 16:04:40,683 INFO app.graph: 层1 降级 835→837 轮数=1 层1 4181→3742 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:44,073 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9895 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6132 stop_reason=answered tools= options= latency_ms=3406
---- turn 19 (5.7s, tools=record_refund_verdict)
-    user: 订单 1001 的鼠标我想顺便问一下，如果到了之后不喜欢颜色，能不能换一个别的颜色？换货流程大概要多久？
-    bot:  Yes — you can request an exchange for a different colour within 30 days of delivery, and we send the replacement once the original item arrives back at our ware...
-    log> 2026-11-20 16:04:49,886 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.7830 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=13879 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=5656
---- turn 20 (3.3s)
-    user: 你们国际配送到哪些国家？我有朋友在新加坡，想直接寄过去，大概多久能到，运费贵不贵？
-    bot:  Yes, we deliver to over 40 countries [1], and Singapore is one of them — standard delivery there takes 9 to 12 business days [3]. International orders use stand...
-    log> 2026-11-20 16:04:50,057 INFO app.graph: 层1 降级 837→839 轮数=1 层1 4218→3862 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:53,302 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.90 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8675 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6439 stop_reason=answered tools= options= latency_ms=3264
---- turn 21 (4.5s, tools=query_product)
-    user: Mineral Sunscreen SPF 50 适合敏感肌吗？会不会泛白？一支能用多久？我想在夏天之前多囤几支，现在有库存吗？
-    bot:  Yes — the Mineral Sunscreen SPF 50 is a lightweight mineral formula made for sensitive skin [1]. It's in stock: 97 units at 287.79 each. I can't confirm whether...
-    log> 2026-11-20 16:04:53,464 INFO app.graph: 层1 降级 839→841 轮数=1 层1 3989→3643 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:04:57,882 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9986 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=12541 stop_reason=answered tools=query_product options= latency_ms=4436
---- turn 22 (6.1s, tools=record_refund_verdict)
-    user: 订单 1006 的 T 恤如果到了尺码不合适，可以换大一号吗？换货的运费需要我自己出吗？
-    bot:  Yes — you can request an exchange for one size larger within 30 days of delivery, and we send the replacement once the original item arrives back at our warehou...
-    log> 2026-11-20 16:04:58,045 INFO app.graph: 层1 降级 841→843 轮数=1 层1 3962→3738 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:04,130 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.80 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.7147 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=14157 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=6093
---- turn 23 (2.8s)
-    user: Ceramic Coffee Mug Set 一套几个杯子？能不能进洗碗机和微波炉？我想当礼物送人，有没有礼品包装服务？
-    bot:  The Ceramic Coffee Mug Set contains four ceramic mugs of 350ml each [1][5]. I can't confirm whether the mugs are dishwasher- and microwave-safe, or whether gift...
-    log> 2026-11-20 16:05:04,327 INFO app.graph: 层1 降级 843→845 轮数=1 层1 4068→3632 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:07,094 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.90 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9329 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6349 stop_reason=answered tools= options= latency_ms=2764
---- turn 24 (3.7s)
-    user: 订单 1008 里的 LED Desk Lamp 我之前看过评价，说灯罩容易松，你们有没有收到过类似反馈？这款台灯保修怎么算？
-    bot:  Sorry, I couldn't find reliable information to answer that, so I'd rather not guess. You can rephrase your question, or talk to a human agent or create a ticket...
-    log> 2026-11-20 16:05:10,934 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.70 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>fallback_reply>log_turn gate=weak top_score=0.0042 order_lookup=found queries=3 verdict=- agent_steps=0 agent_tokens=0 stop_reason=None tools= options=human,ticket latency_ms=3655
---- turn 25 (3.4s)
-    user: 礼品卡怎么用？有没有有效期？我想给同事买一张电子礼品卡，是发到邮箱吗？
-    bot:  Gift cards are sent by email and never expire, and you apply the balance by entering the code at checkout [1]. So an electronic gift card for your colleague wou...
-    log> 2026-11-20 16:05:14,449 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.80 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.3596 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6526 stop_reason=answered tools= options= latency_ms=3360
---- turn 26 (1.8s)
-    user: Bamboo Storage Box 这个收纳盒尺寸是多少？能放进衣柜的隔层吗？防潮吗？现在价格是多少？
-    bot:  Sorry, I couldn't find reliable information to answer that, so I'd rather not guess. You can rephrase your question, or talk to a human agent or create a ticket...
-    log> 2026-11-20 16:05:14,658 INFO app.graph: 层1 降级 845→847 轮数=1 层1 4028→3677 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:16,414 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>fallback_reply>log_turn gate=weak top_score=0.0001 order_lookup=None queries=0 verdict=- agent_steps=0 agent_tokens=0 stop_reason=None tools= options=human,ticket latency_ms=1765
---- turn 27 (3.5s)
-    user: 订单 1003 已经签收了，里面那件 T 恤有点小，我能不能只退这一件，其他两件留着？
-    bot:  Sorry, I couldn't find reliable information to answer that, so I'd rather not guess. You can rephrase your question, or talk to a human agent or create a ticket...
-    log> 2026-11-20 16:05:20,029 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>fallback_reply>log_turn gate=weak top_score=0.0093 order_lookup=found queries=3 verdict=- agent_steps=0 agent_tokens=0 stop_reason=None tools= options=human,ticket latency_ms=3452
---- turn 28 (3.5s)
-    user: 下单之后还能修改商品吗？比如我想把一件 T 恤换成另一个颜色，在打包之前联系你们来得及吗？
-    bot:  Once an order is placed, items can't be changed on it — but you can request an exchange for a different colour within 30 days of delivery, and we send the repla...
-    log> 2026-11-20 16:05:23,665 INFO app.graph: turn conversation=900145 intent=order confidence=0.60 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6392 stop_reason=answered tools= options= latency_ms=3468
---- turn 29 (6.5s, tools=record_refund_verdict)
-    user: 订单 1007 如果我现在想取消，能全额退款吗？取消以后多久能到账？
-    bot:  Yes — an order can be cancelled for a full refund before it is dispatched [3]. Order 1007 is still in the paid stage and hasn't shipped, so cancelling now would...
-    log> 2026-11-20 16:05:23,883 INFO app.graph: 层1 降级 847→849 轮数=1 层1 4052→3858 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:30,371 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.70 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.2504 order_lookup=found queries=3 verdict=eligible agent_steps=2 agent_tokens=14687 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=6500
---- turn 30 (4s)
-    user: Classic Cotton T-Shirt 是纯棉的吗？洗了会不会缩水？有哪些颜色和尺码？
-    bot:  Yes — the Classic Cotton T-Shirt is made of soft 100% cotton with a crew neck [5]. Cotton can shrink slightly after the first wash, so wash it cold and tumble d...
-    log> 2026-11-20 16:05:30,571 INFO app.graph: 层1 降级 849→851 轮数=1 层1 4152→3837 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:34,512 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9974 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6795 stop_reason=answered tools= options= latency_ms=3953
---- turn 31 (6.2s, tools=record_refund_verdict)
-    user: 订单 1004 的书如果我还没拆塑封，现在申请退货还来得及吗？需要原包装寄回吗？
-    bot:  Yes, you can still return it — returns are accepted within 30 days of delivery, as long as the item is unused and in its original packaging [1]. Order 1004 was ...
-    log> 2026-11-20 16:05:34,724 INFO app.graph: 层1 降级 851→853 轮数=1 层1 3985→3868 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:38,129 WARNING app.knowledge.query: query expansion failed; using the standard question only expand_error=TypeError
-    log> 2026-11-20 16:05:40,827 INFO app.graph: turn conversation=900145 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.2002 order_lookup=found queries=0 verdict=eligible agent_steps=2 agent_tokens=15091 stop_reason=answered tools=record_refund_verdict options=refund latency_ms=6110
---- turn 32 (3.8s, tools=query_logistics)
-    user: 订单 1001 的物流到哪了？我买的是 Wireless Mouse M3，下周要出差，想知道这周能不能送到，如果送不到我得改一下收货安排。
-    bot:  Order 1001 (Wireless Mouse M3) is in transit with YTO Express, tracking YT467911927936. The latest update is from 2026-10-31 10:52, when the parcel arrived at t...
-    log> 2026-11-20 16:05:41,078 INFO app.graph: 层1 降级 853→855 轮数=1 层1 4222→3938 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:41,078 INFO app.graph: summary trigger 层2 约 1787 token > 预算 1695 区间=(0,855] conversation=900145
-    log> 2026-11-20 16:05:41,079 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,855]
-    log> 2026-11-20 16:05:44,607 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1147 latency_ms=3515
-    log> 2026-11-20 16:05:44,807 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=13877 stop_reason=answered tools=query_logistics options= latency_ms=3733
---- turn 33 (4.1s, tools=query_logistics)
-    user: 帮我查一下订单 1006 的状态，里面是一件 Classic Cotton T-Shirt，我记得下单好几天了，一直没看到派送的通知，是不是卡在哪个中转站了？
-    bot:  Order 1006 (Classic Cotton T-Shirt) is still marked in transit with SF Express, tracking JD417342849824. The latest update is from 2026-10-03 17:00, when the pa...
-    log> 2026-11-20 16:05:46,257 INFO app.graph: 层1 降级 855→857 轮数=1 层1 4342→3769 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:46,258 INFO app.graph: summary trigger 层2 约 1908 token > 预算 1695 区间=(0,857] conversation=900145
-    log> 2026-11-20 16:05:46,258 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,857]
-    log> 2026-11-20 16:05:49,916 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1146 latency_ms=3656
-    log> 2026-11-20 16:05:50,343 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=13761 stop_reason=answered tools=query_logistics options= latency_ms=4093
---- turn 34 (1.9s, paused)
+    bot:  Order 1006 (Classic Cotton T-Shirt) is in transit with SF Express, tracking number JD417342849824. The latest update shows it arrived at the transit hub in Wuha...
+    log> 2026-11-20 16:54:25,986 INFO app.graph: turn conversation=900147 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=8875 stop_reason=max_steps tools=query_logistics,offer_human_options options=human,ticket latency_ms=5250
+--- turn 4 (1.7s, paused)
     user: 你们的退货政策是怎样的？比如衣服拆了吊牌但是没穿过，还在 30 天以内，能不能退？运费是谁出？需要原包装吗？
     bot:  
-    log> 2026-11-20 16:05:51,825 INFO app.graph: 层1 降级 857→859 轮数=1 层1 4186→3943 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:05:51,826 INFO app.graph: summary trigger 层2 约 1955 token > 预算 1695 区间=(0,859] conversation=900145
-    log> 2026-11-20 16:05:51,827 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,859]
-    log> 2026-11-20 16:05:54,404 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=865 latency_ms=2577
---- turn 35 (3.9s, tools=query_logistics)
+--- turn 5 (4.8s, tools=query_logistics,offer_human_options)
     user: 订单 1004 是 The Pragmatic Programmer，显示已签收，能告诉我是哪天签收的吗？当时是在哪个城市派送的？我这边周末可能不在家，担心被别人代收了。
-    bot:  Order 1004 (The Pragmatic Programmer) was delivered on 2026-10-26 at 00:22 in Shanghai, signed for by the recipient, per ZTO Express tracking JD838380007535. Si...
-    log> 2026-11-20 16:05:55,124 INFO app.graph: summary trigger 层2 约 1955 token > 预算 1695 区间=(0,859] conversation=900145
-    log> 2026-11-20 16:05:55,125 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,859]
-    log> 2026-11-20 16:05:58,557 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1168 latency_ms=3436
-    log> 2026-11-20 16:05:59,007 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=14283 stop_reason=answered tools=query_logistics options= latency_ms=3890
---- turn 36 (4.4s, tools=query_product)
+    bot:  Order 1004 (The Pragmatic Programmer) was delivered on 2026-10-26 at 00:22 in Shanghai, signed for by the recipient, per ZTO Express tracking (JD838380007535). ...
+    log> 2026-11-20 16:54:32,548 INFO app.graph: turn conversation=900147 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=10443 stop_reason=max_steps tools=query_logistics,offer_human_options options=human,ticket latency_ms=4796
+--- turn 6 (4s, tools=query_product)
     user: Noise-Cancelling Headphones 这款耳机现在还有货吗？价格多少？降噪效果怎么样，适合在地铁上用吗？续航大概多久？
-    bot:  The Noise-Cancelling Headphones (P010) are in stock — 94 units at 496.84 each. They're over-ear headphones with 30 hours of battery life. I can't confirm how we...
-    log> 2026-11-20 16:06:00,477 INFO app.graph: 层1 降级 859→863 轮数=2 层1 4335→3897 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:06:00,478 INFO app.graph: summary trigger 层2 约 2081 token > 预算 1695 区间=(0,863] conversation=900145
-    log> 2026-11-20 16:06:00,479 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,863]
-    log> 2026-11-20 16:06:03,911 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1096 latency_ms=3438
-    log> 2026-11-20 16:06:04,857 INFO app.graph: turn conversation=900145 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=14404 stop_reason=answered tools=query_product options= latency_ms=4390
---- turn 37 (3.5s, tools=query_order)
+    bot:  The Noise-Cancelling Headphones (P010) are in stock — 94 units available — at 496.84 each. The listing describes them as over-ear headphones with 30 hours of ba...
+    log> 2026-11-20 16:54:36,599 INFO app.graph: turn conversation=900147 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=8336 stop_reason=answered tools=query_product options= latency_ms=3969
+--- turn 7 (4.5s, tools=query_order)
     user: 订单 1003 里有 Bamboo Storage Box、Classic Cotton T-Shirt 和 Adjustable Dumbbell Set，帮我确认一下这单的总金额和每件商品的数量，我要对一下账。
-    bot:  Here's order 1003 (status: delivered, placed 2026-10-13): - Bamboo Storage Box (P024): 2 × 197.95 - Classic Cotton T-Shirt (P015): 3 × 423.58 - Adjustable Dumbb...
-    log> 2026-11-20 16:06:06,356 INFO app.graph: 层1 降级 863→865 轮数=1 层1 4215→3874 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:06:06,356 INFO app.graph: summary trigger 层2 约 2264 token > 预算 1695 区间=(0,865] conversation=900145
-    log> 2026-11-20 16:06:06,357 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,865]
-    log> 2026-11-20 16:06:09,774 INFO app.graph: turn conversation=900145 intent=order confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=14854 stop_reason=answered tools=query_order options= latency_ms=3438
-    log> 2026-11-20 16:06:11,031 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1482 latency_ms=4688
---- turn 38 (3s)
+    bot:  Here's order 1003 (status: delivered, placed 2026-10-13): - Bamboo Storage Box (P024): 2 × 197.95 = 395.90 - Classic Cotton T-Shirt (P015): 3 × 423.58 = 1,270.7...
+    log> 2026-11-20 16:54:41,119 INFO app.graph: turn conversation=900147 intent=order confidence=0.95 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=9033 stop_reason=answered tools=query_order options= latency_ms=4453
+--- turn 8 (4.4s)
     user: 运费怎么算？我这次想买两件衣服加一个台灯，总价大概 45 美元，能不能免运费？标准快递和加急快递分别多久能到？
-    bot:  Standard delivery costs 4.99 USD, and orders over 50 USD qualify for free standard delivery [2]. At about 45 USD your order would fall below that threshold, so ...
-    log> 2026-11-20 16:06:11,249 INFO app.graph: 层1 降级 865→869 轮数=2 层1 4226→3780 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:06:11,250 INFO app.graph: summary trigger 层2 约 2509 token > 预算 1695 区间=(0,869] conversation=900145
-    log> 2026-11-20 16:06:11,250 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,869]
-    log> 2026-11-20 16:06:14,226 INFO app.graph: turn conversation=900145 intent=product_inquiry confidence=0.93 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8664 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7984 stop_reason=answered tools= options= latency_ms=2984
-    log> 2026-11-20 16:06:15,080 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1187 latency_ms=3827
---- turn 39 (4.3s, tools=query_order)
+    bot:  Standard delivery costs 4.99 USD, and orders over 50 USD qualify for free standard delivery [1][2]. Since your order is about 45 USD, it would fall below that t...
+    log> 2026-11-20 16:54:45,583 INFO app.graph: turn conversation=900147 intent=product_inquiry confidence=0.92 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8733 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=5230 stop_reason=answered tools= options= latency_ms=4375
+--- turn 9 (5.9s, tools=query_order,offer_human_options)
     user: 订单 1007 还是已付款状态，里面有 Webcam HD 1080p、Ceramic Coffee Mug Set 和 T 恤，什么时候能发货？发货以后会不会有短信通知？大概几天能到？
-    bot:  Order 1007 is confirmed as paid, with 3 × Webcam HD 1080p, 1 × Ceramic Coffee Mug Set and 3 × Classic Cotton T-Shirt, totalling 1625.88, placed on 2026-10-07. I...
-    log> 2026-11-20 16:06:15,747 INFO app.graph: summary trigger 层2 约 2509 token > 预算 1695 区间=(0,869] conversation=900145
-    log> 2026-11-20 16:06:15,748 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,869]
-    log> 2026-11-20 16:06:19,875 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1368 latency_ms=4140
-    log> 2026-11-20 16:06:19,979 INFO app.graph: turn conversation=900145 intent=logistics confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=15659 stop_reason=answered tools=query_order options= latency_ms=4234
---- turn 40 (3.8s, tools=query_product)
+    bot:  Order 1007 (Webcam HD 1080p ×3, Ceramic Coffee Mug Set ×1, Classic Cotton T-Shirt ×3, total 1,625.88) is currently in paid status, so it hasn't shipped yet. I c...
+    log> 2026-11-20 16:54:51,570 INFO app.graph: turn conversation=900147 intent=logistics confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=14683 stop_reason=max_steps tools=query_order,offer_human_options options=human,ticket latency_ms=5905
+--- turn 10 (4.4s, tools=query_product)
     user: LED Desk Lamp 这款台灯有几档亮度？能不能调色温？我想放在书桌上晚上看书用，现在有库存吗，价格是多少？
-    bot:  The LED Desk Lamp (P022) is in stock — 32 units — at 32.23. It's a dimmable desk lamp with a USB charging port. I can't confirm how many brightness levels it ha...
-    log> 2026-11-20 16:06:21,557 INFO app.graph: 层1 降级 869→873 轮数=2 层1 4380→3915 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:06:21,558 INFO app.graph: summary trigger 层2 约 2732 token > 预算 1695 区间=(0,873] conversation=900145
-    log> 2026-11-20 16:06:21,559 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,873]
-    log> 2026-11-20 16:06:25,332 INFO app.graph: turn conversation=900145 intent=order confidence=0.70 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=15957 stop_reason=answered tools=query_product options= latency_ms=3796
-    log> 2026-11-20 16:06:25,593 WARNING app.memory.summarizer: summary failed conversation=900145 reason=too_long chars=1364 latency_ms=4031
+    bot:  The LED Desk Lamp (P022) is in stock — 32 units — at 32.23. The listing describes it as a dimmable desk lamp with a USB charging port. I can't confirm how many ...
+    log> 2026-11-20 16:54:56,020 INFO app.graph: turn conversation=900147 intent=order confidence=0.80 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=11113 stop_reason=answered tools=query_product options= latency_ms=4344
+--- turn 11 (5.3s, tools=query_logistics,offer_human_options)
+    user: 订单 1004 是 The Pragmatic Programmer，已经签收了，我想再确认一下签收时间和收件城市，家里人说没看到包裹。
+    bot:  I'm sorry to hear your family didn't see the parcel — that's worrying. Per ZTO Express tracking (JD838380007535), order 1004 was marked delivered on 2026-10-26 ...
+    log> 2026-11-20 16:54:56,123 INFO app.graph: 层1 降级 0→953 轮数=1 层1 4241→3744 token 预算=3954 conversation=900147
+    log> 2026-11-20 16:55:01,384 INFO app.graph: turn conversation=900147 intent=logistics confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=16645 stop_reason=max_steps tools=query_logistics,offer_human_options options=human,ticket latency_ms=5280
+--- turn 12 (7.6s, tools=record_refund_verdict,offer_human_options)
+    user: 订单 1002 显示已取消，里面有防晒霜、T 恤和降噪耳机，钱什么时候退回来？退到原来的支付方式吗？一般要几个工作日？
+    bot:  Order 1002 (Mineral Sunscreen SPF 50 ×1, Classic Cotton T-Shirt ×2, Noise-Cancelling Headphones ×2, total 2,128.63) is indeed cancelled. Refunds go back to the ...
+    log> 2026-11-20 16:55:01,503 INFO app.graph: 层1 降级 953→955 轮数=1 层1 4332→3742 token 预算=3954 conversation=900147
+    log> 2026-11-20 16:55:09,048 INFO app.graph: turn conversation=900147 intent=after_sales confidence=0.85 intent_error=None resolve_error=None intent_model=large route=refund_flow trace=prepare_context>resolve_reference>classify_intent>route>extract_order>fetch_order>expand_query>retrieve_multi>confidence_gate>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>refund_options>log_turn gate=strong top_score=0.9881 order_lookup=found queries=3 verdict=not_applicable agent_steps=3 agent_tokens=20070 stop_reason=max_steps tools=record_refund_verdict,offer_human_options options=human,ticket latency_ms=7546
+--- turn 13 (3.7s)
+    user: 你们支持哪些付款方式？能用 PayPal 或者 Apple Pay 吗？如果用信用卡付款，开发票的话从哪里下载？
+    bot:  We accept Visa, Mastercard, American Express, PayPal and Apple Pay [1]. For a credit card invoice, you can download it from the order details page of your accou...
+    log> 2026-11-20 16:55:09,183 INFO app.graph: 层1 降级 955→957 轮数=1 层1 4230→3612 token 预算=3954 conversation=900147
+    log> 2026-11-20 16:55:12,781 INFO app.graph: turn conversation=900147 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9805 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=6431 stop_reason=answered tools= options= latency_ms=3610
+--- turn 14 (4.4s, tools=query_product)
+    user: Adjustable Dumbbell Set 这套哑铃最重能调到多少公斤？换重量方便吗？有没有现货？我想买两套送朋友。
+    bot:  The Adjustable Dumbbell Set is a pair of dumbbells, each adjustable from 2 kg to 20 kg [1][5]. It's in stock — 169 sets available — at 212.20 each, so you can o...
+    log> 2026-11-20 16:55:17,238 INFO app.graph: turn conversation=900147 intent=product_inquiry confidence=0.70 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>agent_tools>agent_llm>log_turn gate=strong top_score=0.9910 order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=13256 stop_reason=answered tools=query_product options= latency_ms=4344
+--- turn 15 (4.2s, tools=query_order,query_product,query_product)
+    user: 订单 1008 已取消了，里面是 LED Desk Lamp 和 Wireless Mouse M3，我想重新下单这两样，现在价格和下单时一样吗？还有库存吗？
+    bot:  Good news — both prices are unchanged from your cancelled order 1008, and both items are in stock: - LED Desk Lamp (P022): 32.23 each (you had 3) — 32 in stock ...
+    log> 2026-11-20 16:55:17,381 INFO app.graph: 层1 降级 957→959 轮数=1 层1 4014→3437 token 预算=3954 conversation=900147
+    log> 2026-11-20 16:55:21,495 INFO app.graph: turn conversation=900147 intent=order confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=13015 stop_reason=answered tools=query_order,query_product,query_product options= latency_ms=4125
+--- turn 16 (3s)
+    user: 电子产品的保修是多久？如果鼠标用了三个月滚轮坏了，算不算在保修范围里？需要我提供什么凭证？
+    bot:  Electronics carry a 12 month limited warranty covering manufacturing defects [2][5], and the Wireless Mouse M3 specifically has the 12 month limited warranty [1...
+    log> 2026-11-20 16:55:21,632 INFO app.graph: 层1 降级 959→961 轮数=1 层1 4014→3620 token 预算=3954 conversation=900147
+    log> 2026-11-20 16:55:24,594 INFO app.graph: turn conversation=900147 intent=product_inquiry confidence=0.85 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.8559 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7026 stop_reason=answered tools= options= latency_ms=2969
+--- turn 17 (4.8s, tools=query_order,offer_human_options)
+    user: 订单 1010 也是取消状态，是 The Pragmatic Programmer，我想知道当时为什么被取消了，是库存问题还是付款没成功？
+    bot:  I can confirm order 1010 (The Pragmatic Programmer ×1, 407.80, placed 2026-10-14) is cancelled, but the order record doesn't show the reason — so I can't tell y...
+    log> 2026-11-20 16:55:29,487 INFO app.graph: turn conversation=900147 intent=order confidence=0.90 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=19986 stop_reason=max_steps tools=query_order,offer_human_options options=human,ticket latency_ms=4765
+--- turn 18 (3s)
+    user: Webcam HD 1080p 这个摄像头支持 Mac 吗？需不需要装驱动？自带麦克风吗？视频会议用效果怎么样？
+    bot:  The Webcam HD 1080p is plug-and-play with a built-in microphone, and no driver installation is needed [1]. It also carries the 12 month limited warranty [1]. I ...
+    log> 2026-11-20 16:55:29,656 INFO app.graph: 层1 降级 961→965 轮数=2 层1 4324→3755 token 预算=3954 conversation=900147
+    log> 2026-11-20 16:55:29,658 INFO app.graph: summary trigger 层2 约 1832 token > 预算 1695 区间=(0,965] conversation=900147
+    log> 2026-11-20 16:55:29,658 INFO app.memory.summarizer: summary start conversation=900147 区间=(0,965]
+    log> 2026-11-20 16:55:31,249 INFO app.memory.summarizer: summary done conversation=900147 第1段 区间=[952,965] chars=507 latency_ms=1593
+    log> 2026-11-20 16:55:32,553 INFO app.graph: turn conversation=900147 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9895 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7139 stop_reason=answered tools= options= latency_ms=2921
 
-turns until the first summary segment: 40
-[PASS] seg2 layer-1 demotion logged -- 2026-11-20 16:04:11,029 INFO app.graph: 层1 降级 0→829 轮数=1 层1 4220→3647 token 预算=3954 conversation=900145
-[PASS] seg2 summary trigger logged -- 2026-11-20 16:05:41,078 INFO app.graph: summary trigger 层2 约 1787 token > 预算 1695 区间=(0,855] conversation=900145
-[FAIL] seg2 summary done (segment 1) logged
+turns until the first summary segment: 18
+[PASS] seg2 layer-1 demotion logged -- 2026-11-20 16:54:56,123 INFO app.graph: 层1 降级 0→953 轮数=1 层1 4241→3744 token 预算=3954 conversation=900147
+[PASS] seg2 summary trigger logged -- 2026-11-20 16:55:29,658 INFO app.graph: summary trigger 层2 约 1832 token > 预算 1695 区间=(0,965] conversation=900147
+[PASS] seg2 summary done (segment 1) logged -- 2026-11-20 16:55:31,249 INFO app.memory.summarizer: summary done conversation=900147 第1段 区间=[952,965] chars=507 latency_ms=1593
 [PASS] seg2 cascade order: demotion before trigger
 
 --- acceptance 4: the summary does not block the triggering turn
-[FAIL] seg2 summary non-blocking -- no trigger/done pair to compare
+trigger:      2026-11-20 16:55:29,658 INFO app.graph: summary trigger 层2 约 1832 token > 预算 1695 区间=(0,965] conversation=900147
+start:        2026-11-20 16:55:29,658 INFO app.memory.summarizer: summary start conversation=900147 区间=(0,965]
+turn done:    2026-11-20 16:55:32,553 INFO app.graph: turn conversation=900147 intent=product_inquiry confidence=0.95 intent_error=None resolve_error=None intent_model=large route=knowledge trace=prepare_context>resolve_reference>classify_intent>route>retrieve>confidence_gate>agent_llm>log_turn gate=strong top_score=0.9895 order_lookup=None queries=0 verdict=- agent_steps=1 agent_tokens=7139 stop_reason=answered tools= options= latency_ms=2921
+summary done: 2026-11-20 16:55:31,249 INFO app.memory.summarizer: summary done conversation=900147 第1段 区间=[952,965] chars=507 latency_ms=1593
+[FAIL] seg2 summary non-blocking (done after the triggering turn's reply, or the agent called the model while the summary was still running) -- summary done before turn line latency_ms=2921; model calls between trigger and done: 0
 
 --- recall question
---- turn 41 (4.8s, tools=query_order)
+--- turn 19 (5.9s, tools=query_logistics,offer_human_options)
     user: 最开始那个订单后来怎么说
-    bot:  Order 1007 is still in the paid stage — it hasn't shipped yet. It contains 3 × Webcam HD 1080p, 1 × Ceramic Coffee Mug Set and 3 × Classic Cotton T-Shirt, totalling 1625.88, placed on 2026-10-07. I can't confirm a dispatch date. Would you like me to show you the options to have a colleague follow up on it?
-    log> 2026-11-20 16:06:27,044 INFO app.graph: 层1 降级 873→877 轮数=2 层1 4197→3936 token 预算=3954 conversation=900145
-    log> 2026-11-20 16:06:27,045 INFO app.graph: summary trigger 层2 约 2828 token > 预算 1695 区间=(0,877] conversation=900145
-    log> 2026-11-20 16:06:27,045 INFO app.memory.summarizer: summary start conversation=900145 区间=(0,877]
-    log> 2026-11-20 16:06:31,774 INFO app.graph: turn conversation=900145 intent=order confidence=0.85 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=2 agent_tokens=16249 stop_reason=answered tools=query_order options= latency_ms=4750
+    bot:  Order 1007 (Webcam HD 1080p ×3, Ceramic Coffee Mug Set ×1, Classic Cotton T-Shirt ×3) still hasn't shipped — there's no tracking information yet. I still can't confirm a shipping date or whether you'll get an SMS notification. Please contact a human colleague to follow up — you can choose an option using the buttons below. You can choose an option using the buttons below to reach a human colleague.
+    log> 2026-11-20 16:55:38,749 INFO app.graph: turn conversation=900147 intent=order confidence=0.60 intent_error=None resolve_error=None intent_model=large route=business trace=prepare_context>resolve_reference>classify_intent>route>agent_llm>agent_tools>agent_llm>agent_tools>agent_llm>log_turn gate=None top_score=None order_lookup=None queries=0 verdict=- agent_steps=3 agent_tokens=16167 stop_reason=max_steps tools=query_logistics,offer_human_options options=human,ticket latency_ms=5875
 [FAIL] seg2 recall answer names order 1009
 [FAIL] seg2 recall answer names the request -- matched: 
-[FAIL] seg2 recall turn sees the summary -- 2026-11-20 16:06:27,045 INFO app.context: history_ctx conversation=900145 summary=-
-[FAIL] seg2 recall layer 1 no longer holds turn 1 (answer comes from the summary)
+[PASS] seg2 recall turn sees the summary -- 2026-11-20 16:55:32,873 INFO app.context: history_ctx conversation=900147 summary=用户要求把订单 1009（Resistance Bands Set）的收货地址改为上海市浦东新区张江路 88 号，客服未处理。用户询问订单 1001（Wireless Mouse M3）物流进度及本周能否送达，客服未处理。用户询问订单 1006（Classic Cotton T-Shirt）状态，客服未处理。用户询问订单 1004（The Pragmatic Programmer）签收日期和派送城市，客服未处理。用户询问 Noise-Cancelling Headphones 库存、价格、降噪效果、地铁适用性和续航，客服答复有货、496.84、30 小时续航，无法确认降噪强度和地铁表现。用户要求核对订单 1003（Bamboo Storage Box、Classic Cotton T-Shirt、Adjustable Dumbbell Set）总金额和每件数量，客服给出明细和总额 2,091.04。用户询问运费规则、约 45 美元订单能否免运费、标准与加急时效，客服答复标准运费 4.99 USD、满 50 USD 免标准运费、标准 3-5 个工作日、加急 1-2 个工作日、国际 7-14 个工作日。
+[PASS] seg2 recall layer 1 no longer holds turn 1 (answer comes from the summary)
 
 === ch07-3) Greppable context lines (acceptance 4): Select-String model_ctx / history_ctx in .scratch/ch07-demo/seg2-demo/app.log ===
-model_ctx records: 65   history_ctx records: 41   (turns: 41)
-[PASS] seg3 history_ctx once per turn -- 41 vs 41 turns
+model_ctx records: 41   history_ctx records: 19   (turns: 19)
+[PASS] seg3 history_ctx once per turn -- 19 vs 19 turns
 [PASS] seg3 model_ctx present
 
 --- last history_ctx record (recall turn), first 30 lines, each cut to 220 chars:
-2026-11-20 16:06:27,045 INFO app.context: history_ctx conversation=900145 summary=- window_msgs=125 tokens≈6764
-  [user] 你好，我的订单 1009 买的是 Resistance Bands Set，我下周要搬家，想把这单的收货地址改成公司地址：上海市浦东新区张江路 88 号。麻烦帮我改一下，如果改不了请告诉我该怎么处理。
-  [assistant] [tool query_order → ok, ~90 tokens omitted]
+2026-11-20 16:55:32,873 INFO app.context: history_ctx conversation=900147 summary=用户要求把订单 1009（Resistance Bands Set）的收货地址改为上海市浦东新区张江路 88 号，客服未处理。用户询问订单 1001（Wireless Mouse M3）物流进度及本周能否送达，客服未处理。用户询问订单 1006（Classic Cotton ...
+  [user] 订单 1007 还是已付款状态，里面有 Webcam HD 1080p、Ceramic Coffee Mug Set 和 T 恤，什么时候能发货？发货以后会不会有短信通知？大概几天能到？
+  [assistant]  <tool_calls: query_order>
+  [tool] {"ok": true, "found": true, "order": {"order_id": "1007", "phone": "138****1007", "status": "paid", "items": [{"product_id": "P012", "name": "Webcam HD 1080p", "quantity": 3, "unit_price": 54.69}, {"product_id":...
+  [assistant] Order 1007 (Webcam HD 1080p ×3, Ceramic Coffee Mug Set ×1, Classic Cotton T-Shirt ×3, total 1,625.88) is currently in paid status, so it hasn't shipped yet.
+
+I can't confirm a shipping date or whether you'll get an SMS notification — that information isn't available to me. As for delivery time, standard delivery takes 3 to 5 business days and express takes 1 to 2 business day...
+
+Since the order has been sitting in paid status since 2026-10-07, please contact a human colleague to follow up — you can choose an option using the buttons below. <tool_calls: offer_human_options>
+  [tool] {"ok": true}
+  [assistant] You can choose an option using the buttons below to reach a human colleague.
+  [user] LED Desk Lamp 这款台灯有几档亮度？能不能调色温？我想放在书桌上晚上看书用，现在有库存吗，价格是多少？
+  [assistant]  <tool_calls: query_product>
+  [tool] {"ok": true, "items": [{"product_id": "P022", "name": "LED Desk Lamp", "category": "home", "price": 32.23, "stock": 32, "description": "Dimmable desk lamp with a USB charging port."}], "truncated": false}
+  [assistant] The LED Desk Lamp (P022) is in stock — 32 units — at 32.23. The listing describes it as a dimmable desk lamp with a USB charging port.
+
+I can't confirm how many brightness levels it has or whether the colour temperature is adjustable, since the product information doesn't cover that. As general guidance for reading at night, a lamp with adjustable bright...
+  [user] 订单 1004 是 The Pragmatic Programmer，已经签收了，我想再确认一下签收时间和收件城市，家里人说没看到包裹。
   [assistant]  <tool_calls: query_logistics>
-  [tool] {"ok": true, "found": true, "logistics": {"carrier": "ZTO Express", "tracking_no": "ZT668027809529", "status": "shipped", "events": [{"time": "2026-10-25T02:50:00", "location": "Wuhan", "description": "Package p...
-  [assistant] I'm sorry, but I can't change the address on this order. Ord…
-  [user] 订单 1001 的物流到哪了？我买的是 Wireless Mouse M3，下周要出差，想知道这周能不能送到，如果送不到我得改一下收货安排。
-  [assistant] [tool query_logistics → ok, ~153 tokens omitted]
-  [assistant] Order 1001 (Wireless Mouse M3) is in transit with YTO Expres…
-  [user] 帮我查一下订单 1006 的状态，里面是一件 Classic Cotton T-Shirt，我记得下单好几天了，一直没看到派送的通知，是不是卡在哪个中转站了？
-  [assistant] [tool query_order → ok, ~91 tokens omitted]
-  [assistant] [tool query_logistics → ok, ~152 tokens omitted]
-  [assistant] Order 1006 (2 × Classic Cotton T-Shirt) is marked as in tran…
-  [user] 你们的退货政策是怎样的？比如衣服拆了吊牌但是没穿过，还在 30 天以内，能不能退？运费是谁出？需要原包装吗？
+  [tool] {"ok": true, "found": true, "logistics": {"carrier": "ZTO Express", "tracking_no": "JD838380007535", "status": "delivered", "events": [{"time": "2026-10-26T00:22:00", "location": "Shanghai", "description": "Deli...
+  [assistant] I'm sorry to hear your family didn't see the parcel — that's worrying. Per ZTO Express tracking (JD838380007535), order 1004 was marked delivered on 2026-10-26 at 00:22 in Shanghai, signed for by the recipi...
+
+Since the parcel wasn't found, please contact a human colleague to investigate — you can choose an option using the buttons below. <tool_calls: offer_human_options>
+  [tool] {"ok": true}
+  [assistant] You can choose an option using the buttons below to reach a human colleague.
+  [user] 订单 1002 显示已取消，里面有防晒霜、T 恤和降噪耳机，钱什么时候退回来？退到原来的支付方式吗？一般要几个工作日？
   [assistant]  <tool_calls: record_refund_verdict>
   [tool] {"ok": true}
-  [assistant] Here's what I can tell you about returns:
-
-- Most items can …
-  [user] 订单 1004 是 The Pragmatic Programmer，显示已签收，能告诉我是哪天签收的吗？当时是在哪个城市派送的？我这边周末可能不在家，担心被别人代收了。
-  [assistant] [tool query_logistics → ok, ~188 tokens omitted]
-  [assistant] Order 1004 (The Pragmatic Programmer) was delivered on 2026-…
-  [user] Noise-Cancelling Headphones 这款耳机现在还有货吗？价格多少？降噪效果怎么样，适合在地铁上用吗？续航大概多久？
-  [assistant]  <tool_calls: query_product>
-  [tool] {"ok": true, "items": [{"product_id": "P010", "name": "Noise-Cancelling Headphones", "category": "electronics", "price": 496.84, "stock": 94, "description": "Over-ear headphones with 30 hours of battery."}], "tr...
-  [assistant] The Noise-Cancelling Headphones (P010) are in stock — 94 uni…
-  [user] 订单 1003 里有 Bamboo Storage Box、Classic Cotton T-Shirt 和 Adjustable Dumbbell Set，帮我确认一下这单的总金额和每件商品的数量，我要对一下账。
-  [assistant] [tool query_order → ok, ~153 tokens omitted]
-  [assistant] Here's order 1003 (status: delivered, placed 2026-10-13):
+  [assistant] Order 1002 (Mineral Sunscreen SPF 50 ×1, Classic Cotton T-Shirt ×2, Noise-Cancelling Headphones ×2, total 2,128.63) is indeed cancelled.
 
 
 --- last model_ctx record (recall turn), first 30 lines, each cut to 220 chars:
-2026-11-20 16:06:30,509 INFO app.context: model_ctx conversation=900145 step=2 summary=- layer2_msgs=79 layer1_msgs=46 window_msgs=125 tokens≈8482
+2026-11-20 16:55:37,571 INFO app.context: model_ctx conversation=900147 step=3 summary=用户要求把订单 1009（Resistance Bands Set）的收货地址改为上海市浦东新区张江路 88 号，客服未处理。用户询问订单 1001（Wireless Mouse M3）物流进度及本周能否送达，客服未处理。用户询问订单 1006（Classic Co...
   [system] You are Ava, a customer service agent at Acme Store. You help customers with pre… (1463 tokens)
-  [user] 你好，我的订单 1009 买的是 Resistance Bands Set，我下周要搬家，想把这单的收货地址改成公司地址：上海市浦东新区张江路 88 号。麻烦帮我改一下，如果改不了请告诉我该怎么处理。
-  [assistant] [tool query_order → ok, ~90 tokens omitted]
+  [user] 订单 1007 还是已付款状态，里面有 Webcam HD 1080p、Ceramic Coffee Mug Set 和 T 恤，什么时候能发货？发货以后会不会有短信通知？大概几天能到？
+  [assistant]  <tool_calls: query_order>
+  [tool] {"ok": true, "found": true, "order": {"order_id": "1007", "phone": "138****1007", "status": "paid", "items": [{"product_id": "P012", "name": "Webcam HD 1080p", "quantity": 3, "unit_price": 54.69}, {"product_id":...
+  [assistant] Order 1007 (Webcam HD 1080p ×3, Ceramic Coffee Mug Set ×1, Classic Cotton T-Shirt ×3, total 1,625.88) is currently in paid status, so it hasn't shipped yet.
+
+I can't confirm a shipping date or whether you'll get an SMS notification — that information isn't available to me. As for delivery time, standard delivery takes 3 to 5 business days and express takes 1 to 2 business day...
+
+Since the order has been sitting in paid status since 2026-10-07, please contact a human colleague to follow up — you can choose an option using the buttons below. <tool_calls: offer_human_options>
+  [tool] {"ok": true}
+  [assistant] You can choose an option using the buttons below to reach a human colleague.
+  [user] LED Desk Lamp 这款台灯有几档亮度？能不能调色温？我想放在书桌上晚上看书用，现在有库存吗，价格是多少？
+  [assistant]  <tool_calls: query_product>
+  [tool] {"ok": true, "items": [{"product_id": "P022", "name": "LED Desk Lamp", "category": "home", "price": 32.23, "stock": 32, "description": "Dimmable desk lamp with a USB charging port."}], "truncated": false}
+  [assistant] The LED Desk Lamp (P022) is in stock — 32 units — at 32.23. The listing describes it as a dimmable desk lamp with a USB charging port.
+
+I can't confirm how many brightness levels it has or whether the colour temperature is adjustable, since the product information doesn't cover that. As general guidance for reading at night, a lamp with adjustable bright...
+  [user] 订单 1004 是 The Pragmatic Programmer，已经签收了，我想再确认一下签收时间和收件城市，家里人说没看到包裹。
   [assistant]  <tool_calls: query_logistics>
-  [tool] {"ok": true, "found": true, "logistics": {"carrier": "ZTO Express", "tracking_no": "ZT668027809529", "status": "shipped", "events": [{"time": "2026-10-25T02:50:00", "location": "Wuhan", "description": "Package p...
-  [assistant] I'm sorry, but I can't change the address on this order. Ord…
-  [user] 订单 1001 的物流到哪了？我买的是 Wireless Mouse M3，下周要出差，想知道这周能不能送到，如果送不到我得改一下收货安排。
-  [assistant] [tool query_logistics → ok, ~153 tokens omitted]
-  [assistant] Order 1001 (Wireless Mouse M3) is in transit with YTO Expres…
-  [user] 帮我查一下订单 1006 的状态，里面是一件 Classic Cotton T-Shirt，我记得下单好几天了，一直没看到派送的通知，是不是卡在哪个中转站了？
-  [assistant] [tool query_order → ok, ~91 tokens omitted]
-  [assistant] [tool query_logistics → ok, ~152 tokens omitted]
-  [assistant] Order 1006 (2 × Classic Cotton T-Shirt) is marked as in tran…
-  [user] 你们的退货政策是怎样的？比如衣服拆了吊牌但是没穿过，还在 30 天以内，能不能退？运费是谁出？需要原包装吗？
+  [tool] {"ok": true, "found": true, "logistics": {"carrier": "ZTO Express", "tracking_no": "JD838380007535", "status": "delivered", "events": [{"time": "2026-10-26T00:22:00", "location": "Shanghai", "description": "Deli...
+  [assistant] I'm sorry to hear your family didn't see the parcel — that's worrying. Per ZTO Express tracking (JD838380007535), order 1004 was marked delivered on 2026-10-26 at 00:22 in Shanghai, signed for by the recipi...
+
+Since the parcel wasn't found, please contact a human colleague to investigate — you can choose an option using the buttons below. <tool_calls: offer_human_options>
+  [tool] {"ok": true}
+  [assistant] You can choose an option using the buttons below to reach a human colleague.
+  [user] 订单 1002 显示已取消，里面有防晒霜、T 恤和降噪耳机，钱什么时候退回来？退到原来的支付方式吗？一般要几个工作日？
   [assistant]  <tool_calls: record_refund_verdict>
   [tool] {"ok": true}
-  [assistant] Here's what I can tell you about returns:
-
-- Most items can …
-  [user] 订单 1004 是 The Pragmatic Programmer，显示已签收，能告诉我是哪天签收的吗？当时是在哪个城市派送的？我这边周末可能不在家，担心被别人代收了。
-  [assistant] [tool query_logistics → ok, ~188 tokens omitted]
-  [assistant] Order 1004 (The Pragmatic Programmer) was delivered on 2026-…
-  [user] Noise-Cancelling Headphones 这款耳机现在还有货吗？价格多少？降噪效果怎么样，适合在地铁上用吗？续航大概多久？
-  [assistant]  <tool_calls: query_product>
-  [tool] {"ok": true, "items": [{"product_id": "P010", "name": "Noise-Cancelling Headphones", "category": "electronics", "price": 496.84, "stock": 94, "description": "Over-ear headphones with 30 hours of battery."}], "tr...
-  [assistant] The Noise-Cancelling Headphones (P010) are in stock — 94 uni…
-  [user] 订单 1003 里有 Bamboo Storage Box、Classic Cotton T-Shirt 和 Adjustable Dumbbell Set，帮我确认一下这单的总金额和每件商品的数量，我要对一下账。
-  [assistant] [tool query_order → ok, ~153 tokens omitted]
-  [assistant] Here's order 1003 (status: delivered, placed 2026-10-13):
+  [assistant] Order 1002 (Mineral Sunscreen SPF 50 ×1, Classic Cotton T-Shirt ×2, Noise-Cancelling Headphones ×2, total 2,128.63) is indeed cancelled.
 
 === Result ===
-FAILED checks: seg1 22 turns logged; seg2 summary done (segment 1) logged; seg2 summary non-blocking; seg2 recall answer names order 1009; seg2 recall answer names the request; seg2 recall turn sees the summary; seg2 recall layer 1 no longer holds turn 1 (answer comes from the summary)
+FAILED checks: seg2 summary non-blocking (done after the triggering turn's reply, or the agent called the model while the summary was still running); seg2 recall answer names order 1009; seg2 recall answer names the request

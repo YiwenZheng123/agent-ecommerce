@@ -17,8 +17,8 @@ SUMMARY_SYSTEM = """\
 - 背景里出现的订单号、手机号、型号等标识，只要本批对话没有再次说出，输出里一律不写，即使本批讲的是同一单、同一款；这时用「该订单」「该商品」指代。"""
 
 COMPRESS_SYSTEM = """\
-你是梗概压缩器。下面是一段客服对话梗概的草稿，现有 {draft_chars} 字，超过了 {max_chars} 字的上限，会被直接丢弃。\
-请重写成不超过 {max_chars} 字的版本，至少要删掉 {cut_chars} 字；只改几个字是不够的。
+你是梗概压缩器。下面是一段客服对话梗概的草稿，现有 {draft_chars} 字，太长了。\
+请重写成不超过 {target_chars} 字的版本，至少要删掉 {cut_chars} 字；只改几个字是不够的。
 
 规则：
 - 保留事后查不回来的东西：用户提到的订单号、手机号、型号，原样照抄，不得改写；每一条用户诉求；客服给出的处理结果或承诺；哪些问题尚未解决；用户自己说出的金额或数量。
@@ -42,12 +42,13 @@ def build_summary_messages(dialogue: str, background: list[str], max_chars: int)
     return [SystemMessage(content=SUMMARY_SYSTEM.format(max_chars=max_chars)), HumanMessage(content="\n\n".join(parts))]
 
 
-def build_compress_messages(draft: str, max_chars: int) -> list[BaseMessage]:
-    """One retry for an over-long summary draft: compress it to max_chars without adding anything."""
+def build_compress_messages(draft: str, target_chars: int) -> list[BaseMessage]:
+    """Compress an over-long summary draft to target_chars (the summarizer asks for 60% of its limit) without adding
+    anything."""
     return [
         SystemMessage(
             content=COMPRESS_SYSTEM.format(
-                max_chars=max_chars, draft_chars=len(draft), cut_chars=max(len(draft) - max_chars, 1)
+                target_chars=target_chars, draft_chars=len(draft), cut_chars=max(len(draft) - target_chars, 1)
             )
         ),
         HumanMessage(content=_DRAFT_HEADER + "\n" + draft),

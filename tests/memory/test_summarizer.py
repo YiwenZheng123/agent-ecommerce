@@ -156,7 +156,7 @@ async def test_too_long_summary_compressed_then_stored(session_factory, caplog):
     with caplog.at_level(logging.INFO, logger=LOGGER):
         summarizer.schedule(cid, 0, ids[-1])
         await _settle(summarizer, cid)
-    assert calls == [("长" * 900, 800)]
+    assert calls == [("长" * 900, 480)]  # compress aims for 60% of max_chars
     segments = await _segments(session_factory, cid)
     assert [s.content for s in segments] == ["短" * 300]
     assert (await convs.get_anchors(cid)).summary_upto == ids[-1]
@@ -206,6 +206,25 @@ async def test_compress_rounds_until_fit(session_factory, caplog):
     assert "round=2" in lines[1] and "chars_before=850" in lines[1] and "chars_after=700" in lines[1]
     assert not any(ch in line for line in lines for ch in "一二三")
 
+
+async def test_compress_targets_sixty_percent_and_accepts_under_max(session_factory, caplog):
+    calls = []
+
+    async def fake(dialogue, background):
+        return "长" * 900
+
+    async def compress(draft, target_chars):
+        calls.append(target_chars)
+        return "中" * 700  # over the 480 target but within max_chars=800: accepted, no further round
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, turns=14, compress=compress)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[-1])
+        await _settle(summarizer, cid)
+    assert calls == [480]
+    assert [s.content for s in await _segments(session_factory, cid)] == ["中" * 700]
+    line = next(r.message for r in caplog.records if "summary compress" in r.message)
+    assert "round=1" in line and "target=480" in line and "chars_before=900" in line and "chars_after=700" in line
 
 async def test_compress_gives_up_after_three_rounds(session_factory, caplog):
     calls = []
