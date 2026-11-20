@@ -103,6 +103,30 @@ async def test_covered_range_skipped(session_factory, caplog):
     assert len(calls) == 1 and len(await _segments(session_factory, cid)) == 1
 
 
+async def test_stale_upto_summarizes_only_after_stored_anchor(session_factory, caplog):
+    # Race (final review I1): the caller read summary_upto before an earlier task advanced it, so the scheduled
+    # range (upto, layer1_from] overlaps a segment that already exists. Only (fresh, layer1_from] is summarized.
+    seen = []
+
+    async def fake(dialogue, background):
+        seen.append(dialogue)
+        return f"第{len(seen)}段梗概"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    summarizer.schedule(cid, 0, ids[3])
+    await _settle(summarizer, cid)
+    assert (await convs.get_anchors(cid)).summary_upto == ids[3]
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[7])  # stale upto=0
+        await _settle(summarizer, cid)
+    assert "订单 1000" not in seen[1] and "订单 1001" not in seen[1]
+    assert "订单 1002" in seen[1] and "订单 1003" in seen[1]
+    segs = await _segments(session_factory, cid)
+    assert [(s.seq, s.from_msg_id, s.upto_msg_id) for s in segs] == [(1, ids[0], ids[3]), (2, ids[4], ids[7])]
+    start = [r.message for r in caplog.records if "summary start" in r.message]
+    assert start and f"区间=({ids[3]},{ids[7]}]" in start[0]
+
+
 async def test_failed_summary_keeps_boundary(session_factory, caplog):
     outcomes = [RuntimeError("boom"), "梗概"]
 

@@ -130,12 +130,16 @@ class Summarizer:
         def elapsed_ms() -> int:
             return int((time.monotonic() - started) * 1000)
 
-        logger.info("summary start conversation=%s 区间=(%s,%s]", conversation_id, upto, layer1_from)
         try:
-            if (await self._conversations.get_anchors(conversation_id)).summary_upto >= layer1_from:
+            # The caller's upto can be stale: an earlier task may have advanced the anchor after prepare_context read
+            # it. Start from the fresher of the two so no message is summarized into two segments.
+            fresh = (await self._conversations.get_anchors(conversation_id)).summary_upto
+            lower = max(upto, fresh)
+            logger.info("summary start conversation=%s 区间=(%s,%s]", conversation_id, lower, layer1_from)
+            if fresh >= layer1_from:
                 logger.info("summary skip conversation=%s reason=covered", conversation_id)
                 return
-            rows = await self._messages.load_range(conversation_id, upto, layer1_from)
+            rows = await self._messages.load_range(conversation_id, lower, layer1_from)
             if not rows:
                 logger.info("summary skip conversation=%s reason=empty", conversation_id)
                 return
