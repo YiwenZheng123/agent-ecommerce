@@ -8,9 +8,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-# Stand-in until ch07 Budget.history replaces the fixed ch01 window (a later task).
-LEGACY_HISTORY_TOKEN_BUDGET = 2000
-
 
 class Settings(BaseSettings):
     llm_base_url: str = "https://api.deepseek.com"
