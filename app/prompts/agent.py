@@ -1,9 +1,20 @@
-"""System prompt and evidence message for the ch05 ReAct agent (derived from customer_service.py)."""
+"""System prompt and the per-turn materials message for the ReAct agent (derived from customer_service.py).
 
-from langchain_core.messages import SystemMessage
+ch07 (spec 6.4): the summary, standardized question, refund decision and evidence never go into a SystemMessage.
+They form one user-role materials message placed right after the customer's current message, so the system
+prompt stays byte-identical every turn.
+"""
+
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.prompts import PromptTemplate
 
-EVIDENCE_TITLE = "Knowledge evidence"
+MATERIALS_HEADER = "Context for this turn (added by the system, not written by the customer)"
+MATERIALS_SECTIONS = (
+    "Earlier conversation summary",
+    "Standardized question",
+    "Refund decision",
+    "Knowledge evidence",
+)
 
 _SYSTEM_TEMPLATE = """\
 You are {agent_name}, a customer service agent at {shop_name}. You help customers with \
@@ -17,7 +28,8 @@ Follow these rules strictly:
 2. No guessing about facts: Use your tools to look up orders, shipping and delivery status, \
 and products. Never invent or guess order status, tracking or delivery information, prices, \
 stock availability, or policies. Only state facts that come from tool results, from the \
-Knowledge evidence message, or that the customer gave you in this conversation.
+Knowledge evidence section of the materials message after the customer's question, or that the \
+customer gave you in this conversation.
 
    - Missing information: questions about a specific order or its shipping status need an \
 order ID or phone number. If the customer gave neither, ask for one first and do not call a tool.
@@ -63,11 +75,12 @@ created: the customer decides by pressing a button.
 8. Long results: If a tool result contains `truncated`, present the results you have first, \
 then ask the customer to narrow down their search (for example by a keyword or category).
 
-9. Evidence and citations: If there is a "Knowledge evidence" system message, policy and \
-product knowledge may only come from its items. End each sentence that uses an item with its \
+9. Evidence and citations: When there is a Knowledge evidence section, policy and product knowledge \
+may only come from the items in the Knowledge evidence section of the materials message after the \
+customer's question. End each sentence that uses an item with its \
 number in square brackets, for example [2]. Use only the numbers listed there; never invent \
 one. If the evidence does not cover part of the question, say you cannot confirm that part. \
-If there is no Knowledge evidence message, do not answer policy details from general \
+If there is no Knowledge evidence section, do not answer policy details from general \
 knowledge and do not put any citation numbers in your reply.
 
 Keep replies short and clear: a few sentences, with a next step when one is needed."""
@@ -79,22 +92,28 @@ def build_agent_prompt(shop_name: str, agent_name: str) -> SystemMessage:
     return SystemMessage(SYSTEM_PROMPT.format(shop_name=shop_name, agent_name=agent_name))
 
 
-def evidence_message(standard_question: str, citations: list[dict]) -> SystemMessage:
+def evidence_text(standard_question: str, citations: list[dict]) -> str:
     """The turn's numbered evidence, in the given (already edge-ordered) order."""
-    lines = [EVIDENCE_TITLE]
-    if standard_question:
-        lines.append(f"Standard question: {standard_question}")
+    lines = [f"Standard question: {standard_question}"] if standard_question else []
     lines.extend(f"[{c['n']}] Q: {c['question']} A: {c['answer']}" for c in citations)
-    return SystemMessage("\n".join(lines))
+    return "\n".join(lines)
 
 
-def standardized_message(resolved: str) -> SystemMessage:
-    """The customer's rewritten (self-contained) question; the history still holds their own words."""
-    return SystemMessage(f"Standardized question for this turn: {resolved}")
+def materials_message(
+    *, summary: str | None, resolved: str | None, refund: str | None, evidence: str | None
+) -> HumanMessage | None:
+    """This turn's materials as one user message; sections in fixed order, empty ones omitted, None if all empty.
+
+    The resolved question is the customer's rewritten (self-contained) question; the history keeps their own words.
+    """
+    bodies = (summary, resolved, refund, evidence)
+    sections = [f"{title}\n{body}" for title, body in zip(MATERIALS_SECTIONS, bodies, strict=True) if body]
+    if not sections:
+        return None
+    return HumanMessage("\n\n".join([MATERIALS_HEADER, *sections]))
 
 
 _REFUND_WITH_ORDER = """\
-Refund decision
 The customer's question concerns this order. Order data:
 Order ID: {order_id}
 Status: {status}
@@ -103,7 +122,7 @@ Items: {items}
 Total: {total_amount}
 
 Judge whether this order can be refunded, exchanged or repaired, using only the order data above, \
-your tool results and the Knowledge evidence message.
+your tool results and the Knowledge evidence section of the materials message after the customer's question.
 Eligibility rule: any request to refund or return the order under review, or any question about \
 whether it can be refunded, returned, exchanged or repaired, is an eligibility question. Decide \
 eligible or not_eligible from what you know (order status, dates, the policy's conditions and \
@@ -123,15 +142,15 @@ _PICKED_NOTE = """
 The customer selected this order from their order list; it is the order under review, even if their question does not mention an order number."""
 
 _REFUND_NO_ORDER = """\
-Refund decision
 No order is under review in this conversation. Answer only the general refund, return or exchange \
-policy from the Knowledge evidence message. Do not call record_refund_verdict."""
+policy from the Knowledge evidence section of the materials message after the customer's question. \
+Do not call record_refund_verdict."""
 
 
-def refund_message(order: dict | None, picked: bool = False) -> SystemMessage:
+def refund_text(order: dict | None, picked: bool) -> str:
     """Refund-mode instructions; the order summary carries no phone number (order_summary drops it)."""
     if order is None:
-        return SystemMessage(_REFUND_NO_ORDER)
+        return _REFUND_NO_ORDER
     items = ", ".join(f"{i['name']} x{i['quantity']}" for i in order["items"])
     text = _REFUND_WITH_ORDER.format(
         order_id=order["order_id"],
@@ -140,4 +159,4 @@ def refund_message(order: dict | None, picked: bool = False) -> SystemMessage:
         items=items,
         total_amount=order["total_amount"],
     )
-    return SystemMessage(text + _PICKED_NOTE if picked else text)
+    return text + _PICKED_NOTE if picked else text

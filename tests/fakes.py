@@ -100,6 +100,7 @@ class ToolScriptedChatModel(BaseChatModel):
     seen_inputs: list[list[BaseMessage]] = Field(default_factory=list)
     seen_tools: list[list[str] | None] = Field(default_factory=list)
     seen_tool_choice: list[str | None] = Field(default_factory=list)
+    seen_max_tokens: list[int | None] = Field(default_factory=list)
     _calls: int = PrivateAttr(default=0)
 
     @property
@@ -131,6 +132,7 @@ class ToolScriptedChatModel(BaseChatModel):
         tools = kwargs.get("tools")
         self.seen_tools.append([t["function"]["name"] for t in tools] if tools else None)
         self.seen_tool_choice.append(kwargs.get("tool_choice"))
+        self.seen_max_tokens.append(kwargs.get("max_tokens"))
         for n, chunk in enumerate(self.responses[call]):
             yield ChatGenerationChunk(message=chunk)
             if n == 0 and self.fail_on_call == call:

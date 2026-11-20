@@ -8,7 +8,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.config import LEGACY_HISTORY_TOKEN_BUDGET, get_settings
+from app.core.config import Settings, get_settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.graph.agent import build_agent_graph
@@ -181,6 +181,11 @@ def get_chat_service() -> ChatService:
     )
 
 
+def agent_token_budget(settings: Settings) -> int:
+    """Spec 14: AGENT_TOKEN_BUDGET unset -> MAX_AGENT_STEPS x MODEL_CONTEXT_WINDOW (a runaway guard only)."""
+    return settings.agent_token_budget or settings.max_agent_steps * settings.model_context_window
+
+
 def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
     """Wire the ch05 workflow graph from settings and the process-wide singletons (loads no model eagerly)."""
     settings = get_settings()
@@ -193,10 +198,12 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         session_factory,
         shop_name=settings.shop_name,
         agent_name=settings.agent_name,
-        history_token_budget=LEGACY_HISTORY_TOKEN_BUDGET,
         max_results=settings.tool_max_results,
         max_steps=settings.max_agent_steps,
-        token_budget=settings.agent_token_budget or settings.max_agent_steps * settings.model_context_window,
+        token_budget=agent_token_budget(settings),
+        max_output_tokens=settings.max_output_tokens,
+        tool_result_max_tokens=settings.tool_result_max_tokens,
+        layer1_budget=compute_budget(settings).layer1,
     )
     deps = GraphDeps(
         resolver=build_resolver(

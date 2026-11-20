@@ -1,4 +1,5 @@
 import json
+import logging
 
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
@@ -9,7 +10,7 @@ from app.db.models import Ticket
 from app.graph.agent import AGENT_TOOL_NAMES, OfferHumanOptionsArgs, RefundVerdictArgs, build_agent_graph
 from app.graph.orders import order_summary
 from app.graph.state import turn_input
-from app.prompts.agent import build_agent_prompt, evidence_message, refund_message
+from app.prompts.agent import MATERIALS_HEADER, MATERIALS_SECTIONS, build_agent_prompt
 from app.services.chat_service import EmptyReplyError
 from app.tools import build_registry
 from app.tools.mock_data import get_order
@@ -33,10 +34,12 @@ def make_graph(model, session_factory, **overrides):
     kwargs = dict(
         shop_name="Acme Store",
         agent_name="Ava",
-        history_token_budget=2000,
         max_results=5,
         max_steps=5,
         token_budget=100_000,
+        max_output_tokens=2000,
+        tool_result_max_tokens=1200,
+        layer1_budget=100_000,
     )
     kwargs.update(overrides)
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
@@ -45,6 +48,30 @@ def make_graph(model, session_factory, **overrides):
 
 def make_state(message: str = "Where is my order?", **extra) -> dict:
     return {"messages": [], **turn_input(7, "u1", message), **extra}
+
+
+def make_context(summary: str | None = None, layer2: list | None = None, layer1: list | None = None) -> dict:
+    """The shape prepare_context writes (Task 7)."""
+    return {
+        "summary": summary,
+        "layer2": layer2 or [],
+        "layer1": layer1 or [],
+        "layer2_tokens": 0,
+        "layer1_tokens": 0,
+        "summary_upto": 0,
+        "layer1_from": 0,
+    }
+
+
+def materials(model, call: int = 0) -> str | None:
+    """The materials message of one model call (the HumanMessage starting with the materials header), or None."""
+    found = [
+        m.content
+        for m in model.seen_inputs[call]
+        if isinstance(m, HumanMessage) and m.content.startswith(MATERIALS_HEADER)
+    ]
+    assert len(found) <= 1
+    return found[0] if found else None
 
 
 async def ticket_count(session_factory) -> int:
@@ -223,12 +250,14 @@ async def test_disallowed_tool_is_rejected_not_executed(seeded_session_factory):
     assert await ticket_count(seeded_session_factory) == 0
 
 
-async def test_evidence_message_included_when_citations_present(seeded_session_factory):
+async def test_evidence_in_materials_message_when_citations_present(seeded_session_factory):
     model = ToolScriptedChatModel(responses=[text("30 days [1].")])
     state = make_state("What is the return window?", citations=[CITATION], standard_question="Return window")
     await collect(make_graph(model, seeded_session_factory), state)
+    content = materials(model)
+    assert "Knowledge evidence" in content and "[1] Q: What is the return window?" in content
     systems = [m for m in model.seen_inputs[0] if isinstance(m, SystemMessage)]
-    assert any("Knowledge evidence" in m.content and "[1]" in m.content for m in systems)
+    assert len(systems) == 1 and "30 days from delivery." not in systems[0].content
 
 
 async def test_no_evidence_message_without_citations(seeded_session_factory):
@@ -240,11 +269,177 @@ async def test_no_evidence_message_without_citations(seeded_session_factory):
 
 async def test_history_and_turn_messages_reach_model(seeded_session_factory):
     model = ToolScriptedChatModel(responses=[text("Sure")])
-    history = [HumanMessage("earlier"), AIMessage("earlier answer")]
-    await collect(make_graph(model, seeded_session_factory), make_state("now", messages=history))
+    context = make_context(layer2=[HumanMessage("older"), AIMessage("older answer")],
+                           layer1=[HumanMessage("earlier"), AIMessage("earlier answer")])
+    # `messages` is no longer read by the agent: only the layered context is.
+    state = make_state("now", messages=[HumanMessage("ignored")], context=context)
+    await collect(make_graph(model, seeded_session_factory), state)
     seen = model.seen_inputs[0]
     assert isinstance(seen[0], SystemMessage)
-    assert [m.content for m in seen[1:]] == ["earlier", "earlier answer", "now"]
+    assert [m.content for m in seen[1:]] == ["older", "older answer", "earlier", "earlier answer", "now"]
+
+
+# --- ch07 task 8: layered assembly, materials message, hard limits ---
+
+
+async def test_exactly_one_system_message_and_order(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("30 days [1].")])
+    context = make_context(
+        summary="客户报过订单 1003，诉求退货",
+        layer2=[HumanMessage("L2 question"), AIMessage("L2 answer…")],
+        layer1=[HumanMessage("L1 question"), AIMessage("L1 answer")],
+    )
+    state = make_state(
+        "那个能退吗",
+        route="refund_flow",
+        order_id="1003",
+        order=ORDER_1003,
+        resolved_message="Can order 1003 be returned?",
+        citations=[CITATION],
+        standard_question="Return window",
+        context=context,
+    )
+    await collect(make_graph(model, seeded_session_factory), state)
+    seen = model.seen_inputs[0]
+    assert [type(m) for m in seen] == [
+        SystemMessage, HumanMessage, AIMessage, HumanMessage, AIMessage, HumanMessage, HumanMessage,
+    ]
+    assert [m.content for m in seen[1:6]] == ["L2 question", "L2 answer…", "L1 question", "L1 answer", "那个能退吗"]
+    content = seen[6].content
+    assert content == materials(model)
+    positions = [content.index(title) for title in MATERIALS_SECTIONS]
+    assert positions == sorted(positions)
+    assert len(MATERIALS_SECTIONS) == 4
+    assert "客户报过订单 1003" in content and "Can order 1003 be returned?" in content
+    assert "30 days from delivery." in content
+    system = seen[0].content
+    assert "客户报过订单" not in system and "30 days from delivery." not in system
+    assert "Can order 1003 be returned?" not in system
+
+
+async def test_refund_decision_in_materials_not_system(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    await collect(make_graph(model, seeded_session_factory), refund_state(citations=[CITATION]))
+    seen = model.seen_inputs[0]
+    assert sum(isinstance(m, SystemMessage) for m in seen) == 1
+    assert "Refund decision" not in seen[0].content and "Order ID: 1003" not in seen[0].content
+    assert "Order ID: 1003" in materials(model)
+
+
+async def test_prefix_stable_across_two_calls(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("A"), text("B")])
+    graph = make_graph(model, seeded_session_factory)
+    context = make_context(summary="S", layer2=[HumanMessage("q"), AIMessage("a…")], layer1=[HumanMessage("q1")])
+    state = make_state("hi", citations=[CITATION], context=context)
+    await collect(graph, state)
+    await collect(graph, state)
+    first, second = model.seen_inputs
+    assert first[:3] == second[:3]
+    assert [m.content for m in first[:3]] == [m.content for m in second[:3]]
+    assert first == second
+
+
+async def test_no_materials_message_when_nothing_to_add(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    state = make_state("hi", resolved_message="hi", context=make_context(layer1=[HumanMessage("x"), AIMessage("y")]))
+    await collect(make_graph(model, seeded_session_factory), state)
+    seen = model.seen_inputs[0]
+    assert materials(model) is None
+    assert [m.content for m in seen[1:]] == ["x", "y", "hi"]
+
+
+async def test_materials_stay_before_this_turns_react_steps(seeded_session_factory):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_logistics", '{"order_id":"1001"}'), text("Shipped.")]
+    )
+    _, state = await collect(make_graph(model, seeded_session_factory), make_state(citations=[CITATION]))
+    second = model.seen_inputs[1]
+    assert [type(m) for m in second[1:]] == [HumanMessage, HumanMessage, AIMessage, ToolMessage]
+    assert second[2].content == materials(model, 1)
+    # The materials message never lands in State.
+    assert not any(isinstance(m, HumanMessage) and m.content.startswith(MATERIALS_HEADER) for m in state["turn_messages"])
+
+
+async def test_layer1_tool_items_are_neutralized(seeded_session_factory):
+    """Tool steps of earlier turns still reach the model through layer 1 (no longer via MySQL), neutralized."""
+    faq_call = AIMessage("", tool_calls=[{"id": "f1", "name": "query_faq", "args": {"question": "q"}, "type": "tool_call"}])
+    faq_result = ToolMessage(json.dumps({"ok": True, "items": [{"n": 1, "answer": "30 days."}]}), tool_call_id="f1")
+    layer1 = [HumanMessage("return window?"), faq_call, faq_result, AIMessage("It is 30 days [1].")]
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    await collect(make_graph(model, seeded_session_factory), make_state("hi", context=make_context(layer1=layer1)))
+    seen = model.seen_inputs[0]
+    tool_seen = next(m for m in seen if isinstance(m, ToolMessage))
+    assert json.loads(tool_seen.content)["items"][0] == {"ref": 1, "answer": "30 days."}
+    assert seen[4].content == "It is 30 days."
+    assert layer1[3].content == "It is 30 days [1]."  # the context itself is untouched
+
+
+async def test_layer1_trimmed_to_budget_from_oldest_turn(seeded_session_factory):
+    old = [HumanMessage("old " * 200), AIMessage("old answer " * 50)]
+    recent = [HumanMessage("recent"), AIMessage("recent answer")]
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    graph = make_graph(model, seeded_session_factory, layer1_budget=50)
+    await collect(graph, make_state("hi", context=make_context(layer1=[*old, *recent])))
+    assert [m.content for m in model.seen_inputs[0][1:]] == ["recent", "recent answer", "hi"]
+
+
+async def test_output_capped_with_max_tokens(seeded_session_factory):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_logistics", '{"order_id":"1001"}'), text("Done.")]
+    )
+    await collect(make_graph(model, seeded_session_factory, max_output_tokens=321, max_steps=2), make_state())
+    assert model.seen_max_tokens == [321, 321]  # normal step and the forced final step
+    model = ToolScriptedChatModel(responses=[text("Hi")])
+    await collect(make_graph(model, seeded_session_factory, max_output_tokens=123), refund_state())
+    assert model.seen_max_tokens == [123]
+
+
+async def test_tool_result_truncated_to_budget(seeded_session_factory):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_product", '{"category":"electronics"}'), text("Here are some.")]
+    )
+    graph = make_graph(model, seeded_session_factory, tool_result_max_tokens=60)
+    _, state = await collect(graph, make_state("show me products"))
+    tool_msg = state["turn_messages"][2]
+    payload = json.loads(tool_msg.content)
+    assert payload["truncated"] is True and payload["ok"] is True
+    assert isinstance(payload["partial"], str) and payload["partial"]
+    from app.memory.tokens import count_text_tokens
+
+    assert count_text_tokens(tool_msg.content) <= 60
+
+
+async def test_small_tool_result_not_truncated(seeded_session_factory):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_logistics", '{"order_id":"1001"}'), text("Shipped.")]
+    )
+    _, state = await collect(make_graph(model, seeded_session_factory), make_state())
+    assert "partial" not in json.loads(state["turn_messages"][2].content)
+
+
+async def test_model_ctx_logged_per_step(seeded_session_factory, caplog):
+    model = ToolScriptedChatModel(
+        responses=[tool_call_chunks("c1", "query_logistics", '{"order_id":"1001"}'), text("Shipped.")]
+    )
+    context = make_context(summary="梗概全文", layer2=[HumanMessage("q2"), AIMessage("a2")], layer1=[HumanMessage("q1")])
+    state = make_state("我的订单呢", citations=[CITATION], context=context)
+    with caplog.at_level(logging.INFO, logger="app.context"):
+        await collect(make_graph(model, seeded_session_factory), state)
+    records = [r.getMessage() for r in caplog.records if r.name == "app.context"]
+    assert len(records) == 2
+    for step, record in enumerate(records, start=1):
+        header = record.splitlines()[0]
+        assert header.startswith("model_ctx conversation=7 ")
+        assert f"step={step} " in header
+        assert "summary=梗概全文 " in header
+        assert "layer2_msgs=2 layer1_msgs=1 window_msgs=3 tokens≈" in header
+        assert "[user] 我的订单呢" in record
+        assert "30 days from delivery." in record  # materials logged in full
+    system_line = next(line for line in records[0].splitlines() if line.startswith("  [system]"))
+    assert "tokens" in system_line and len(system_line) < 200  # first 80 chars + token count only
+    assert "[tool]" in records[1] and "[tool]" not in records[0]
+    # No other logger carries the user's text.
+    assert not any("我的订单呢" in r.getMessage() for r in caplog.records if r.name != "app.context")
 
 
 async def test_tool_markup_raises(seeded_session_factory):
@@ -283,15 +478,6 @@ def test_agent_prompt_rules():
     assert "at most one round" not in text_
 
 
-def test_evidence_message_format_keeps_order():
-    second = {**CITATION, "n": 2, "question": "Q2?", "answer": "A2."}
-    msg = evidence_message("Return window", [second, CITATION])
-    assert isinstance(msg, SystemMessage)
-    assert msg.content.startswith("Knowledge evidence")
-    assert "Return window" in msg.content
-    assert msg.content.index("[2] Q: Q2? A: A2.") < msg.content.index("[1] Q: What is the return window?")
-
-
 # --- refund mode (ch06 task 5) ---
 
 ORDER_1003 = order_summary(get_order("1003"))
@@ -299,10 +485,6 @@ ORDER_1003 = order_summary(get_order("1003"))
 
 def refund_state(message: str = "Can I return my order?", **extra) -> dict:
     return make_state(message, route="refund_flow", order_id="1003", order=ORDER_1003, **extra)
-
-
-def seen_systems(model, call: int = 0) -> list[str]:
-    return [m.content for m in model.seen_inputs[call] if isinstance(m, SystemMessage)]
 
 
 async def test_refund_mode_binds_verdict_tool(seeded_session_factory):
@@ -381,47 +563,23 @@ async def test_invalid_verdict_args_reported_back(seeded_session_factory):
     }
 
 
-async def test_standardized_message_added_only_when_different(seeded_session_factory):
+async def test_standardized_question_added_only_when_different(seeded_session_factory):
     model = ToolScriptedChatModel(responses=[text("A"), text("B"), text("C")])
     graph = make_graph(model, seeded_session_factory)
     await collect(graph, make_state("it is broken", resolved_message="My order 1003 arrived broken"))
     await collect(graph, make_state("same", resolved_message="same"))
     await collect(graph, make_state("no resolve"))
-    first, second, third = (seen_systems(model, i) for i in range(3))
-    assert "Standardized question for this turn: My order 1003 arrived broken" in first
-    assert len(second) == 1 and len(third) == 1
+    first, second, third = (materials(model, i) for i in range(3))
+    assert "Standardized question\nMy order 1003 arrived broken" in first
+    assert second is None and third is None
 
 
-async def test_refund_message_precedes_evidence(seeded_session_factory):
+async def test_refund_decision_precedes_evidence(seeded_session_factory):
     model = ToolScriptedChatModel(responses=[text("Hi")])
     state_in = refund_state(citations=[CITATION], standard_question="Return window")
     await collect(make_graph(model, seeded_session_factory), state_in)
-    systems = seen_systems(model)
-    refund_at = next(i for i, c in enumerate(systems) if "Refund decision" in c)
-    evidence_at = next(i for i, c in enumerate(systems) if c.startswith("Knowledge evidence"))
-    assert refund_at < evidence_at
-
-
-def test_refund_message_with_order_has_summary_no_phone():
-    content = refund_message(ORDER_1003).content
-    assert "Refund decision" in content and "record_refund_verdict" in content
-    assert "1003" in content and ORDER_1003["items"][0]["name"] in content
-    assert "1380000" not in content
-    assert "not_applicable" in content
-
-
-def test_refund_message_forbids_asking_reason_and_defines_eligibility():
-    content = refund_message(ORDER_1003).content
-    assert "Do not ask for the refund reason" in content
-    assert "is an eligibility question" in content
-    assert "Use not_applicable only when" in content
-    assert "Do not ask for the refund reason" in refund_message(ORDER_1003, picked=True).content
-
-
-def test_refund_message_without_order_forbids_verdict():
-    content = refund_message(None).content
-    assert "Do not call record_refund_verdict" in content
-    assert "Order ID" not in content
+    content = materials(model)
+    assert content.index("Refund decision") < content.index("Knowledge evidence")
 
 
 @pytest.mark.parametrize(
@@ -438,18 +596,11 @@ def test_verdict_args_reject_bad_input(payload):
         RefundVerdictArgs(**payload)
 
 
-def test_refund_message_after_picker_says_customer_selected_order():
-    picked = refund_message(ORDER_1003, picked=True).content
-    assert "selected this order from their order list" in picked
-    assert "selected this order" not in refund_message(ORDER_1003).content
-    assert "selected this order" not in refund_message(None, picked=True).content
-
-
 async def test_agent_tells_model_when_order_was_picked(seeded_session_factory):
     model = ToolScriptedChatModel(responses=[text("A"), text("B")])
     graph = make_graph(model, seeded_session_factory)
     await collect(graph, refund_state(trace=["pick_order"]))
     await collect(graph, refund_state())
-    picked, typed = (" ".join(seen_systems(model, i)) for i in range(2))
+    picked, typed = materials(model, 0), materials(model, 1)
     assert "selected this order from their order list" in picked
     assert "selected this order" not in typed

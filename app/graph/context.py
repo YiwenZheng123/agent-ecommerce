@@ -36,7 +36,7 @@ def _flatten(turns: list[Turn]) -> list[BaseMessage]:
     return [m for t in turns for m in t.messages]
 
 
-def _line(message: BaseMessage) -> str:
+def context_line(message: BaseMessage) -> str:
     content = message.content if isinstance(message.content, str) else str(message.content)
     text = f"  [{_ROLE.get(message.type, message.type)}] {content}"
     if isinstance(message, AIMessage) and message.tool_calls:
@@ -46,7 +46,7 @@ def _line(message: BaseMessage) -> str:
 
 def _log_history_ctx(conversation_id: int, summary: str | None, window: list[BaseMessage], tokens: int) -> None:
     header = f"history_ctx conversation={conversation_id} summary={summary or '-'} window_msgs={len(window)} tokens≈{tokens}"
-    context_logger.info("\n".join([header, *(_line(m) for m in window)]))
+    context_logger.info("\n".join([header, *(context_line(m) for m in window)]))
 
 
 def make_prepare_context(

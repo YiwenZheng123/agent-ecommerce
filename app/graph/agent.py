@@ -1,20 +1,27 @@
-"""The main agent: a hand-written ReAct subgraph agent_llm <-> agent_tools (spec 6)."""
+"""The main agent: a hand-written ReAct subgraph agent_llm <-> agent_tools (spec 6).
+
+ch07 (spec 6.4): the model input is assembled from prepare_context's layered view in a fixed order —
+system, layer 2, layer 1 (neutralized, trimmed to the layer-1 budget as a last guard), the customer's current
+message, one materials message, this turn's ReAct steps. Exactly one SystemMessage; outputs are capped at
+max_output_tokens; big tool results are truncated; every model call logs `model_ctx` on `app.context`.
+"""
 
 import json
+import logging
 from typing import Annotated, Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, SystemMessage, ToolMessage, trim_messages
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.graph.context import context_line
 from app.graph.state import TurnState, emit, visit
-from app.memory.tokens import count_tokens
-from app.memory.trimming import TokenCounter, trim_history
-from app.prompts.agent import build_agent_prompt, evidence_message, refund_message, standardized_message
+from app.memory.tokens import count_text_tokens, count_tokens
+from app.prompts.agent import build_agent_prompt, evidence_text, materials_message, refund_text
 from app.prompts.scripts import HUMAN_OPTIONS_ORDER
 from app.services.chat_service import INVALID_ARGS, EmptyReplyError, has_tool_markup
 from app.services.faq_turn import neutralize_history
@@ -28,6 +35,11 @@ _UNKNOWN_TOOL = json.dumps({"ok": False, "error": "Unknown tool"})
 _OK = json.dumps({"ok": True})
 # Kept on the AIMessage only for agent_tools; langchain-openai never sends this key upstream.
 _INVALID_KEY = "invalid_tool_call_ids"
+_SYSTEM_LOG_CHARS = 80
+
+logger = logging.getLogger("app.graph")
+# The only logger allowed to carry user text (spec 9).
+context_logger = logging.getLogger("app.context")
 
 
 class OfferHumanOptionsArgs(BaseModel):
@@ -107,6 +119,72 @@ def _aggregate_calls(raw_calls: dict[int, dict[str, Any]]) -> list[dict[str, Any
     return calls
 
 
+def truncate_tool_result(result: ToolResult, max_tokens: int) -> ToolResult:
+    """Spec 14: a result over max_tokens becomes {"ok", "truncated": true, "partial"} within max_tokens."""
+    used = count_text_tokens(result.content)
+    if used <= max_tokens:
+        return result
+
+    def wrap(partial: str) -> str:
+        return json.dumps({"ok": result.ok, "truncated": True, "partial": partial}, ensure_ascii=False)
+
+    room = max(0, max_tokens - count_text_tokens(wrap("")))
+    keep = len(result.content) * room // used  # proportional cut of the original text
+    content = wrap(result.content[:keep])
+    while keep > 0 and count_text_tokens(content) > max_tokens:  # JSON escaping can push it over
+        keep = keep * 9 // 10
+        content = wrap(result.content[:keep])
+    logger.info("tool result truncated name=%s tokens %d→%d limit=%d", result.name, used, count_text_tokens(content), max_tokens)
+    return ToolResult(result.call_id, result.name, result.ok, content)
+
+
+def assemble_model_input(
+    system: SystemMessage, state: TurnState, *, layer1_budget: int
+) -> tuple[list[BaseMessage], dict[str, Any]]:
+    """Spec 6.4 order; returns the messages and the parts `model_ctx` reports (summary, layer sizes, materials)."""
+    context = state.get("context") or {}
+    summary = context.get("summary")
+    layer2: list[BaseMessage] = list(context.get("layer2") or [])
+    # Normally prepare_context already demoted layer 1 within budget; this only guards a misconfiguration.
+    layer1: list[BaseMessage] = trim_messages(
+        neutralize_history(context.get("layer1") or []),
+        strategy="last",
+        start_on="human",
+        max_tokens=layer1_budget,
+        token_counter=count_tokens,
+    )
+    resolved = state["resolved_message"]
+    refund = None
+    if state["route"] == REFUND_ROUTE:
+        refund = refund_text(state["order"], picked="pick_order" in state["trace"])
+    materials = materials_message(
+        summary=summary,
+        resolved=resolved if resolved and resolved != state["user_message"] else None,
+        refund=refund,
+        evidence=evidence_text(state["standard_question"], state["citations"]) if state["citations"] else None,
+    )
+    current, *steps = state["turn_messages"]
+    messages = [system, *layer2, *layer1, current, *([materials] if materials else []), *steps]
+    return messages, {"summary": summary, "layer2": len(layer2), "layer1": len(layer1), "materials": materials}
+
+
+def _log_model_ctx(conversation_id: int, step: int, messages: list[BaseMessage], parts: dict[str, Any]) -> None:
+    """Spec 9 `model_ctx`: the system prompt as its first 80 chars + token count, everything else in full."""
+    a, b = parts["layer2"], parts["layer1"]
+    header = (
+        f"model_ctx conversation={conversation_id} step={step} summary={parts['summary'] or '-'} "
+        f"layer2_msgs={a} layer1_msgs={b} window_msgs={a + b} tokens≈{count_tokens(messages)}"
+    )
+    lines = [header]
+    for message in messages:
+        if isinstance(message, SystemMessage):
+            head = message.content[:_SYSTEM_LOG_CHARS].replace("\n", " ")
+            lines.append(f"  [system] {head}… ({count_tokens([message])} tokens)")
+        else:
+            lines.append(context_line(message))
+    context_logger.info("\n".join(lines))
+
+
 def build_agent_graph(
     model: BaseChatModel,
     registry: ToolRegistry,
@@ -114,19 +192,23 @@ def build_agent_graph(
     *,
     shop_name: str,
     agent_name: str,
-    history_token_budget: int,
     max_results: int,
     max_steps: int,
     token_budget: int,
-    token_counter: TokenCounter = count_tokens,
+    max_output_tokens: int,
+    tool_result_max_tokens: int,
+    layer1_budget: int,
 ) -> CompiledStateGraph:
     system = build_agent_prompt(shop_name, agent_name)
     tools: list[BaseTool] = [*(registry.get(name) for name in AGENT_TOOL_NAMES), offer_human_options]
-    model_with_tools = model.bind_tools(tools)
-    model_final = model.bind_tools(tools, tool_choice="none")
+    # max_tokens goes through bind_tools' kwargs: a `.bind(max_tokens=...)` made *before* bind_tools is dropped
+    # (RunnableBinding delegates bind_tools to the bare model), so the cap must be bound together with the tools.
+    cap = {"max_tokens": max_output_tokens}
+    model_with_tools = model.bind_tools(tools, **cap)
+    model_final = model.bind_tools(tools, tool_choice="none", **cap)
     refund_tools = [*tools, record_refund_verdict]
-    refund_with_tools = model.bind_tools(refund_tools)
-    refund_final = model.bind_tools(refund_tools, tool_choice="none")
+    refund_with_tools = model.bind_tools(refund_tools, **cap)
+    refund_final = model.bind_tools(refund_tools, tool_choice="none", **cap)
 
     async def agent_llm(state: TurnState) -> dict:
         trace = visit(state, "agent_llm")
@@ -137,16 +219,9 @@ def build_agent_graph(
         else:
             forced = None
 
-        history = neutralize_history(trim_history(state["messages"], history_token_budget, token_counter))
-        messages: list[BaseMessage] = [system, *history]
+        messages, parts = assemble_model_input(system, state, layer1_budget=layer1_budget)
         refund_mode = state["route"] == REFUND_ROUTE
-        if state["resolved_message"] and state["resolved_message"] != state["user_message"]:
-            messages.append(standardized_message(state["resolved_message"]))
-        if refund_mode:
-            messages.append(refund_message(state["order"], picked="pick_order" in state["trace"]))
-        if state["citations"]:
-            messages.append(evidence_message(state["standard_question"], state["citations"]))
-        messages.extend(state["turn_messages"])
+        _log_model_ctx(state["conversation_id"], state["agent_steps"] + 1, messages, parts)
         had_text = any(isinstance(m, AIMessage) and m.text for m in state["turn_messages"])
 
         aggregate: AIMessageChunk | None = None
@@ -186,7 +261,7 @@ def build_agent_graph(
         )
 
         usage = aggregate.usage_metadata if aggregate is not None else None
-        used = usage["total_tokens"] if usage else token_counter(messages) + token_counter([ai])
+        used = usage["total_tokens"] if usage else count_tokens(messages) + count_tokens([ai])
 
         stop_reason = state["stop_reason"]
         if forced:
@@ -236,6 +311,7 @@ def build_agent_graph(
                 result = await registry.execute(call, context)
             else:
                 result = ToolResult(call_id, name, False, _UNKNOWN_TOOL)
+            result = truncate_tool_result(result, tool_result_max_tokens)
             emit({"type": "tool", "call_id": call_id, "name": name, "status": "done", "ok": result.ok})
             tool_messages.append(result.to_message())
         return {**trace, **update, "turn_messages": [*state["turn_messages"], *tool_messages]}
