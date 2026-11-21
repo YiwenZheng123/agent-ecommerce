@@ -23,6 +23,12 @@ COMPRESS_MAX_ROUNDS = 3
 # The compress step is asked for 60% of max_chars: aimed at the limit itself, the model returns a draft that is only
 # slightly over it unchanged. Acceptance is still len(text) <= max_chars.
 COMPRESS_TARGET_RATIO = 0.6
+# M1 back-off (user decision 2026-11-20): after the n-th consecutive failure skip the next min(2**(n-1), 8) triggers.
+BACKOFF_MAX_SKIPS = 8
+
+
+def backoff_skips(failures: int) -> int:
+    return min(2 ** (failures - 1), BACKOFF_MAX_SKIPS)
 
 
 def compress_target(max_chars: int) -> int:
@@ -129,6 +135,9 @@ class Summarizer:
         self._inject_max_tokens = inject_max_tokens
         self._batch_max_tokens = batch_max_tokens
         self._tasks: dict[int, asyncio.Task] = {}
+        # In-memory per process, cleared on restart: consecutive failures and triggers still to skip.
+        self._failures: dict[int, int] = {}
+        self._skips: dict[int, int] = {}
 
     def running(self, conversation_id: int) -> bool:
         task = self._tasks.get(conversation_id)
@@ -139,10 +148,27 @@ class Summarizer:
         if self.running(conversation_id):
             logger.info("summary skip conversation=%s reason=running", conversation_id)
             return False
+        remaining = self._skips.get(conversation_id, 0)
+        if remaining > 0:
+            self._skips[conversation_id] = remaining - 1
+            logger.info("summary skip conversation=%s reason=backoff remaining=%d", conversation_id, remaining - 1)
+            return False
         task = asyncio.create_task(self._run(conversation_id, upto, layer1_from))
         self._tasks[conversation_id] = task
         task.add_done_callback(lambda t: self._forget(conversation_id, t))
         return True
+
+    def backoff_remaining(self, conversation_id: int) -> int:
+        return self._skips.get(conversation_id, 0)
+
+    def _record_failure(self, conversation_id: int) -> None:
+        failures = self._failures.get(conversation_id, 0) + 1
+        self._failures[conversation_id] = failures
+        self._skips[conversation_id] = backoff_skips(failures)
+
+    def _record_success(self, conversation_id: int) -> None:
+        self._failures.pop(conversation_id, None)
+        self._skips.pop(conversation_id, None)
 
     def _forget(self, conversation_id: int, task: asyncio.Task) -> None:
         if self._tasks.get(conversation_id) is task:
@@ -201,6 +227,7 @@ class Summarizer:
                     len(text),
                     elapsed_ms(),
                 )
+                self._record_failure(conversation_id)
                 return
             from_id = rows[0][0]
             seq = await self._summaries.append_segment(
@@ -214,6 +241,7 @@ class Summarizer:
             if seq is None:
                 logger.info("summary skip conversation=%s reason=race", conversation_id)
                 return
+            self._record_success(conversation_id)
             logger.info(
                 "summary done conversation=%s 第%d段 区间=[%s,%s] chars=%d latency_ms=%d",
                 conversation_id,
@@ -229,3 +257,4 @@ class Summarizer:
             logger.warning(
                 "summary failed conversation=%s reason=%s latency_ms=%d", conversation_id, type(exc).__name__, elapsed_ms()
             )
+            self._record_failure(conversation_id)

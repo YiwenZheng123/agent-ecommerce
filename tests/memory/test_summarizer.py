@@ -147,6 +147,7 @@ async def test_failed_summary_keeps_boundary(session_factory, caplog):
     assert (await convs.get_anchors(cid)).summary_upto == 0
     assert await _segments(session_factory, cid) == []
 
+    assert summarizer.schedule(cid, 0, ids[3]) is False  # M1 back-off skips the next trigger
     assert summarizer.schedule(cid, 0, ids[3]) is True
     await _settle(summarizer, cid)
     assert (await convs.get_anchors(cid)).summary_upto == ids[3]
@@ -481,3 +482,78 @@ def test_cap_batch_leading_non_user_rows_join_first_turn():
     assert kept == rows[:3] and capped is True
     kept, capped = cap_batch(rows, max_tokens=10_000)
     assert kept == rows and capped is False
+
+
+# --- M1-b: back-off after consecutive failures (2026-11-20 robustness fix) ---
+
+
+async def _attempts(summarizer, cid, layer1_from, n):
+    """Schedule n times, settling after each; return the list of schedule() results."""
+    out = []
+    for _ in range(n):
+        out.append(summarizer.schedule(cid, 0, layer1_from))
+        await _settle(summarizer, cid)
+    return out
+
+
+async def test_failure_backs_off_exponentially(session_factory, caplog):
+    calls = []
+
+    async def fake(dialogue, background):
+        calls.append(1)
+        return ""  # empty -> rejected
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        results = await _attempts(summarizer, cid, ids[7], 1 + 1 + 1 + 2 + 1 + 4 + 1)
+    # run, skip 1, run, skip 2, run, skip 4, run
+    assert results == [True, False, True, False, False, True, False, False, False, False, True]
+    assert len(calls) == 4
+    assert summarizer.backoff_remaining(cid) == 8
+    assert sum("reason=backoff" in r.message for r in caplog.records) == 7
+
+
+async def test_backoff_capped_at_eight(session_factory):
+    async def fake(dialogue, background):
+        return ""
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    await _attempts(summarizer, cid, ids[7], 1 + 1 + 1 + 2 + 1 + 4 + 1 + 8 + 1)  # 5 failures
+    assert summarizer.backoff_remaining(cid) == 8
+
+
+async def test_success_resets_backoff(session_factory):
+    outcomes = ["", "", "梗概"]
+
+    async def fake(dialogue, background):
+        return outcomes.pop(0)
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    results = await _attempts(summarizer, cid, ids[7], 1 + 1 + 1 + 2 + 1)
+    assert results[-1] is True and summarizer.backoff_remaining(cid) == 0
+    assert (await convs.get_anchors(cid)).summary_upto == ids[7]
+
+
+async def test_exception_counts_as_failure(session_factory):
+    async def fake(dialogue, background):
+        raise asyncio.TimeoutError()
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    await _attempts(summarizer, cid, ids[7], 1)
+    assert summarizer.backoff_remaining(cid) == 1
+    assert summarizer.schedule(cid, 0, ids[7]) is False
+
+
+async def test_running_does_not_consume_backoff(session_factory):
+    gate = asyncio.Event()
+
+    async def fake(dialogue, background):
+        await gate.wait()
+        return ""
+
+    summarizer, _, cid, ids = await _setup(session_factory, fake)
+    assert summarizer.schedule(cid, 0, ids[7]) is True
+    assert summarizer.schedule(cid, 0, ids[7]) is False  # running
+    gate.set()
+    await _settle(summarizer, cid)
+    assert summarizer.backoff_remaining(cid) == 1
