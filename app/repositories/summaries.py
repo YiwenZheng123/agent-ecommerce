@@ -6,14 +6,29 @@ from app.db.models import Conversation, ConversationSummary
 from app.memory.tokens import count_text_tokens
 
 SEGMENT_SEPARATOR = "\n"
+# Put between segment 1 and the newer segments when some in between were left out (M3 fix 2026-11-20); the resolve
+# and agent prompts quote it verbatim.
+SUMMARY_GAP_MARKER = "（中间部分梗概已省略）"
+
+Segment = tuple[int, str]  # (seq, content)
 
 
-def _project(contents: list[str], max_tokens: int) -> str:
-    """Join segments (oldest first), dropping the oldest until the text fits; the newest segment is always kept."""
-    kept = list(contents)
-    while len(kept) > 1 and count_text_tokens(SEGMENT_SEPARATOR.join(kept)) > max_tokens:
-        kept.pop(0)
-    return SEGMENT_SEPARATOR.join(kept)
+def _join(first: Segment, rest: list[Segment]) -> str:
+    parts = [first[1]]
+    if rest and rest[0][0] != first[0] + 1:
+        parts.append(SUMMARY_GAP_MARKER)
+    parts.extend(content for _, content in rest)
+    return SEGMENT_SEPARATOR.join(parts)
+
+
+def _project(first: Segment, recent: list[Segment], max_tokens: int) -> str:
+    """Segment 1 plus the newest segments (oldest first) that fit max_tokens, with the gap marker when segments in
+    between are left out. Segment 1 and the newest segment are always kept (M3 user decision 2026-11-20: positional
+    references like "the first order" must keep pointing at the real start of the conversation)."""
+    rest = [s for s in recent if s[0] != first[0]]
+    while len(rest) > 1 and count_text_tokens(_join(first, rest)) > max_tokens:
+        rest.pop(0)
+    return _join(first, rest)
 
 
 class SummaryRepository:
@@ -67,11 +82,12 @@ class SummaryRepository:
                     )
                 )
                 await session.flush()
-                recent = await self._recent(session, conversation_id, inject_segments)
+                recent = await self._recent_rows(session, conversation_id, inject_segments)
+                first = await self._first_row(session, conversation_id)
                 await session.execute(
                     update(Conversation)
                     .where(Conversation.id == conversation_id)
-                    .values(summary=_project(recent, inject_max_tokens), updated_at=Conversation.updated_at)
+                    .values(summary=_project(first, recent, inject_max_tokens), updated_at=Conversation.updated_at)
                 )
                 await session.commit()
                 return seq
@@ -84,12 +100,28 @@ class SummaryRepository:
         async with self._session_factory() as session:
             return await self._recent(session, conversation_id, n)
 
+    @classmethod
+    async def _recent(cls, session: AsyncSession, conversation_id: int, n: int) -> list[str]:
+        return [content for _, content in await cls._recent_rows(session, conversation_id, n)]
+
     @staticmethod
-    async def _recent(session: AsyncSession, conversation_id: int, n: int) -> list[str]:
+    async def _recent_rows(session: AsyncSession, conversation_id: int, n: int) -> list[Segment]:
+        """The last n segments as (seq, content), oldest first."""
         stmt = (
-            select(ConversationSummary.content)
+            select(ConversationSummary.seq, ConversationSummary.content)
             .where(ConversationSummary.conversation_id == conversation_id)
             .order_by(ConversationSummary.seq.desc())
             .limit(n)
         )
-        return list(reversed((await session.execute(stmt)).scalars().all()))
+        return [(r.seq, r.content) for r in reversed((await session.execute(stmt)).all())]
+
+    @staticmethod
+    async def _first_row(session: AsyncSession, conversation_id: int) -> Segment:
+        stmt = (
+            select(ConversationSummary.seq, ConversationSummary.content)
+            .where(ConversationSummary.conversation_id == conversation_id)
+            .order_by(ConversationSummary.seq)
+            .limit(1)
+        )
+        row = (await session.execute(stmt)).one()
+        return row.seq, row.content

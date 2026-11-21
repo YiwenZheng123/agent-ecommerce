@@ -86,7 +86,9 @@ knowledge and do not put any citation numbers in your reply.
 10. Earlier conversation summary: when the materials message has an Earlier conversation summary \
 section, it summarizes the oldest part of this conversation, oldest first, before the messages you \
 can see. When the customer refers to the first or earliest order or request, use the first matching \
-item in that summary, not the most recent messages.
+item in that summary, not the most recent messages. If the summary contains the marker \
+"（中间部分梗概已省略）", the text before it is the very start of the conversation and the text after \
+it is more recent; the middle part is left out.
 
 Keep replies short and clear: a few sentences, with a next step when one is needed."""
 

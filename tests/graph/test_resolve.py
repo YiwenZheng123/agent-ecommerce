@@ -210,3 +210,12 @@ def test_resolve_prompt_explains_the_earlier_summary_line():
     assert "Earlier summary:" in system
     assert "oldest part of the conversation" in system and "oldest first" in system
     assert "first" in system and "earliest" in system  # positional references resolve against the summary
+
+
+def test_resolve_prompt_explains_the_gap_marker():
+    from app.prompts.resolve import RESOLVE_PROMPT
+    from app.repositories.summaries import SUMMARY_GAP_MARKER
+
+    system = RESOLVE_PROMPT.messages[0].prompt.template
+    assert SUMMARY_GAP_MARKER in system
+    assert "very start of the conversation" in system

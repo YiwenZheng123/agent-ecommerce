@@ -16,6 +16,8 @@ Rules:
   oldest first; the Customer / Assistant lines after it are the most recent messages. Positional references such
   as "the first order", "the earliest one" or "the one I started with" point to the first matching item in the
   Earlier summary, not to the recent messages: this is not ambiguous, so rewrite them with that concrete entity.
+  If the summary contains the marker "（中间部分梗概已省略）", the text before it is the
+  very start of the conversation and the text after it is more recent; the middle part is left out.
 - If the message is already complete and its references are clear, return it essentially unchanged.
   Never add facts, products, order numbers or assumptions that are not in the conversation or the message.
 - Also normalise casual, vague or misspelled wording into a standard question. Keep every model number, product

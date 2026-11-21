@@ -99,3 +99,12 @@ def test_system_prompt_explains_the_summary_section():
     text = build_agent_prompt("Shop", "Ava").content
     assert "Earlier conversation summary" in text
     assert "oldest part of this conversation" in text and "oldest first" in text
+
+
+def test_system_prompt_explains_the_gap_marker():
+    from app.prompts.agent import build_agent_prompt
+    from app.repositories.summaries import SUMMARY_GAP_MARKER
+
+    text = build_agent_prompt("Shop", "Ava").content
+    assert SUMMARY_GAP_MARKER in text
+    assert "very start of the conversation" in text
