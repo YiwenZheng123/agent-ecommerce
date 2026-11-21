@@ -244,12 +244,14 @@ async def test_history_ctx_logged_every_turn_including_chitchat(seeded_session_f
 async def test_resume_does_not_rerun_prepare_context(seeded_session_factory):
     from tests.fakes import ToolScriptedChatModel
     from tests.graph.helpers import collect
-    from tests.graph.test_refund_flow import NO_ORDER, WITH_ORDER, make_graph, resume, text
+    from tests.graph.test_refund_flow import NO_ORDER, WITH_ORDER, after_sales_classifier, make_graph, resume, text
 
     summarizer = FakeSummarizer()
     # Tiny budgets: the earlier turn is demoted and layer 2 overflows, so the paused turn schedules a summary.
     model = ToolScriptedChatModel(responses=[text("First answer"), text("Second answer")])
-    graph, _ = await make_graph(seeded_session_factory, model=model, summarizer=summarizer, budget=make_budget(1, 1))
+    graph, _ = await make_graph(
+        seeded_session_factory, model=model, summarizer=summarizer, budget=make_budget(1, 1), classifier=after_sales_classifier
+    )
     cid = await ConversationRepository(seeded_session_factory).create("u1")
     config = {"configurable": {"thread_id": str(cid)}}
     _, first = await collect(graph, turn_input(cid, "u1", WITH_ORDER), config)

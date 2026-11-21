@@ -26,6 +26,7 @@ PICKER_KIND = "order_picker"
 QUERY_ORDER = "query_order"
 REFUND_TICKET_TYPE = "after_sales"
 FALLBACK_OPTIONS = ["human", "ticket"]
+POLICY_INTENT = "refund_return"
 
 
 async def extract_order(state: TurnState) -> dict:
@@ -44,7 +45,13 @@ async def extract_order(state: TurnState) -> dict:
         if not any(order_id in ORDER_ID_RE.findall(text) for text in seen):
             logger.info("order_id_rejected=1 conversation=%s", state["conversation_id"])
             order_id = None
-    return {**trace, "order_id": order_id, "order_lookup": None if order_id else "missing"}
+    if order_id:
+        return {**trace, "order_id": order_id, "order_lookup": None}
+    # A general refund / return / exchange policy question that names no order goes straight to policy retrieval,
+    # as if "policy only" were clicked (user decision 2026-11-20). A specific order's problem (after_sales) needs
+    # the order: it gets the picker.
+    lookup = "policy_only" if state["intent"] == POLICY_INTENT else "missing"
+    return {**trace, "order_id": None, "order_lookup": lookup}
 
 
 def make_pick_order() -> Node:
@@ -155,7 +162,9 @@ async def refund_options(state: TurnState) -> dict:
 
 
 def after_extract(state: TurnState) -> str:
-    return "fetch_order" if state["order_id"] else "pick_order"
+    if state["order_id"]:
+        return "fetch_order"
+    return "expand_query" if state["order_lookup"] == "policy_only" else "pick_order"
 
 
 def after_fetch(state: TurnState) -> str:
