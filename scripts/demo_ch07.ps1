@@ -5,7 +5,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch07.ps1 -OutFile dev-notes/ch07-demo-output.txt
 # Run from the repo root (make demo-ch07 does this). Costs API calls (about 60 turns).
 #   Segment 1 (default config): 22 turns in one conversation, expect no layer-1 demotion, no summary, no error event.
-#   Segment 2 (small demo window): startup budget 5200 / 3639 / 1560; turn 1 states order + request; keep chatting
+#   Segment 2 (small demo window): startup budget 5100 / 3570 / 1530; turn 1 states order + request; keep chatting
 #     until layer-1 demotion -> summary trigger -> summary done; then the recall question must name the order + request.
 #   Segment 3: model_ctx / history_ctx excerpts from the segment 2 log.
 # Chinese text lives in scripts/payloads/ch07_turns.json; log patterns use \u escapes so this file stays ASCII.
@@ -209,7 +209,7 @@ try {
     Say ""
 
     # ===========================================================================================================
-    Say "=== ch07-2) Demo config restart: budget 5200 / 3639 / 1560, then the cascade, then recall from the summary (acceptance 2, 4) ==="
+    Say "=== ch07-2) Demo config restart: budget 5100 / 3570 / 1530, then the cascade, then recall from the summary (acceptance 2, 4) ==="
     $demoVars = [ordered]@{
         MODEL_CONTEXT_WINDOW = "18000"; MAX_OUTPUT_TOKENS = "2000"; MAX_USER_INPUT_TOKENS = "2000"
         MAX_AGENT_STEPS = "3"; TOOL_RESULT_MAX_TOKENS = "1200"; RERANK_TOP_K = "5"
@@ -222,7 +222,7 @@ try {
     $script:seen = 0
     Show-NewCascade $log2
     $budgetLine = Get-Lines $log2 "budget self-check window=" | Select-Object -Last 1
-    Check "seg2 startup budget history=5200 layer1=3639 layer2=1560" ([bool]($budgetLine -match "window=18000 .*history=5200 layer1=3639 layer2=1560")) $budgetLine
+    Check "seg2 startup budget history=5100 layer1=3570 layer2=1530" ([bool]($budgetLine -match "window=18000 .*history=5100 layer1=3570 layer2=1530")) $budgetLine
 
     $conv2 = $null
     $n = 0

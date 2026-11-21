@@ -25,7 +25,7 @@
 ### 验收（用户原文）
 
 1. 连续聊二十轮以上，token 不爆、系统不崩。
-2. 按演示配置 `MODEL_CONTEXT_WINDOW=18000 MAX_OUTPUT_TOKENS=2000 MAX_USER_INPUT_TOKENS=2000 MAX_AGENT_STEPS=3 TOOL_RESULT_MAX_TOKENS=1200 RERANK_TOP_K=5` 再聊一遍：算出滑窗 5200、层 1 预算 3639、层 2 预算 1560（2026-11-20 用户把 `SYSTEM_PROMPT_TOKENS_EST` / `EVIDENCE_TOKENS_PER_ITEM` 改为 2400 / 250；原为 5650 / 3954 / 1695）。日志里能看到完整级联：层 1 超预算就降级一批（`层1 降级 X→Y`），层 2 攒到超预算才起摘要（`summary trigger 层2 约 N token > 预算 M`），压完落成新的一段（`summary done 第N段`）；这时再问「最开始那个订单后来怎么说」，要能靠梗概里存下的订单号和诉求答对。
+2. 按演示配置 `MODEL_CONTEXT_WINDOW=18000 MAX_OUTPUT_TOKENS=2000 MAX_USER_INPUT_TOKENS=2000 MAX_AGENT_STEPS=3 TOOL_RESULT_MAX_TOKENS=1200 RERANK_TOP_K=5` 再聊一遍：算出滑窗 5100、层 1 预算 3570、层 2 预算 1530（2026-11-20 用户把 `SYSTEM_PROMPT_TOKENS_EST` / `EVIDENCE_TOKENS_PER_ITEM` 改为 2500 / 250；原为 5650 / 3954 / 1695）。日志里能看到完整级联：层 1 超预算就降级一批（`层1 降级 X→Y`），层 2 攒到超预算才起摘要（`summary trigger 层2 约 N token > 预算 M`），压完落成新的一段（`summary done 第N段`）；这时再问「最开始那个订单后来怎么说」，要能靠梗概里存下的订单号和诉求答对。
 3. 默认窗口下聊二十轮，不该触发任何降级和摘要。
 4. 日志里能看到早期轮次被后台摘要任务压缩的痕迹，且摘要生成没有阻塞该轮用户回复；grep `model_ctx` / `history_ctx` 能直接看到每轮发给模型的摘要和滑窗内容。
 5. 前端侧栏能开多个会话对照、切回旧会话时历史完整回载、能接着聊。
@@ -66,7 +66,7 @@
 
 | 方案 | 取舍 |
 |---|---|
-| **A. 配置估计值 `SYSTEM_PROMPT_TOKENS_EST`（用户选定）** | 演示配置能稳定算出 5200 / 3639 / 1560（2026-11-20 用户改估计值前为 5650 / 3954 / 1695）；改 prompt 要同步改估计值，启动自检把实测值与估计值的偏差打 WARNING |
+| **A. 配置估计值 `SYSTEM_PROMPT_TOKENS_EST`（用户选定）** | 演示配置能稳定算出 5100 / 3570 / 1530（2026-11-20 用户改估计值前为 5650 / 3954 / 1695）；改 prompt 要同步改估计值，启动自检把实测值与估计值的偏差打 WARNING |
 | B. 启动时实测 | 更真实，但数随 prompt 原文漂移，验收里的三个数对不上 |
 
 ### 3.2 后台摘要任务放哪跑
@@ -125,7 +125,7 @@ ch06 checkpoint 里的消息 id 是 uuid、且与 MySQL 可能不一致（被放
 ### 5.1 公式
 
 ```
-固定开销 = SYSTEM_PROMPT_TOKENS_EST          # 系统提示 + 工具定义（配置估计值，默认 2400；2026-11-20 用户由 1200 改为 2400）
+固定开销 = SYSTEM_PROMPT_TOKENS_EST          # 系统提示 + 工具定义（配置估计值，默认 2500；2026-11-20 用户由 1200 改为 2500：改 prompt 后实测系统提示 + agent 实际绑定的工具约 2883 token，2500 时偏差 15%，不触发 20% 的启动 WARNING）
          + RERANK_TOP_K × EVIDENCE_TOKENS_PER_ITEM   # 检索证据（每条默认 250；2026-11-20 用户由 400 改为 250，Task 12 实测每条约 48–93 token）
          + SUMMARY_INJECT_MAX_TOKENS          # 注入梗概上限（默认 600）
          + MAX_OUTPUT_TOKENS                  # 输出预留 Y
@@ -139,9 +139,9 @@ ch06 checkpoint 里的消息 id 是 uuid、且与 MySQL 可能不一致（被放
 层 2     = int(滑窗 × 0.3)
 ```
 
-演示配置核算：固定开销 = 2400 + 5×250 + 600 + 2000 + 950 = 7200；单轮峰值 = 2000 + 3×1200 = 5600；窗口可匀 = 18000 − 7200 − 5600 = **5200**；稳态需求 = 20×4000 = 80000；滑窗 5200，层 1 `int(3639.999…)` = **3639**，层 2 **1560**。（2026-11-20 用户把两个估计值改为 2400 / 250 后的验收数；原为 6750 → 5650 / 3954 / 1695。）
+演示配置核算：固定开销 = 2500 + 5×250 + 600 + 2000 + 950 = 7300；单轮峰值 = 2000 + 3×1200 = 5600；窗口可匀 = 18000 − 7300 − 5600 = **5100**；稳态需求 = 20×4000 = 80000；滑窗 5100，层 1 **3570**，层 2 **1530**。（2026-11-20 用户把两个估计值改为 2500 / 250 后的验收数；原为 6750 → 5650 / 3954 / 1695。）
 
-默认配置（`MODEL_CONTEXT_WINDOW=64000`、X=Y=2000、步数 5、工具结果 1200、`RERANK_TOP_K=10`、`HISTORY_TARGET_TURNS=20`）：固定 = 2400+2500+600+2000+950 = 8450，峰值 = 2000+6000 = 8000，窗口可匀 47550，滑窗 47550，层 1 33285，层 2 14265——二十轮正常对话（含工具结果）装得下，验收 3 不降级不摘要。
+默认配置（`MODEL_CONTEXT_WINDOW=64000`、X=Y=2000、步数 5、工具结果 1200、`RERANK_TOP_K=10`、`HISTORY_TARGET_TURNS=20`）：固定 = 2500+2500+600+2000+950 = 8550，峰值 = 2000+6000 = 8000，窗口可匀 47450，滑窗 47450，层 1 33215，层 2 14235——二十轮正常对话（含工具结果）装得下，验收 3 不降级不摘要。
 
 ### 5.2 「这一轮跑不跑得起来」与「历史能留几轮」分开
 
@@ -250,7 +250,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 
 ### 10.1 单测（fake LLM、SQLite，沿用 `tests/graph`、`tests/memory` 风格）
 
-- 预算：演示配置 → 5200 / 3639 / 1560（2026-11-20 前为 5650 / 3954 / 1695）；默认配置；窗口太小 → 滑窗 0 + 自检 ERROR；`HISTORY_TARGET_TURNS` 小时取稳态需求。
+- 预算：演示配置 → 5100 / 3570 / 1530（2026-11-20 前为 5650 / 3954 / 1695）；默认配置；窗口太小 → 滑窗 0 + 自检 ERROR；`HISTORY_TARGET_TURNS` 小时取稳态需求。
 - 分层：归层规则；整轮不拆；层 2 渲染（用户原文、答复 60 字 + `…`、小工具结果保留、大工具结果一行标识）；同输入两次渲染逐字相同；不变式 `summary_upto ≤ layer1_from`。
 - 降级：层 1 超预算挪最老整轮、锚点值正确、最小批次；未超不动（验收 3 的单测版）。
 - 触发：层 2 超预算调 `schedule` 且不 await（fake summarizer 记录调用、故意 sleep，断言节点先返回）；单飞跳过；`covered` / `race` 跳过；失败不推进边界；成功后段号递增、投影只含最近 3 段。
@@ -281,7 +281,7 @@ ch05 的 `trim_history(state["messages"], HISTORY_TOKEN_BUDGET)` 删除，由 `c
 
 ## 12. 配置新增（`.env.example` 第 7 章段落）
 
-`MODEL_CONTEXT_WINDOW=64000`、`MAX_OUTPUT_TOKENS=2000`、`MAX_USER_INPUT_TOKENS=2000`、`MAX_AGENT_STEPS=5`、`TOOL_RESULT_MAX_TOKENS=1200`、`RERANK_TOP_K=10`、`HISTORY_TARGET_TURNS=20`、`SYSTEM_PROMPT_TOKENS_EST=2400`、`EVIDENCE_TOKENS_PER_ITEM=250`、`SUMMARY_INJECT_MAX_TOKENS=600`、`SUMMARY_INJECT_SEGMENTS=3`、`SAFETY_MARGIN_TOKENS=950`、`TOKEN_CHARS_PER_TOKEN=<校准值>`、`LAYER2_REPLY_CHARS=60`、`LAYER2_TOOL_INLINE_TOKENS=80`、`SUMMARY_MAX_CHARS=800`、`SUMMARY_TIMEOUT_SECONDS=20`、`SUMMARY_MODEL=`（空 = `LLM_MODEL`）。（2026-11-20 用户改为 500：端到端演示里首批约 14 轮的批次摘要出来 400–1200 字，200 字上限下每次都被拒。）（2026-11-20 用户再改为 800：保留「丢弃可再查细节」与压缩重试后，真实演示首批（14 轮约 8000 字）摘要仍在 590–715 字。）
+`MODEL_CONTEXT_WINDOW=64000`、`MAX_OUTPUT_TOKENS=2000`、`MAX_USER_INPUT_TOKENS=2000`、`MAX_AGENT_STEPS=5`、`TOOL_RESULT_MAX_TOKENS=1200`、`RERANK_TOP_K=10`、`HISTORY_TARGET_TURNS=20`、`SYSTEM_PROMPT_TOKENS_EST=2500`、`EVIDENCE_TOKENS_PER_ITEM=250`、`SUMMARY_INJECT_MAX_TOKENS=600`、`SUMMARY_INJECT_SEGMENTS=3`、`SAFETY_MARGIN_TOKENS=950`、`TOKEN_CHARS_PER_TOKEN=<校准值>`、`LAYER2_REPLY_CHARS=60`、`LAYER2_TOOL_INLINE_TOKENS=80`、`SUMMARY_MAX_CHARS=800`、`SUMMARY_TIMEOUT_SECONDS=20`、`SUMMARY_MODEL=`（空 = `LLM_MODEL`）。（2026-11-20 用户改为 500：端到端演示里首批约 14 轮的批次摘要出来 400–1200 字，200 字上限下每次都被拒。）（2026-11-20 用户再改为 800：保留「丢弃可再查细节」与压缩重试后，真实演示首批（14 轮约 8000 字）摘要仍在 590–715 字。）
 
 `TOOL_RESULT_MAX_TOKENS` 不只是记账：Agent 的工具结果超过它就截断并带 `truncated` 标记（现有 rule 8 已教模型处理），保证单轮峰值的估算是真上限。
 

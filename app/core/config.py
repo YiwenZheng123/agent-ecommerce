@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     max_user_input_tokens: int = Field(default=2000, gt=0)
     tool_result_max_tokens: int = Field(default=1200, gt=0)
     history_target_turns: int = Field(default=20, ge=1)
-    system_prompt_tokens_est: int = Field(default=2400, ge=0)
+    system_prompt_tokens_est: int = Field(default=2500, ge=0)
     evidence_tokens_per_item: int = Field(default=250, ge=0)
     summary_inject_max_tokens: int = Field(default=600, ge=0)
     summary_inject_segments: int = Field(default=3, ge=1)

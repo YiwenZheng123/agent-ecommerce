@@ -430,7 +430,7 @@ running), each segment with its own `LOG_DIR` and checkpoint file under `.scratc
    MAX_AGENT_STEPS=3 TOOL_RESULT_MAX_TOKENS=1200 RERANK_TOP_K=5
    ```
 
-   Startup logs history 5200 / layer 1 3639 / layer 2 1560. Turn 1 gives an order number and a request; the script keeps
+   Startup logs history 5100 / layer 1 3570 / layer 2 1530. Turn 1 gives an order number and a request; the script keeps
    chatting (at most 40 turns) until `层1 降级`, `summary trigger` and `summary done 第1段` appear, then asks
    「最开始那个订单后来怎么说」 and checks the reply names the order and the request.
    Non-blocking check (user decision 2026-11-20: "the triggering turn keeps running"): the turn logs graph / context
@@ -448,7 +448,7 @@ running), each segment with its own `LOG_DIR` and checkpoint file under `.scratc
 | `HISTORY_TARGET_TURNS` | `20` | Turns the history window aims to hold. |
 | `MAX_AGENT_STEPS` / `RERANK_TOP_K` | `5` / `10` | New names of `AGENT_MAX_STEPS` / `KB_RERANK_TOP_K` (the old names still work). |
 | `SUMMARY_MAX_CHARS` / `SUMMARY_TIMEOUT_SECONDS` | `800` / `20` | The limit is stated in the summary prompt; a summary longer than this (or than its input) is rejected (`summary failed reason=too_long`; an empty output logs `reason=empty`). |
-| `SYSTEM_PROMPT_TOKENS_EST` | `2400` | Estimated tokens of the system prompt plus tool definitions in the fixed overhead; the startup `budget self-check` warns when the measured value is more than 20% off. |
+| `SYSTEM_PROMPT_TOKENS_EST` | `2500` | Estimated tokens of the system prompt plus tool definitions in the fixed overhead; the startup `budget self-check` warns when the measured value is more than 20% off. |
 | `EVIDENCE_TOKENS_PER_ITEM` | `250` | Estimated tokens per knowledge evidence item (× `RERANK_TOP_K` in the fixed overhead). |
 | `SUMMARY_INJECT_SEGMENTS` / `SUMMARY_INJECT_MAX_TOKENS` | `3` / `600` | The injected summary is the newest segments up to this count, oldest dropped first while over the token cap; the cap is part of the fixed overhead. |
 | `SAFETY_MARGIN_TOKENS` | `950` | Safety margin in the fixed overhead. |

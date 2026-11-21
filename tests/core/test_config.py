@@ -220,7 +220,7 @@ def test_ch07_defaults():
     s = Settings(llm_api_key="k", _env_file=None)
     assert (s.model_context_window, s.max_output_tokens, s.max_user_input_tokens) == (64000, 2000, 2000)
     assert (s.tool_result_max_tokens, s.history_target_turns) == (1200, 20)
-    assert (s.system_prompt_tokens_est, s.evidence_tokens_per_item) == (2400, 250)
+    assert (s.system_prompt_tokens_est, s.evidence_tokens_per_item) == (2500, 250)
     assert (s.summary_inject_max_tokens, s.summary_inject_segments) == (600, 3)
     assert s.safety_margin_tokens == 950
     assert s.token_chars_per_token == 3.0

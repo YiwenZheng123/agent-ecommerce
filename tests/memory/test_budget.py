@@ -26,13 +26,13 @@ def default_settings(**overrides) -> Settings:
 def test_demo_budget():
     b = compute_budget(make())
     assert (b.fixed, b.turn_peak, b.available, b.history, b.layer1, b.layer2) == (
-        7200, 5600, 5200, 5200, 3639, 1560,
+        7300, 5600, 5100, 5100, 3570, 1530,
     )
 
 
 def test_default_budget():
     b = compute_budget(default_settings())
-    assert (b.available, b.history, b.layer1, b.layer2) == (47550, 47550, 33285, 14265)
+    assert (b.available, b.history, b.layer1, b.layer2) == (47450, 47450, 33215, 14235)
 
 
 def test_steady_caps_history():
@@ -59,14 +59,14 @@ def test_self_check_errors_when_one_turn_does_not_fit(caplog):
 def test_self_check_warns_on_estimate_drift(caplog):
     s = make()
     with caplog.at_level(logging.INFO, logger="app"):
-        self_check(compute_budget(s), s, 4000)  # est 2400, measured 4000: +67%
+        self_check(compute_budget(s), s, 4000)  # est 2500, measured 4000: +60%
     assert any(r.levelno == logging.WARNING for r in caplog.records)
 
 
 def test_self_check_logs_info_with_three_numbers(caplog):
     s = make()
     with caplog.at_level(logging.INFO, logger="app"):
-        self_check(compute_budget(s), s, 2400)
+        self_check(compute_budget(s), s, 2500)
     infos = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
-    assert any("budget self-check" in m and "5200" in m and "3639" in m and "1560" in m for m in infos)
+    assert any("budget self-check" in m and "5100" in m and "3570" in m and "1530" in m for m in infos)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
