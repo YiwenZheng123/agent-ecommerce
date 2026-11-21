@@ -19,22 +19,38 @@ NO_HISTORY = "(no earlier messages)"
 
 
 def history_window(messages: list[AnyMessage], turns: int) -> list[dict]:
-    """The last `turns` turns as [{"role", "text"}]: customer messages and final (tool-call-free) replies only.
+    """The last `turns` turns as [{"role", "text"}]: customer messages and what the customer saw of each reply.
 
-    Citation markers are stripped (neutralize_history) and every text is cut to MAX_HISTORY_CHARS.
+    A reply is everything the customer saw: the visible text of the tool-calling steps (the agent may write its
+    answer on the step that calls offer_human_options) joined with the closing step, as the stream and
+    `append_turn` join them ("\\n\\n"). Tool results never appear. Citation markers are stripped
+    (neutralize_history) and every text is cut to MAX_HISTORY_CHARS.
     """
-    kept = [
-        m
-        for m in neutralize_history(messages)
-        if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and not m.tool_calls)
-    ]
-    entries = [
-        {"role": "user" if isinstance(m, HumanMessage) else "assistant", "text": m.text[:MAX_HISTORY_CHARS]}
-        for m in kept
-    ]
-    user_at = [i for i, e in enumerate(entries) if e["role"] == "user"]
     if turns <= 0:
         return []
+    entries: list[dict] = []
+    pending: list[str] = []  # visible text of tool-calling steps not yet attached to a closing reply
+
+    def flush(closing: str = "") -> None:
+        parts = [*pending, *([closing] if closing else [])]
+        pending.clear()
+        if parts:
+            entries.append({"role": "assistant", "text": "\n\n".join(parts)[:MAX_HISTORY_CHARS]})
+
+    for m in neutralize_history(messages):
+        if isinstance(m, HumanMessage):
+            flush()  # a turn that ended on a tool-calling step (e.g. a paused picker) still showed its text
+            entries.append({"role": "user", "text": m.text[:MAX_HISTORY_CHARS]})
+        elif isinstance(m, AIMessage) and m.tool_calls:
+            if m.text.strip():
+                pending.append(m.text.strip())
+        elif isinstance(m, AIMessage):
+            if pending:
+                flush(m.text.strip())
+            else:
+                entries.append({"role": "assistant", "text": m.text[:MAX_HISTORY_CHARS]})
+    flush()
+    user_at = [i for i, e in enumerate(entries) if e["role"] == "user"]
     return entries[user_at[-turns] :] if len(user_at) > turns else entries
 
 

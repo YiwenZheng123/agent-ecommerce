@@ -26,6 +26,44 @@ def test_history_window_skips_tool_messages_and_strips_markers():
     assert history_window(messages, 3) == WINDOW
 
 
+def test_history_window_keeps_text_written_on_tool_calling_steps():
+    # The agent writes its visible reply on the step that calls offer_human_options, then closes with one line:
+    # the customer saw both, so the resolver / classifier must too (same join as append_turn).
+    messages = [
+        HumanMessage("my order 1009 arrived broken"),
+        AIMessage(
+            "Sorry about order 1009 [1]. I can pass you to a colleague or open a ticket.",
+            tool_calls=[{"id": "c1", "name": "offer_human_options", "args": {}}],
+        ),
+        ToolMessage('{"ok": true}', tool_call_id="c1"),
+        AIMessage("You can choose an option below."),
+        HumanMessage("the first one"),
+    ]
+    assert history_window(messages, 3) == [
+        {"role": "user", "text": "my order 1009 arrived broken"},
+        {
+            "role": "assistant",
+            "text": "Sorry about order 1009. I can pass you to a colleague or open a ticket.\n\n"
+            "You can choose an option below.",
+        },
+        {"role": "user", "text": "the first one"},
+    ]
+
+
+def test_history_window_keeps_step_text_when_turn_has_no_closing_reply():
+    messages = [
+        HumanMessage("q1"),
+        AIMessage("Checking that for you.", tool_calls=[{"id": "c1", "name": "query_order", "args": {}}]),
+        ToolMessage("{}", tool_call_id="c1"),
+        HumanMessage("q2"),
+    ]
+    assert history_window(messages, 3) == [
+        {"role": "user", "text": "q1"},
+        {"role": "assistant", "text": "Checking that for you."},
+        {"role": "user", "text": "q2"},
+    ]
+
+
 def test_history_window_keeps_last_n_turns():
     messages = []
     for i in range(1, 6):
