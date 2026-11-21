@@ -331,7 +331,8 @@ async def test_pre_ch07_rows_below_checkpoint_never_summarized(session_factory, 
         return "梗概"
 
     summarizer = Summarizer(
-        fake, msgs, convs, SummaryRepository(session_factory), max_chars=800, inject_segments=3, inject_max_tokens=600
+        fake, msgs, convs, SummaryRepository(session_factory), max_chars=800, inject_segments=3, inject_max_tokens=600,
+        batch_max_tokens=1_000_000,
     )
     budget = make_budget(BIG_BUDGET_TOKENS, count_tokens(messages[:6]) - 1)
     await run_node(convs, summarizer, budget, cid, messages)

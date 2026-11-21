@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 
 from app.db.models import ConversationSummary
-from app.memory.summarizer import Summarizer, build_compress_fn, build_summarize_fn
+from app.memory.summarizer import Summarizer, build_compress_fn, build_summarize_fn, cap_batch
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.repositories.summaries import SummaryRepository
@@ -16,7 +16,7 @@ from app.repositories.summaries import SummaryRepository
 LOGGER = "app.memory.summarizer"
 
 
-async def _setup(session_factory, fake, turns=4, compress=None):
+async def _setup(session_factory, fake, turns=4, compress=None, batch_max_tokens=1_000_000):
     convs = ConversationRepository(session_factory)
     msgs = MessageRepository(session_factory)
     cid = await convs.create("alice")
@@ -41,6 +41,7 @@ async def _setup(session_factory, fake, turns=4, compress=None):
         max_chars=800,
         inject_segments=3,
         inject_max_tokens=600,
+        batch_max_tokens=batch_max_tokens,
         compress=compress,
     )
     return summarizer, convs, cid, ids
@@ -411,3 +412,72 @@ async def test_empty_compress_output_logged_as_empty(session_factory, caplog):
     failed = [r.message for r in caplog.records if "summary failed" in r.message]
     assert failed and "reason=empty" in failed[0]
     assert await _segments(session_factory, cid) == []
+
+
+# --- M1-a: per-segment batch cap (2026-11-20 robustness fix) ---
+# One _setup turn is about 80 dialogue chars = ~27 tokens at the default divisor 3.0.
+
+
+async def test_batch_capped_to_oldest_whole_turns(session_factory, caplog):
+    seen = []
+
+    async def fake(dialogue, background):
+        seen.append(dialogue)
+        return "用户问订单物流"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, batch_max_tokens=60)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[7])
+        await _settle(summarizer, cid)
+    assert "订单 1000" in seen[0] and "订单 1001" in seen[0] and "订单 1002" not in seen[0]
+    segs = await _segments(session_factory, cid)
+    assert [(s.from_msg_id, s.upto_msg_id) for s in segs] == [(ids[0], ids[3])]
+    assert (await convs.get_anchors(cid)).summary_upto == ids[3]
+    assert any("summary start" in r.message and "capped=1" in r.message for r in caplog.records)
+
+
+async def test_single_turn_over_cap_still_summarized(session_factory):
+    async def fake(dialogue, background):
+        return "梗概"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, batch_max_tokens=1)
+    summarizer.schedule(cid, 0, ids[7])
+    await _settle(summarizer, cid)
+    assert (await convs.get_anchors(cid)).summary_upto == ids[1]
+
+
+async def test_batch_under_cap_uses_layer1_from(session_factory, caplog):
+    async def fake(dialogue, background):
+        return "梗概"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        summarizer.schedule(cid, 0, ids[7])
+        await _settle(summarizer, cid)
+    assert (await convs.get_anchors(cid)).summary_upto == ids[7]
+    assert any("summary start" in r.message and "capped=0" in r.message for r in caplog.records)
+
+
+async def test_capped_batch_continues_from_cut(session_factory):
+    seen = []
+
+    async def fake(dialogue, background):
+        seen.append(dialogue)
+        return f"第{len(seen)}段"
+
+    summarizer, convs, cid, ids = await _setup(session_factory, fake, batch_max_tokens=60)
+    summarizer.schedule(cid, 0, ids[7])
+    await _settle(summarizer, cid)
+    summarizer.schedule(cid, 0, ids[7])  # stale caller anchor, as prepare_context may pass
+    await _settle(summarizer, cid)
+    assert "订单 1002" in seen[1] and "订单 1003" in seen[1] and "订单 1001" not in seen[1]
+    segs = await _segments(session_factory, cid)
+    assert [(s.from_msg_id, s.upto_msg_id) for s in segs] == [(ids[0], ids[3]), (ids[4], ids[7])]
+
+
+def test_cap_batch_leading_non_user_rows_join_first_turn():
+    rows = [(1, "assistant", "旧回复"), (2, "user", "问" * 30), (3, "assistant", "答" * 30), (4, "user", "再问"), (5, "assistant", "再答")]
+    kept, capped = cap_batch(rows, max_tokens=1)
+    assert kept == rows[:3] and capped is True
+    kept, capped = cap_batch(rows, max_tokens=10_000)
+    assert kept == rows and capped is False

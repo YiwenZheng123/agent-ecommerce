@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 
 from langchain_core.language_models import BaseChatModel
 
+from app.memory.tokens import count_text_tokens
 from app.prompts.summary import build_compress_messages, build_summary_messages
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -28,6 +29,34 @@ def compress_target(max_chars: int) -> int:
     return int(max_chars * COMPRESS_TARGET_RATIO)
 
 _ROLE_LABEL = {"user": "用户", "assistant": "客服"}
+
+
+Row = tuple[int, str, str]  # (message id, role, content) as MessageRepository.load_range returns it
+
+
+def _line(role: str, content: str) -> str:
+    return f"{_ROLE_LABEL.get(role, role)}：{content}"
+
+
+def cap_batch(rows: list[Row], max_tokens: int) -> tuple[list[Row], bool]:
+    """Keep the oldest whole turns whose dialogue text fits max_tokens, at least one turn (M1 fix 2026-11-20).
+
+    A turn starts at a user row; rows before the first user row belong to the first turn. Returns (kept, capped)."""
+    turns: list[list[Row]] = []
+    for row in rows:
+        if not turns or (row[1] == "user" and any(r[1] == "user" for r in turns[-1])):
+            turns.append([row])
+        else:
+            turns[-1].append(row)
+    kept: list[Row] = []
+    used = 0
+    for i, turn in enumerate(turns):
+        cost = count_text_tokens("\n".join(_line(role, content) for _, role, content in turn))
+        if i > 0 and used + cost > max_tokens:
+            return kept, True
+        kept.extend(turn)
+        used += cost
+    return kept, False
 
 
 def _text(content) -> str:
@@ -87,6 +116,7 @@ class Summarizer:
         max_chars: int,
         inject_segments: int,
         inject_max_tokens: int,
+        batch_max_tokens: int,
         compress: CompressFn | None = None,
     ) -> None:
         self._summarize = summarize
@@ -97,6 +127,7 @@ class Summarizer:
         self._max_chars = max_chars
         self._inject_segments = inject_segments
         self._inject_max_tokens = inject_max_tokens
+        self._batch_max_tokens = batch_max_tokens
         self._tasks: dict[int, asyncio.Task] = {}
 
     def running(self, conversation_id: int) -> bool:
@@ -135,16 +166,21 @@ class Summarizer:
             # it. Start from the fresher of the two so no message is summarized into two segments.
             fresh = (await self._conversations.get_anchors(conversation_id)).summary_upto
             lower = max(upto, fresh)
-            logger.info("summary start conversation=%s 区间=(%s,%s]", conversation_id, lower, layer1_from)
+            rows = [] if fresh >= layer1_from else await self._messages.load_range(conversation_id, lower, layer1_from)
+            # M1: one segment covers at most batch_max_tokens of dialogue; the rest waits for the next segment.
+            rows, capped = cap_batch(rows, self._batch_max_tokens)
+            seg_upto = rows[-1][0] if capped else layer1_from
+            logger.info(
+                "summary start conversation=%s 区间=(%s,%s] capped=%d", conversation_id, lower, seg_upto, int(capped)
+            )
             if fresh >= layer1_from:
                 logger.info("summary skip conversation=%s reason=covered", conversation_id)
                 return
-            rows = await self._messages.load_range(conversation_id, lower, layer1_from)
             if not rows:
                 logger.info("summary skip conversation=%s reason=empty", conversation_id)
                 return
             background = await self._summaries.recent(conversation_id, self._inject_segments)
-            dialogue = "\n".join(f"{_ROLE_LABEL.get(role, role)}：{content}" for _, role, content in rows)
+            dialogue = "\n".join(_line(role, content) for _, role, content in rows)
             text, rounds = await summarize_batch(
                 self._summarize, self._compress, dialogue, background, self._max_chars
             )
@@ -170,7 +206,7 @@ class Summarizer:
             seq = await self._summaries.append_segment(
                 conversation_id,
                 from_msg_id=from_id,
-                upto_msg_id=layer1_from,
+                upto_msg_id=seg_upto,
                 content=text,
                 inject_segments=self._inject_segments,
                 inject_max_tokens=self._inject_max_tokens,
@@ -183,7 +219,7 @@ class Summarizer:
                 conversation_id,
                 seq,
                 from_id,
-                layer1_from,
+                seg_upto,
                 len(text),
                 elapsed_ms(),
             )

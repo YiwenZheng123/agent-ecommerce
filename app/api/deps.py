@@ -160,6 +160,7 @@ def get_summarizer() -> Summarizer:
         max_chars=settings.summary_max_chars,
         inject_segments=settings.summary_inject_segments,
         inject_max_tokens=settings.summary_inject_max_tokens,
+        batch_max_tokens=compute_budget(settings).layer2,
         compress=build_compress_fn(model, settings.summary_timeout_seconds),
     )
 
