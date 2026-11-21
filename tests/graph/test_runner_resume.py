@@ -33,7 +33,7 @@ NO_ORDER = "Can I return what I bought?"
 REPLY = "Order 1003 can be returned within 30 days."
 
 
-async def refund_runner(session_factory, saver, *, intents=("refund_return",), resolver=None):
+async def refund_runner(session_factory, saver, *, intents=("after_sales",), resolver=None):
     embedder = FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES)
     store = FakeVectorStore()
     await seed_kb(session_factory, embedder, store)
@@ -104,7 +104,7 @@ async def test_resume_policy_only(seeded_session_factory, saver):
 
 
 async def test_new_message_abandons_pending_picker(seeded_session_factory, saver):
-    runner = await refund_runner(seeded_session_factory, saver, intents=("refund_return", "chitchat"))
+    runner = await refund_runner(seeded_session_factory, saver, intents=("after_sales", "chitchat"))
     cid = await new_conversation(seeded_session_factory)
     await turn(runner, cid, NO_ORDER)
     events = await turn(runner, cid, "hi")
@@ -158,7 +158,7 @@ async def test_concurrent_resumes_run_once(seeded_session_factory, saver):
 
 async def test_cancelled_resume_is_an_unfinished_turn(seeded_session_factory, saver):
     """Once resumed, pick_order is checkpointed: a cancelled resume ends like a cancelled ch05 turn."""
-    runner = await refund_runner(seeded_session_factory, saver, intents=("refund_return", "chitchat"))
+    runner = await refund_runner(seeded_session_factory, saver, intents=("after_sales", "chitchat"))
     cid = await new_conversation(seeded_session_factory)
     await turn(runner, cid, NO_ORDER)
     stream = runner.resume_turn(cid, "1003", user_id="u1")

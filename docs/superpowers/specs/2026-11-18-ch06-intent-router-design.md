@@ -142,6 +142,7 @@ route ─refund_flow→ extract_order ─有订单号→ fetch_order ─找到�
 ```
 
 - `extract_order`（确定性）：只从 `resolved_message` 里用正则 `(?<!\d)\d{4,12}(?!\d)` 取订单号（不用 `\b`：Unicode 下汉字算 `\w`，「订单1003能退吗」会匹配不到）（消解节点会把历史里的订单号带进完整问句；不读模型输出的其他字段，不从历史里另行搜索）。取到多个时取第一个。
+  - **2026-11-20 用户决定（「A 无订单号直接查政策」）**：没取到订单号（或取到的被判为编造）时，`refund_return`（退款 / 退货 / 换货的通用政策问题）不出订单卡片，直接 `order_lookup="policy_only"` → `expand_query`，等同用户点了「只是问问政策」；`after_sales` 没有订单号仍进 `pick_order`。客户说了订单号但查不到（`not_found`）仍出卡片，两类意图一样。
 - `pick_order`（`interrupt`）：
   - 节点体内**`interrupt()` 之前不做任何有副作用的事**（续跑时节点会从头重跑）。中断值：`{"kind": "order_picker", "orders": [...], "allow_policy_only": true, "reason": "missing" | "not_found"}`，`orders` 是当前用户名下订单的摘要列表（§6.3），最近的在前，最多 10 条。
   - 续跑值：`{"order_id": "<str>"}` 或 `{"order_id": null}`（只问政策）。节点再次校验：`order_id` 必须在本次中断给出的 `orders` 里（因而也必然属于该用户），否则拒绝（续跑接口先拦，§8.2；节点里再兜一次底：抛错 → error 事件）。

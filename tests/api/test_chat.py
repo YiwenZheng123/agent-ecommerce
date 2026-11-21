@@ -193,7 +193,7 @@ def real_env(make_env, session_factory):
     from tests.graph.test_runner_resume import refund_runner
 
     env = make_env()
-    runner = asyncio.run(refund_runner(session_factory, InMemorySaver(), intents=("refund_return", "chitchat")))
+    runner = asyncio.run(refund_runner(session_factory, InMemorySaver(), intents=("after_sales", "chitchat")))
     env.client.app.dependency_overrides[deps.get_graph_runner] = lambda: runner
     env.runner = runner
     return env

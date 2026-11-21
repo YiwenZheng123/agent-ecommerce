@@ -99,7 +99,7 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
         },
     )
     graph.add_edge("retrieve", "confidence_gate")
-    graph.add_conditional_edges("extract_order", refund.after_extract, ["fetch_order", "pick_order"])
+    graph.add_conditional_edges("extract_order", refund.after_extract, ["fetch_order", "pick_order", "expand_query"])
     graph.add_conditional_edges("pick_order", refund.after_pick, ["fetch_order", "expand_query"])
     graph.add_conditional_edges("fetch_order", refund.after_fetch, ["pick_order", "expand_query"])
     graph.add_edge("expand_query", "retrieve_multi")

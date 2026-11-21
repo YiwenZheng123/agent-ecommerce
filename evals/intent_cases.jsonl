@@ -237,3 +237,13 @@
 {"id": "product_inquiry-33", "message": "包邮吗", "history": [], "expect": "product_inquiry"}
 {"id": "product_inquiry-34", "message": "有无 invoice 可以开", "history": [], "expect": "product_inquiry"}
 {"id": "refund_return-20", "message": "What about opened items?", "history": [{"role": "user", "text": "What is your return policy?"}, {"role": "assistant", "text": "Items can be returned within 30 days of delivery."}], "expect": "refund_return"}
+{"id": "refund_return-21", "message": "怎么换货？", "history": [], "expect": "refund_return"}
+{"id": "refund_return-22", "message": "换货要多久？", "history": [], "expect": "refund_return"}
+{"id": "refund_return-23", "message": "退换货政策是什么", "history": [], "expect": "refund_return"}
+{"id": "refund_return-24", "message": "退货一般多久能处理完", "history": [], "expect": "refund_return"}
+{"id": "refund_return-25", "message": "How do I exchange an item?", "history": [], "expect": "refund_return"}
+{"id": "refund_return-26", "message": "How long does an exchange take?", "history": [], "expect": "refund_return"}
+{"id": "refund_return-27", "message": "换货的运费谁出？", "history": [], "expect": "refund_return"}
+{"id": "after_sales-31", "message": "衣服小了，能换个大一码吗", "history": [], "expect": "after_sales"}
+{"id": "after_sales-32", "message": "订单1009的衣服想换个颜色", "history": [], "expect": "after_sales"}
+{"id": "after_sales-33", "message": "The hoodie I got is too small, can you swap it for a large?", "history": [], "expect": "after_sales"}

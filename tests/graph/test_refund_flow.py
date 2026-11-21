@@ -57,6 +57,10 @@ async def refund_classifier(message: str, history: str) -> IntentDecision:
     return IntentDecision("refund_return", 0.9, None, "large")
 
 
+async def after_sales_classifier(message: str, history: str) -> IntentDecision:
+    return IntentDecision("after_sales", 0.9, None, "large")
+
+
 async def make_pipeline(session_factory, *, min_rerank_score=0.0, fail=False):
     embedder = FakeEmbedder(dim=1024, aliases=POSTAGE_ALIASES)
     store = FakeVectorStore()
@@ -65,7 +69,9 @@ async def make_pipeline(session_factory, *, min_rerank_score=0.0, fail=False):
     return make_fake_pipeline(session_factory, embedder=embedder, store=store, min_rerank_score=min_rerank_score)
 
 
-async def make_graph(session_factory, *, model=None, expander=None, pipeline=None, resolver=None, summarizer=None, budget=None):
+async def make_graph(
+    session_factory, *, model=None, expander=None, pipeline=None, resolver=None, summarizer=None, budget=None, classifier=None
+):
     model = model or ToolScriptedChatModel(responses=[text("Here is what I found.")])
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
     agent = build_agent_graph(
@@ -84,7 +90,7 @@ async def make_graph(session_factory, *, model=None, expander=None, pipeline=Non
     deps = GraphDeps(
         resolver=resolver or fixed_resolver(),
         history_turns=3,
-        classifier=refund_classifier,
+        classifier=classifier or refund_classifier,
         pipeline=pipeline or await make_pipeline(session_factory),
         agent=agent,
         messages=MessageRepository(session_factory),
@@ -137,7 +143,7 @@ async def test_order_id_in_message_skips_picker(seeded_session_factory):
 
 
 async def test_missing_order_interrupts_with_picker(seeded_session_factory):
-    graph, model = await make_graph(seeded_session_factory)
+    graph, model = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     before = await count(seeded_session_factory, Message)
     events, state, config = await start(graph, seeded_session_factory, NO_ORDER)
     nxt, value = await pending_interrupt(graph, config)
@@ -154,7 +160,7 @@ async def test_missing_order_interrupts_with_picker(seeded_session_factory):
 
 
 async def test_resume_with_order_finishes_and_logs_once(seeded_session_factory):
-    graph, _ = await make_graph(seeded_session_factory)
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     before = await count(seeded_session_factory, Message)
     _, _, config = await start(graph, seeded_session_factory, NO_ORDER)
     events, state = await resume(graph, config, "1003")
@@ -178,7 +184,7 @@ async def test_resume_policy_only_has_no_refund_option(seeded_session_factory):
         ]
     )
     expander = FakeExpander()
-    graph, _ = await make_graph(seeded_session_factory, model=model, expander=expander)
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier, model=model, expander=expander)
     _, _, config = await start(graph, seeded_session_factory, NO_ORDER)
     events, state = await resume(graph, config, None)
     assert "fetch_order" not in state["trace"]
@@ -192,7 +198,7 @@ async def test_resume_policy_only_has_no_refund_option(seeded_session_factory):
 
 
 async def test_pick_order_rerun_emits_nothing(seeded_session_factory):
-    graph, _ = await make_graph(seeded_session_factory)
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     first, _, config = await start(graph, seeded_session_factory, NO_ORDER)
     second, _ = await resume(graph, config, "1003")
     for event in [*first, *second]:
@@ -215,7 +221,7 @@ async def test_not_found_order_opens_picker_once(seeded_session_factory):
 
 async def test_picked_order_not_found_is_policy_only(seeded_session_factory, monkeypatch):
     # Ruling R2: an order picked from the card that still comes back not found never reopens the picker.
-    graph, _ = await make_graph(seeded_session_factory)
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     _, _, config = await start(graph, seeded_session_factory, NO_ORDER)
     monkeypatch.setattr("app.tools.definitions.order.get_order", lambda order_id: None)
     _, state = await resume(graph, config, "1003")
@@ -310,7 +316,7 @@ async def test_weak_evidence_in_refund_flow_falls_back(seeded_session_factory):
 
 
 async def test_resume_with_unoffered_order_raises(seeded_session_factory):
-    graph, _ = await make_graph(seeded_session_factory)
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     _, _, config = await start(graph, seeded_session_factory, NO_ORDER, user="customer-a")
     with pytest.raises(ValueError, match="not offered"):
         await resume(graph, config, "1012")
@@ -318,7 +324,7 @@ async def test_resume_with_unoffered_order_raises(seeded_session_factory):
 
 
 async def test_policy_only_logs_dash_verdict(seeded_session_factory, caplog):
-    graph, _ = await make_graph(seeded_session_factory)
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     _, _, config = await start(graph, seeded_session_factory, NO_ORDER)
     with caplog.at_level(logging.INFO, logger="app.graph"):
         await resume(graph, config, None)
@@ -335,7 +341,7 @@ def fixed_output_resolver(resolved: str):
 
 async def test_invented_order_id_is_rejected_and_opens_picker(seeded_session_factory, caplog):
     # The resolver wrote 1003 but neither the message nor the history contains it: treat as missing.
-    graph, _ = await make_graph(seeded_session_factory, resolver=fixed_output_resolver(WITH_ORDER))
+    graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier, resolver=fixed_output_resolver(WITH_ORDER))
     with caplog.at_level(logging.INFO, logger="app.graph"):
         _, state, config = await start(graph, seeded_session_factory, "这个能退吗")
     nxt, value = await pending_interrupt(graph, config)
@@ -361,3 +367,56 @@ async def test_order_id_from_user_message_is_accepted(seeded_session_factory):
 
     state = {**turn_input(1, "u1", "订单1003能退吗"), "resolved_message": WITH_ORDER, "history_window": [], "trace": []}
     assert (await extract_order(state))["order_id"] == "1003"
+
+
+# Option A (user decision 2026-11-20, 「A 无订单号直接查政策」): a general refund / return / exchange policy question
+# that names no order skips the picker and goes straight to policy retrieval, as if "policy only" were clicked.
+POLICY_PATH = "extract_order>expand_query>retrieve_multi>confidence_gate>agent_llm"
+
+
+async def test_policy_question_without_order_skips_picker(seeded_session_factory, caplog):
+    model = ToolScriptedChatModel(
+        responses=[
+            tool_call_chunks("c1", "record_refund_verdict", '{"decision": "eligible", "reason": "Fine."}'),
+            text("Exchanges are possible within 30 days."),
+        ]
+    )
+    expander = FakeExpander()
+    graph, _ = await make_graph(seeded_session_factory, model=model, expander=expander)
+    with caplog.at_level(logging.INFO, logger="app.graph"):
+        events, state, config = await start(graph, seeded_session_factory, NO_ORDER)
+    assert (await graph.aget_state(config)).next == ()
+    assert POLICY_PATH in path(state)
+    assert "pick_order" not in state["trace"] and "fetch_order" not in state["trace"]
+    assert state["trace"][-2:] == ["refund_options", "log_turn"]
+    assert state["order_lookup"] == "policy_only" and state["order"] is None and state["order_id"] is None
+    assert state["refund_verdict"] is None and state["refund_draft"] is None
+    assert "refund" not in state["human_options"]
+    assert not any(e["type"] in ("order_picker", "options") and "refund" in e.get("options", []) for e in events)
+    assert expander.calls == [(NO_ORDER, [])]
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("turn "))
+    assert "verdict=-" in line and "order_lookup=policy_only" in line
+
+
+async def test_policy_question_with_invented_order_id_skips_picker(seeded_session_factory):
+    # The resolver wrote an order id nobody said: rejected, and a policy question still goes straight to policy.
+    graph, _ = await make_graph(seeded_session_factory, resolver=fixed_output_resolver(WITH_ORDER))
+    _, state, config = await start(graph, seeded_session_factory, "换货要多久？")
+    assert (await graph.aget_state(config)).next == ()
+    assert POLICY_PATH in path(state) and state["order_lookup"] == "policy_only"
+
+
+async def test_after_sales_without_order_still_opens_picker(seeded_session_factory):
+    graph, model = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
+    events, state, config = await start(graph, seeded_session_factory, "The hoodie I got is too small, swap it please")
+    nxt, value = await pending_interrupt(graph, config)
+    assert nxt == ("pick_order",) and value["reason"] == "missing"
+    assert state["order_lookup"] == "missing" and events == [] and len(model.seen_inputs) == 0
+
+
+async def test_policy_question_naming_unknown_order_still_opens_picker(seeded_session_factory):
+    # The customer did name an order (not found / not theirs): the picker lets them choose the right one.
+    graph, _ = await make_graph(seeded_session_factory)
+    _, state, config = await start(graph, seeded_session_factory, "Can order 9999 be returned?")
+    nxt, value = await pending_interrupt(graph, config)
+    assert nxt == ("pick_order",) and value["reason"] == "not_found"
