@@ -2,7 +2,8 @@
 
 ch07 (spec 6.4): the model input is assembled from prepare_context's layered view in a fixed order —
 system, layer 2, layer 1 (neutralized, trimmed to the layer-1 budget as a last guard), the customer's current
-message, one materials message, this turn's ReAct steps. Exactly one SystemMessage; outputs are capped at
+message, one materials message, this turn's ReAct steps. Exactly one SystemMessage (plus the refusal
+instruction after the materials when the entry self-check refused the evidence); outputs are capped at
 max_output_tokens; big tool results are truncated; every model call logs `model_ctx` on `app.context`.
 """
 
@@ -24,7 +25,8 @@ from app.memory.tokens import count_text_tokens, count_tokens
 from app.prompts.agent import build_agent_prompt, evidence_text, materials_message, refund_text
 from app.prompts.scripts import HUMAN_OPTIONS_ORDER
 from app.services.chat_service import INVALID_ARGS, EmptyReplyError, has_tool_markup
-from app.services.faq_turn import neutralize_history
+from app.knowledge.self_check import SelfChecker
+from app.services.faq_turn import SELF_CHECK, FaqCall, FaqOutcome, neutralize_history, refusal_instruction
 from app.tools.registry import ToolContext, ToolRegistry, ToolResult
 
 AGENT_TOOL_NAMES = ("query_order", "query_logistics", "query_product")
@@ -164,7 +166,21 @@ def assemble_model_input(
         evidence=evidence_text(state["standard_question"], state["citations"]) if state["citations"] else None,
     )
     current, *steps = state["turn_messages"]
-    messages = [system, *layer2, *layer1, current, *([materials] if materials else []), *steps]
+    refused = state.get("self_check_refused")
+    refusal = (
+        refusal_instruction(FaqOutcome([], [("evidence", SELF_CHECK, refused["reason"])], [], [refused["question"]]))
+        if refused
+        else None
+    )
+    messages = [
+        system,
+        *layer2,
+        *layer1,
+        current,
+        *([materials] if materials else []),
+        *([refusal] if refusal else []),
+        *steps,
+    ]
     return messages, {"summary": summary, "layer2": len(layer2), "layer1": len(layer1), "materials": materials}
 
 
@@ -217,6 +233,7 @@ def build_agent_graph(
     max_output_tokens: int,
     tool_result_max_tokens: int,
     layer1_budget: int,
+    self_checker: SelfChecker | None = None,
 ) -> CompiledStateGraph:
     system = build_agent_prompt(shop_name, agent_name)
     tools = bound_tools(registry, refund=False)
@@ -228,6 +245,27 @@ def build_agent_graph(
     refund_tools = bound_tools(registry, refund=True)
     refund_with_tools = model.bind_tools(refund_tools, **cap)
     refund_final = model.bind_tools(refund_tools, tool_choice="none", **cap)
+
+    async def self_check(state: TurnState) -> dict:
+        """ch04 self-check at the subgraph entry: one verdict on the whole evidence bundle. Fails open (in the checker)."""
+        if not state["citations"] or self_checker is None:
+            return {}
+        trace = visit(state, SELF_CHECK)
+        call = FaqCall("evidence", state["standard_question"], {"items": state["citations"]})
+        check = (await self_checker(state["user_message"], [call]))[call.call_id]
+        if check.useful:
+            return trace
+        row = {
+            "raw_question": state["user_message"],
+            "source": SELF_CHECK,
+            "reason": check.reason,
+            "retrieved_chunks": state["retrieval_snapshot"],
+        }
+        return {
+            **trace,
+            "self_check_refused": {"question": state["standard_question"], "reason": check.reason},
+            "low_confidence": [*state["low_confidence"], row],
+        }
 
     async def agent_llm(state: TurnState) -> dict:
         trace = visit(state, "agent_llm")
@@ -336,9 +374,11 @@ def build_agent_graph(
         return {**trace, **update, "turn_messages": [*state["turn_messages"], *tool_messages]}
 
     graph = StateGraph(TurnState)
+    graph.add_node(SELF_CHECK, self_check)
     graph.add_node("agent_llm", agent_llm)
     graph.add_node("agent_tools", agent_tools)
-    graph.add_edge(START, "agent_llm")
+    graph.add_edge(START, SELF_CHECK)
+    graph.add_edge(SELF_CHECK, "agent_llm")
     graph.add_conditional_edges("agent_llm", after_llm, ["agent_tools", END])
     graph.add_edge("agent_tools", "agent_llm")
     return graph.compile()

@@ -219,6 +219,11 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         max_output_tokens=settings.max_output_tokens,
         tool_result_max_tokens=settings.tool_result_max_tokens,
         layer1_budget=compute_budget(settings).layer1,
+        self_checker=build_self_checker(
+            get_chat_model(settings, temperature=0),
+            settings.llm_structured_output_method,
+            timeout=settings.kb_self_check_timeout_seconds,
+        ),
     )
     deps = GraphDeps(
         resolver=build_resolver(

@@ -3,6 +3,7 @@ import logging
 
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
 from sqlalchemy import func, select
 
 from app.core.config import Settings
@@ -17,6 +18,7 @@ from app.graph.agent import (
 )
 from app.graph.orders import order_summary
 from app.graph.state import turn_input
+from app.knowledge.self_check import FaqCheck, build_self_checker
 from app.prompts.agent import MATERIALS_HEADER, MATERIALS_SECTIONS, build_agent_prompt
 from app.services.chat_service import EmptyReplyError
 from app.tools import build_registry
@@ -635,3 +637,91 @@ async def test_agent_tells_model_when_order_was_picked(seeded_session_factory):
     picked, typed = materials(model, 0), materials(model, 1)
     assert "selected this order from their order list" in picked
     assert "selected this order" not in typed
+
+
+SNAPSHOT = {"confidence": {"value": 0.9}, "chunks": [{"chunk_id": 11}]}
+
+
+class RecordingChecker:
+    """A SelfChecker stand-in: records its calls, answers with one fixed verdict for the call it is given."""
+
+    def __init__(self, useful: bool, reason: str = "Evidence does not cover it.") -> None:
+        self.useful, self.reason, self.calls = useful, reason, []
+
+    async def __call__(self, raw_question, calls):
+        self.calls.append((raw_question, calls))
+        return {c.call_id: FaqCheck(c.call_id, self.useful, self.reason) for c in calls}
+
+
+def has_refusal(model, call: int = 0) -> bool:
+    return any(
+        isinstance(m, SystemMessage) and "NOT sufficient" in m.content for m in model.seen_inputs[call]
+    )
+
+
+async def test_self_check_skipped_without_evidence(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("Shipped.")])
+    checker = RecordingChecker(useful=False)
+    graph = make_graph(model, seeded_session_factory, self_checker=checker)
+    _, state = await collect(graph, make_state())
+    assert checker.calls == []
+    assert state["trace"] == ["agent_llm"]
+    assert state["low_confidence"] == [] and state["self_check_refused"] is None
+
+
+async def test_self_check_refusal_pools_and_instructs(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("I cannot confirm that.")])
+    checker = RecordingChecker(useful=False, reason="Nothing about Mars.")
+    graph = make_graph(model, seeded_session_factory, self_checker=checker)
+    state_in = make_state(
+        "Do you ship to Mars?", citations=[CITATION], standard_question="Mars shipping", retrieval_snapshot=SNAPSHOT
+    )
+    events, state = await collect(graph, state_in)
+    (raw, calls), = checker.calls
+    assert raw == "Do you ship to Mars?"
+    assert [(c.call_id, c.question, c.payload) for c in calls] == [
+        ("evidence", "Mars shipping", {"items": [CITATION]})
+    ]
+    assert state["trace"][0] == "self_check" and "agent_llm" in state["trace"]
+    assert has_refusal(model)
+    assert '"Mars shipping"' in next(
+        m.content for m in model.seen_inputs[0] if isinstance(m, SystemMessage) and "NOT sufficient" in m.content
+    )
+    assert state["self_check_refused"] == {"question": "Mars shipping", "reason": "Nothing about Mars."}
+    assert state["low_confidence"] == [
+        {
+            "raw_question": "Do you ship to Mars?",
+            "source": "self_check",
+            "reason": "Nothing about Mars.",
+            "retrieved_chunks": SNAPSHOT,
+        }
+    ]
+    assert not [e for e in events if e["type"] == "citations"]
+
+
+async def test_self_check_useful_keeps_evidence_and_adds_no_instruction(seeded_session_factory):
+    model = ToolScriptedChatModel(responses=[text("30 days [1].")])
+    checker = RecordingChecker(useful=True)
+    graph = make_graph(model, seeded_session_factory, self_checker=checker)
+    _, state = await collect(graph, make_state(citations=[CITATION], standard_question="Return window"))
+    assert len(checker.calls) == 1
+    assert not has_refusal(model)
+    assert state["self_check_refused"] is None and state["low_confidence"] == []
+    assert "Knowledge evidence" in materials(model)
+
+
+async def test_self_check_failure_fails_open(seeded_session_factory):
+    class BrokenStructuredModel:
+        def with_structured_output(self, schema, method=None):
+            def run(_):
+                raise TimeoutError("upstream timed out")
+
+            return RunnableLambda(run)
+
+    checker = build_self_checker(BrokenStructuredModel(), "function_calling", timeout=5)
+    model = ToolScriptedChatModel(responses=[text("30 days [1].")])
+    graph = make_graph(model, seeded_session_factory, self_checker=checker)
+    events, state = await collect(graph, make_state(citations=[CITATION], standard_question="Return window"))
+    assert deltas(events) == "30 days [1]."
+    assert state["self_check_refused"] is None and state["low_confidence"] == []
+    assert not has_refusal(model)

@@ -73,6 +73,7 @@ class TurnState(TypedDict):
     context: dict | None
     retrieval_snapshot: dict | None
     evidence_confidence: float | None
+    self_check_refused: dict | None
 
 
 def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
@@ -111,6 +112,7 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "context": None,
         "retrieval_snapshot": None,
         "evidence_confidence": None,
+        "self_check_refused": None,
     }
 
 

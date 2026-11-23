@@ -2,7 +2,7 @@ import logging
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select
@@ -14,6 +14,7 @@ from app.prompts.agent import MATERIALS_HEADER
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import IntentDecision, build_classifier
 from app.graph.state import INTENTS, ROUTE_OF, turn_input
+from app.knowledge.self_check import FaqCheck
 from app.knowledge.vector_store import KnowledgeUnavailableError
 from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, OTHER_REPLY, chitchat_reply
 from app.repositories.conversations import ConversationRepository
@@ -61,7 +62,9 @@ async def make_pipeline(session_factory, *, min_rerank_score=0.0, fail=False):
     return make_fake_pipeline(session_factory, embedder=embedder, store=store, min_rerank_score=min_rerank_score)
 
 
-async def make_graph(session_factory, *, intent="logistics", classifier=None, model=None, pipeline=None):
+async def make_graph(
+    session_factory, *, intent="logistics", classifier=None, model=None, pipeline=None, self_checker=None
+):
     model = model or ToolScriptedChatModel(responses=[text("Your order is on its way.")])
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
     agent = build_agent_graph(
@@ -76,6 +79,7 @@ async def make_graph(session_factory, *, intent="logistics", classifier=None, mo
         max_results=5,
         max_steps=5,
         token_budget=100_000,
+        self_checker=self_checker,
     )
     deps = GraphDeps(
         resolver=passthrough_resolver,
@@ -155,6 +159,21 @@ async def test_knowledge_strong_passes_evidence_to_agent(seeded_session_factory)
     first = state["citations"][0]
     assert f"[{first['n']}] Q: {first['question']} A: {first['answer']}" in evidence
     assert first["answer"] not in seen[0].content
+
+
+async def test_self_check_refusal_pooled_without_citations_event(seeded_session_factory):
+    async def refuse(raw_question, calls):
+        return {c.call_id: FaqCheck(c.call_id, False, "Evidence is off topic.") for c in calls}
+
+    graph, model = await make_graph(seeded_session_factory, intent="product_inquiry", self_checker=refuse)
+    events, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
+    assert state["trace"][-3:] == ["self_check", "agent_llm", "log_turn"]
+    assert state["citations"] and not [e for e in events if e["type"] == "citations"]
+    assert any(isinstance(m, SystemMessage) and "NOT sufficient" in m.content for m in model.seen_inputs[0])
+    async with seeded_session_factory() as session:
+        row = (await session.execute(select(LowConfidenceQuestion))).scalars().one()
+    assert row.source == "self_check" and row.reason == "Evidence is off topic."
+    assert row.raw_question == RETURNS_Q and row.retrieved_chunks["items"]
 
 
 async def test_knowledge_weak_returns_fallback_and_pools(seeded_session_factory):

@@ -160,7 +160,7 @@ def make_log_turn(messages: MessageRepository) -> Node:
             low_confidence=[LowConfidenceRow(**row) for row in state["low_confidence"]],
         )
         # Emit only after the history write: a failed write must never show options.
-        if state["citations"] and AGENT_MARKER in trace:
+        if state["citations"] and AGENT_MARKER in trace and not state["self_check_refused"]:
             emit({"type": "citations", "items": state["citations"]})
         if state["human_options"]:
             emit({"type": "options", "options": state["human_options"]})
