@@ -8,7 +8,7 @@ def test_fabricated_numbers_allows_numbers_from_raw_and_candidates():
 
 def test_fabricated_numbers_flags_invented_digits_and_words():
     assert fabricated_numbers("Within 30 days, fee $9.99.", "how long?", []) == ["30", "9.99"]
-    assert fabricated_numbers("Thirty days.", "how long?", []) == ["thirty"]
+    assert fabricated_numbers("Thirty days.", "how long?", []) == ["30"]
 
 
 def test_fabricated_numbers_ignores_placeholder():
@@ -20,3 +20,51 @@ def test_rule_problems_checks_question_mark_and_keywords():
     assert rule_problems(case, "How long does a PayPal refund take?") == []
     assert rule_problems(case, "PayPal refund time") == ["does not end with '?'"]
     assert rule_problems(case, "How long does a refund take?") == ["missing 'paypal'"]
+
+
+def test_fabricated_extended_number_words():
+    for word in ("eleven", "fourteen", "seventy", "eighty", "hundred", "thousand", "million"):
+        assert fabricated_numbers(f"About {word} days.", "how long?", []) != [], word
+
+
+def test_fabricated_compound_and_chinese_numerals():
+    assert fabricated_numbers("Twenty-one days.", "how long?", []) == ["21"]
+    assert fabricated_numbers("七天内可以退货", "多久?", []) == ["7"]
+    assert fabricated_numbers("三十天", "多久?", []) == ["30"]
+    assert fabricated_numbers("两个工作日", "多久?", []) == ["2"]
+    assert "unit:week" in fabricated_numbers("一周内到账", "多久?", [])
+
+
+def test_fabricated_unnumbered_durations():
+    assert fabricated_numbers("Usually within a week.", "how long?", []) == ["unit:week"]
+    assert fabricated_numbers("About a month.", "how long?", []) == ["unit:month"]
+    assert fabricated_numbers("Valid for a year.", "how long?", []) == ["unit:year"]
+    assert fabricated_numbers("It takes a fortnight.", "how long?", []) == ["unit:fortnight"]
+    assert fabricated_numbers("It takes a couple of days.", "how long?", []) == ["vague:a couple of days"]
+    assert fabricated_numbers("A few days.", "how long?", []) == ["vague:a few days"]
+
+
+def test_fabricated_digit_word_equivalence_and_allowed_sources():
+    assert fabricated_numbers("Within thirty days.", "can I return after 30 days?", []) == []
+    assert fabricated_numbers("Within 30 days.", "within thirty days?", []) == []
+    assert fabricated_numbers("七天", "is it 7 days?", []) == []
+    assert fabricated_numbers("About a week.", "is it a week?", []) == []
+    assert fabricated_numbers("About a week.", "how long?", ["Is a week enough?"]) == []
+    assert fabricated_numbers("1,000 items", "I have 1000 items", []) == []
+    assert fabricated_numbers("你好", "一下", []) == []  # bare 一 is not a number
+
+
+def test_summarize_reports_candidate_only_dedup_and_judge_errors():
+    from evals.run_flywheel_eval import MeaningVerdict, summarize
+
+    ok = MeaningVerdict(preserved=True, reason="")
+
+    def row(cands, dedup_ok, judge=ok):
+        return {"case": {"candidates": cands}, "dedup_ok": dedup_ok, "rule_problems": [], "judge": judge, "fabricated": []}
+
+    rows = [row([], True) for _ in range(18)] + [row([1], False), row([1], True)]
+    s = summarize(rows)
+    assert s["dedup_rate"] == 19 / 20 and s["cand_dedup_rate"] == 0.5 and not s["passed"]
+    rows = [row([], True) for _ in range(5)] + [row([1], True)]
+    assert summarize(rows)["passed"]
+    assert not summarize(rows + [row([], True, judge=None)])["passed"]
