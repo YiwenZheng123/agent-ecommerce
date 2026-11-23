@@ -103,7 +103,7 @@ def _chunk(d: ChunkDraft) -> dict:
     return {**asdict(d), "is_table": d.answer.lstrip().startswith("|")}
 
 
-async def _vectorize_after(service: KnowledgeService) -> tuple[VectorizeResult | None, str | None]:
+async def vectorize_after(service: KnowledgeService) -> tuple[VectorizeResult | None, str | None]:
     """Follow-up vectorize after a write that already succeeded: a failure becomes a note, not an error."""
     try:
         return await service.vectorize(), None
@@ -173,7 +173,7 @@ async def manual(service: Service, request: ManualRequest) -> dict:
     vectorized = False
     if request.vectorize and r.inserted:
         with _errors():  # MySQL errors still map to 503
-            result, note = await _vectorize_after(service)
+            result, note = await vectorize_after(service)
         if result is not None:
             vectorized = True
             log += summary.vectorize_lines(result)
@@ -207,7 +207,7 @@ async def mine(service: Service) -> dict:
             raise HTTPException(502, LLM_DETAIL) from exc
     log = summary.mine_lines(extracted, deduped)
     with _errors():  # MySQL errors still map to 503
-        vectorized, note = await _vectorize_after(service)
+        vectorized, note = await vectorize_after(service)
     log += summary.vectorize_lines(vectorized) if vectorized else [f"vectorize: skipped — {note}"]
     return {
         "extract": asdict(extracted),

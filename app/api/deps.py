@@ -357,6 +357,17 @@ def get_flywheel() -> Flywheel:
     )
 
 
+def get_review_repository(
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+) -> ReviewRepository:
+    return ReviewRepository(session_factory)
+
+
+def get_eval_scheduler() -> None:
+    """The retrieval-eval scheduler (Task 12 returns the real one); None until then, so approval skips the run."""
+    return None
+
+
 @lru_cache
 def get_extract_service() -> ExtractService:
     settings = get_settings()

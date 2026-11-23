@@ -21,7 +21,7 @@ from app.api.deps import (
     get_summarizer,
     get_vector_store,
 )
-from app.api.routes import chat, conversations, extract, feedback, health, kb, tickets
+from app.api.routes import chat, conversations, extract, feedback, health, kb, review, tickets
 from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
 from app.graph.agent import bound_tools
@@ -111,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(feedback.router)
     app.include_router(extract.router)
     app.include_router(kb.router)
+    app.include_router(review.router)
 
     @app.get("/kb", include_in_schema=False)
     async def kb_page() -> FileResponse:
