@@ -35,8 +35,30 @@ WEB_DIR = Path(__file__).parent / "web"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
+# Third-party loggers of the ch09 Langfuse side channel: the OTel span exporter and the Langfuse SDK (scores).
+SIDE_CHANNEL_LOGGERS = ("opentelemetry", "langfuse")
+
+
+class OtelExportFilter(logging.Filter):
+    """Records of the side-channel loggers: observability never fails the app, so retry chatter is dropped and
+    failures are downgraded to WARNING, leaving one WARNING per failed export. The exporter records name the
+    endpoint, batch kind and exception only, the SDK's a generic message; never span contents."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not record.name.startswith(SIDE_CHANNEL_LOGGERS):
+            return True
+        if str(record.msg).startswith("Transient error"):
+            return False
+        if record.levelno > logging.WARNING:
+            record.levelno, record.levelname = logging.WARNING, "WARNING"
+        return True
+
+
 def configure_app_logging(log_dir: Path = Path("log")) -> None:
-    """Send app.* INFO lines to stderr and to <log_dir>/app.log (rotating); idempotent, root and uvicorn untouched."""
+    """Send app.* INFO lines to stderr and to <log_dir>/app.log (rotating); idempotent, root and uvicorn untouched.
+
+    The ch09 side-channel loggers (OTel exporter, Langfuse SDK) share these handlers at WARNING through
+    OtelExportFilter, instead of Python's last-resort stderr handler."""
     app_logger = logging.getLogger("app")
     app_logger.setLevel(logging.INFO)
     formatter = logging.Formatter(LOG_FORMAT)
@@ -55,6 +77,14 @@ def configure_app_logging(log_dir: Path = Path("log")) -> None:
         )
         file_handler.setFormatter(formatter)
         app_logger.addHandler(file_handler)
+    for handler in app_logger.handlers:
+        if not any(isinstance(f, OtelExportFilter) for f in handler.filters):
+            handler.addFilter(OtelExportFilter())
+    for name in SIDE_CHANNEL_LOGGERS:
+        side_logger = logging.getLogger(name)
+        side_logger.setLevel(logging.WARNING)
+        side_logger.propagate = False
+        side_logger.handlers[:] = app_logger.handlers  # mirror, so repeated calls never stack duplicates
 
 
 def _measure_system_tokens(settings) -> int | None:

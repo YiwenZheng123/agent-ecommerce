@@ -49,7 +49,7 @@ async def submit_feedback(
         question = await messages.find_turn_question(conversation_id, request.message_id)
         if question is None:
             raise HTTPException(404, "Message not found.")
-        snapshot = await runner.snapshot_for_message(conversation_id, request.message_id)
+        snapshot, trace_id = await runner.feedback_lookup(conversation_id, request.message_id)
         pool_id = await messages.add_pool_row(
             conversation_id,
             LowConfidenceRow(question, "user_feedback", f"message_id={request.message_id}", snapshot),
@@ -62,9 +62,7 @@ async def submit_feedback(
     )
     if flywheel is not None:
         flywheel.schedule([pool_id])
-    if tracing.enabled:
-        # Best effort: both calls swallow their own errors, so the 👎 is recorded either way.
-        trace_id = await runner.trace_for_message(conversation_id, request.message_id)
-        if trace_id is not None:
-            tracing.score_feedback(trace_id, 0)
+    if trace_id is not None:
+        # Best effort: score_feedback swallows its own errors (and is a no-op with tracing off).
+        tracing.score_feedback(trace_id, 0)
     return FeedbackResponse(pooled=True, pool_id=pool_id)

@@ -90,3 +90,45 @@ def test_self_check_measures_exactly_the_agent_bound_tools(monkeypatch, tmp_path
         assert main._measure_system_tokens(settings) == expected
     finally:
         get_settings.cache_clear()
+
+
+def test_otel_exporter_failure_is_one_warning_in_app_log(tmp_path):
+    """Langfuse down (ch09): one failed span export reaches app.log as exactly one WARNING, retry chatter dropped."""
+    from app.main import configure_app_logging
+
+    app_logger, otel_logger = logging.getLogger("app"), logging.getLogger("opentelemetry")
+    sdk_logger = logging.getLogger("langfuse")
+    saved = {lg: (lg.handlers[:], lg.level, lg.propagate) for lg in (app_logger, otel_logger, sdk_logger)}
+    for lg in saved:
+        lg.handlers.clear()
+    try:
+        log_dir = tmp_path / "log"
+        configure_app_logging(log_dir)
+        configure_app_logging(log_dir)
+        exporter = logging.getLogger("opentelemetry.exporter.otlp.proto.http.trace_exporter")
+        exporter.warning("Transient error %s encountered while exporting %s batch, retrying in %.2fs.", "refused", "span", 1.0)
+        exporter.error("Failed to export %s batch due to timeout, max retries or shutdown.", "span")
+        exporter.info("ignored")
+        for h in otel_logger.handlers:
+            h.flush()
+        lines = (log_dir / "app.log").read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 1
+        assert " WARNING opentelemetry.exporter.otlp.proto.http.trace_exporter: Failed to export span batch" in lines[0]
+        # A failed score upload from the Langfuse SDK is downgraded the same way.
+        logging.getLogger("langfuse").error("Unexpected error occurred.")
+        for h in sdk_logger.handlers:
+            h.flush()
+        assert " WARNING langfuse: Unexpected error occurred." in (log_dir / "app.log").read_text(encoding="utf-8")
+        # App records keep their level.
+        logging.getLogger("app.x").error("boom")
+        for h in app_logger.handlers:
+            h.flush()
+        assert " ERROR app.x: boom" in (log_dir / "app.log").read_text(encoding="utf-8")
+    finally:
+        for lg, (handlers, level, propagate) in saved.items():
+            for h in lg.handlers:
+                if h not in handlers:
+                    h.close()
+            lg.handlers[:] = handlers
+            lg.setLevel(level)
+            lg.propagate = propagate

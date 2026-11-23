@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 ROOT_SPAN_NAME = "chat_turn"
 FEEDBACK_SCORE_NAME = "user_feedback"
+# Per-request timeout (seconds) of span export and score ingestion: bounds the shutdown flush when Langfuse is down.
+EXPORT_TIMEOUT_SECONDS = 2
 
 
 class TurnSpan:
@@ -63,7 +65,12 @@ class Tracing:
             from langfuse import Langfuse
             from langfuse.langchain import CallbackHandler
 
-            client = Langfuse(public_key=public_key, secret_key=secret_key, base_url=settings.langfuse_base_url)
+            client = Langfuse(
+                public_key=public_key,
+                secret_key=secret_key,
+                base_url=settings.langfuse_base_url,
+                timeout=EXPORT_TIMEOUT_SECONDS,
+            )
             # The handler resolves the client registered under this public key.
             handler = CallbackHandler(public_key=public_key)
         except Exception as exc:

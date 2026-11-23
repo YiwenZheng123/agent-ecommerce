@@ -398,18 +398,18 @@ async def test_snapshot_for_message_finds_turn(seeded_session_factory, saver):
     marked = next(s for s in history if s.values.get("turn_message_id") == first.message_id)
     await runner._graph.aupdate_state(marked.config, {"retrieval_snapshot": {"items": ["first-turn"]}})
 
-    assert await runner.snapshot_for_message(cid, first.message_id) == {"items": ["first-turn"]}
-    assert await runner.snapshot_for_message(cid, 987654) is None
+    assert (await runner.feedback_lookup(cid, first.message_id))[0] == {"items": ["first-turn"]}
+    assert (await runner.feedback_lookup(cid, 987654))[0] is None
 
 
-async def test_snapshot_for_message_swallows_errors(seeded_session_factory, saver):
+async def test_feedback_lookup_swallows_errors(seeded_session_factory, saver):
     runner, _ = await make_runner(seeded_session_factory, saver)
 
     def boom(*args, **kwargs):
         raise RuntimeError("checkpoint store down")
 
     runner._graph.aget_state_history = boom
-    assert await runner.snapshot_for_message(1, 1) is None
+    assert await runner.feedback_lookup(1, 1) == (None, None)
 
 
 class FakeTurnSpan:
@@ -454,8 +454,8 @@ async def test_runner_finishes_span_with_intent(seeded_session_factory, saver):
     assert metadata["intent"] == "order" and metadata["route"] == "business"
     assert (await state_of(runner, cid))["turn_trace_id"] == "trace-2"
     # 👎 on the first answer finds the first turn's trace, not the latest one.
-    assert await runner.trace_for_message(cid, first.message_id) == "trace-1"
-    assert await runner.trace_for_message(cid, 987654) is None
+    assert (await runner.feedback_lookup(cid, first.message_id))[1] == "trace-1"
+    assert (await runner.feedback_lookup(cid, 987654))[1] is None
 
 
 async def test_runner_without_tracing_saves_no_trace_id(seeded_session_factory, saver):
@@ -463,7 +463,7 @@ async def test_runner_without_tracing_saves_no_trace_id(seeded_session_factory, 
     cid = await new_conversation(seeded_session_factory)
     done = [e for e in await run(runner, cid, "Where is my order?") if isinstance(e, TurnDone)][0]
     assert (await state_of(runner, cid))["turn_trace_id"] is None
-    assert await runner.trace_for_message(cid, done.message_id) is None
+    assert (await runner.feedback_lookup(cid, done.message_id))[1] is None
 
 
 class RecordingHandler(BaseCallbackHandler):
