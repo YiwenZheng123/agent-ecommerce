@@ -9,6 +9,7 @@ here. Traces without an intent land in the `unknown` bucket. Prints a table and 
 
 import argparse
 import json
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,19 @@ def fetch_trace_intent(client: Any, start: datetime, end: datetime) -> dict[str,
             return intents
 
 
+def truncation_warning(trace_count: int) -> str | None:
+    """The metrics query is capped; at the cap the cheapest traces are silently missing and shares skew."""
+    if trace_count >= TRACE_ROW_LIMIT:
+        return f"truncated at {TRACE_ROW_LIMIT} traces; shares cover the top {TRACE_ROW_LIMIT} only"
+    return None
+
+
+def collect(client: Any, start: datetime, end: datetime) -> tuple[list[dict], str | None]:
+    trace_tokens = fetch_trace_tokens(client, start, end)
+    rows = aggregate_by_intent(trace_tokens, fetch_trace_intent(client, start, end))
+    return rows, truncation_warning(len(trace_tokens))
+
+
 def render_table(rows: list[dict]) -> str:
     lines = [
         "| intent | traces | input | output | total | avg/turn | share |",
@@ -124,12 +138,16 @@ def main() -> None:
     )
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=days)
-    rows = aggregate_by_intent(fetch_trace_tokens(client, start, end), fetch_trace_intent(client, start, end))
+    rows, warning = collect(client, start, end)
     table = render_table(rows)
     print(table)
+    if warning:
+        print(f"WARNING: {warning}", file=sys.stderr)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     path = REPORT_DIR / f"tokens-by-intent-{datetime.now():%Y%m%d-%H%M%S}.md"
-    path.write_text(f"# Token spend by intent (last {days} days)\n\n{table}\n", encoding="utf-8")
+    window = f"Window (UTC): {start:%Y-%m-%dT%H:%M:%SZ} to {end:%Y-%m-%dT%H:%M:%SZ}"
+    note = f"\n> WARNING: {warning}\n" if warning else ""
+    path.write_text(f"# Token spend by intent (last {days} days)\n\n{window}\n{note}\n{table}\n", encoding="utf-8")
     print(f"report: {path}")
 
 
