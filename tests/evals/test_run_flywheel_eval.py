@@ -68,3 +68,33 @@ def test_summarize_reports_candidate_only_dedup_and_judge_errors():
     rows = [row([], True) for _ in range(5)] + [row([1], True)]
     assert summarize(rows)["passed"]
     assert not summarize(rows + [row([], True, judge=None)])["passed"]
+
+
+def test_has_identifier():
+    from evals.run_flywheel_eval import has_identifier
+
+    assert has_identifier("Where is order 1008?")
+    assert has_identifier("Where is parcel 1Z999AA10123456784?")
+    assert has_identifier("Can I change the email to a.b@example.com?")
+    assert has_identifier("What happened to order #12?")
+    assert not has_identifier("How can I track an order?")
+    assert not has_identifier("Does the X200 headphone have a warranty?")
+    assert not has_identifier("Can I return an item within 30 days?")
+
+
+def test_is_single_question():
+    from evals.run_flywheel_eval import is_single_question
+
+    assert is_single_question("How can I track my order?")
+    assert not is_single_question("How can I track my order? When is the refund issued?")
+    assert not is_single_question("How long is the return window?? Really?")
+    assert not is_single_question("How can I track my order")
+    assert not is_single_question("What is the return window and how long does a refund take?")
+    assert not is_single_question("Can I return it or can I exchange it?")
+    assert is_single_question("Can I return or exchange an item?")
+
+
+def test_rule_problems_flags_identifier_and_multi_question():
+    case = {"must_keep": ["order"]}
+    assert "contains an identifier" in rule_problems(case, "Where is order 1008?")
+    assert "not a single question" in rule_problems(case, "Where is my order? When does it ship?")

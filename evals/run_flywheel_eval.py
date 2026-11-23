@@ -5,6 +5,7 @@ Per case (evals/flywheel_cases.jsonl):
 - rewrite rules: normalized question ends with "?" and contains every `must_keep` keyword
   (case-insensitive, "a|b" means either); judge: does it keep the customer's meaning (yes/no);
 - fabrication: suggested_answer contains a number that appears in neither the raw message nor any candidate.
+Rule checks also: no identifiers (has_identifier), exactly one question (is_single_question).
 Pass bars: dedup accuracy >= 90% both over all cases and over candidate-bearing cases only, meaning preserved >= 90% (rules and judge both), fabrications == 0.
 Writes evals/reports/flywheel-<timestamp>.md (gitignored).
 """
@@ -102,11 +103,31 @@ def _has(low: str, needle: str) -> bool:
     return any(alt.strip().lower() in low for alt in needle.split("|"))
 
 
+_IDENTIFIER = re.compile(r"(?<![A-Za-z\d])\d{3,}|[\w.+-]+@[\w-]+\.[\w.-]+|#\d+|\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z\d]{9,}\b")
+_INTERROGATIVE = r"(?:what|how|when|where|why|who|which|can|could|do|does|did|is|are|will|would|should|may)"
+_JOINED_QUESTIONS = re.compile(rf"\s(?:and|or)\s+{_INTERROGATIVE}\b", re.IGNORECASE)
+
+
+def has_identifier(question: str) -> bool:
+    """Order/tracking numbers (digit runs of 3+ not glued to a letter, long alphanumeric codes), emails, #123."""
+    return bool(_IDENTIFIER.search(question))
+
+
+def is_single_question(question: str) -> bool:
+    """Exactly one trailing '?' and no second interrogative clause joined by 'and' / 'or'."""
+    q = question.strip()
+    return q.count("?") == 1 and q.endswith("?") and not _JOINED_QUESTIONS.search(q)
+
+
 def rule_problems(case: dict, normalized: str) -> list[str]:
     low = normalized.lower()
     problems = []
     if not normalized.rstrip().endswith("?"):
         problems.append("does not end with '?'")
+    elif not is_single_question(normalized):
+        problems.append("not a single question")
+    if has_identifier(normalized):
+        problems.append("contains an identifier")
     problems += [f"missing {k!r}" for k in case["must_keep"] if not _has(low, k)]
     return problems
 
@@ -119,8 +140,10 @@ class MeaningVerdict(BaseModel):
 _JUDGE_PROMPT = (
     "A customer wrote a message to a store. It was rewritten as a standard FAQ question.\n"
     "Does the FAQ question keep the customer's original meaning and every concrete subject (product, country, "
-    "policy, condition) they asked about, without adding or dropping anything important? If the message has several "
-    "questions, all of them must be covered. Answer preserved=true or false with a one-sentence reason.\n\n"
+    "policy, condition) they asked about, without adding or dropping anything important? Order numbers, names and "
+    "other personal identifiers should be dropped and an order-status request may become the general form "
+    "('How can I track my order?'); if the message has several questions, the FAQ question only needs to cover one "
+    "general knowledge question from it, which must be something the customer really asked. Answer preserved=true or false with a one-sentence reason.\n\n"
     "Customer message: {raw}\nFAQ question: {normalized}"
 )
 
