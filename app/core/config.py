@@ -2,7 +2,7 @@ import logging
 from functools import lru_cache
 from typing import Any, Literal
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -94,13 +94,21 @@ class Settings(BaseSettings):
     summary_timeout_seconds: float = Field(default=20, gt=0)
     summary_model: str | None = None
 
-    # ch09 multi-signal evidence confidence (defaults are legacy-equivalent: top-1 rerank score >= 0.05)
-    kb_evidence_w_top1: float = Field(default=1.0, ge=0)
-    kb_evidence_w_count: float = Field(default=0.0, ge=0)
-    kb_evidence_w_margin: float = Field(default=0.0, ge=0)
-    kb_evidence_w_key: float = Field(default=0.0, ge=0)
-    kb_evidence_min_item_score: float = Field(default=0.0, ge=0, le=1)
-    kb_evidence_min_confidence: float = Field(default=0.05, ge=0, le=1)
+    # ch09 multi-signal evidence confidence, calibrated 2026-11-23 on the ch04 eval set
+    # (evals/reports/confidence-20261123-145743.md; legacy-equivalent is 1/0/0/0, floor 0, threshold 0.05)
+    kb_evidence_w_top1: float = Field(default=0.7, ge=0, le=1)
+    kb_evidence_w_count: float = Field(default=0.2, ge=0, le=1)
+    kb_evidence_w_margin: float = Field(default=0.0, ge=0, le=1)
+    kb_evidence_w_key: float = Field(default=0.1, ge=0, le=1)
+    kb_evidence_min_item_score: float = Field(default=0.05, ge=0, le=1)
+    kb_evidence_min_confidence: float = Field(default=0.2, ge=0, le=1)
+
+    @model_validator(mode="after")
+    def _evidence_weights_sum_to_one(self) -> "Settings":
+        total = self.kb_evidence_w_top1 + self.kb_evidence_w_count + self.kb_evidence_w_margin + self.kb_evidence_w_key
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError(f"KB_EVIDENCE_W_* must sum to 1, got {total}")
+        return self
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 

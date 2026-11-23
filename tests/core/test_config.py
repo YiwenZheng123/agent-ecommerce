@@ -279,8 +279,16 @@ def test_kb_rerank_min_score_deprecated_warning(monkeypatch, caplog):
         get_settings.cache_clear()
 
 
-def test_evidence_defaults_are_legacy_equivalent(monkeypatch):
+def test_evidence_defaults_are_the_calibrated_policy(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "sk-test")
     s = Settings(_env_file=None)
-    assert (s.kb_evidence_w_top1, s.kb_evidence_w_count, s.kb_evidence_w_margin, s.kb_evidence_w_key) == (1, 0, 0, 0)
-    assert s.kb_evidence_min_item_score == 0.0 and s.kb_evidence_min_confidence == 0.05
+    assert (s.kb_evidence_w_top1, s.kb_evidence_w_count, s.kb_evidence_w_margin, s.kb_evidence_w_key) == (0.7, 0.2, 0, 0.1)
+    assert s.kb_evidence_min_item_score == 0.05 and s.kb_evidence_min_confidence == 0.2
+
+
+def test_evidence_weights_not_summing_to_one_fail_at_startup(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    with pytest.raises(ValidationError, match="must sum to 1"):
+        Settings(_env_file=None, kb_evidence_w_top1=0.5)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, kb_evidence_w_top1=1.5, kb_evidence_w_count=-0.5)

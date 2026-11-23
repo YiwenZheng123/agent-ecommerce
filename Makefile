@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -39,6 +39,7 @@ help:
 	@echo make eval-expand  - compare run vs run_many on refund / after-sales RAG cases and write evals/reports/expand-*.md (needs MySQL, Milvus, GPU; costs API calls)
 	@echo make eval-tokens  - calibrate TOKEN_CHARS_PER_TOKEN against real upstream input_tokens and write evals/reports/tokens-*.md (needs MySQL; costs API calls)
 	@echo make eval-rag      - run the four-strategy RAG eval and write evals/reports/rag-*.md + .json (needs MySQL, Milvus, GPU; costs API calls)
+	@echo make eval-confidence - calibrate the evidence_confidence weights and threshold on the ch04 eval set and write evals/reports/confidence-*.md (needs MySQL, Milvus, GPU; costs rewrite API calls)
 	@echo make eval-rag-cases - validate evals/rag_cases.jsonl labels against the KB (needs MySQL)
 	@echo make eval-kb-dedup - run the KB_DEDUP_THRESHOLD probe on the mined seed rows (needs MySQL, GPU)
 	@echo make demo          - run the acceptance curl calls (server must be running)
@@ -86,6 +87,9 @@ eval-kb-mining:
 
 eval-rag:
 	uv run python -m evals.run_rag_eval
+
+eval-confidence:
+	uv run python -m evals.run_confidence_calibration
 
 eval-rag-cases:
 	uv run python -m evals.check_rag_cases
