@@ -27,9 +27,11 @@ class FakePipeline:
     def __init__(self, by_query: dict[str, tuple[list[Evidence], str]]) -> None:
         self._by_query = by_query
         self.queries: list[str] = []
+        self.kwargs: list[dict] = []
 
     async def run(self, query, **kwargs):
         self.queries.append(query)
+        self.kwargs.append(kwargs)
         items, status = self._by_query[query]
         return SimpleNamespace(
             items=items, status=status, standard_question=query, top_score=0.5, queries=(), confidence=None
@@ -108,3 +110,13 @@ async def test_generation_refusal_not_in_faithfulness_denominator():
     assert out.metrics["faithfulness"] == 1.0
     assert out.metrics["refusal_rate"] == pytest.approx(2 / 3)
     assert out.metrics["recall_at_5"] == 1.0  # D case has no expect and is not scored
+
+
+@pytest.mark.parametrize("retrieval_only", [True, False])
+async def test_retrieval_segment_skips_the_llm_rewriter(retrieval_only):
+    """Spec 5: the retrieval segment is local vectors + reranker only (zero API cost), so no query rewrite."""
+    pipeline = FakePipeline({"q1": ([_item(1, "Return policy")], "sufficient")})
+    deps = _deps(pipeline, CASES[:1], agent=FakeAgent(set()), judge=FakeJudge())
+    out = await run_pipeline(deps, retrieval_only=retrieval_only)
+    assert pipeline.kwargs == [{"rewrite": False}]
+    assert out.metrics["rewrite"] is False

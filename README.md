@@ -467,7 +467,8 @@ the knowledge base cannot answer confidently (a low evidence confidence, with a 
 answers a user rates thumbs-down land in a pool; a background flywheel normalizes each question, merges it into an
 existing gap or opens a new one in `review_queue` (status `待审`), and a reviewer approves a gap with an answer that is
 written into the knowledge base and vectorized. A retrieval-only eval run is then queued in the background and recorded in
-`eval_runs`. The review console is the `/review` page (queue, detail with the original wording and retrieval snapshot,
+`eval_runs`. The retrieval segment uses only the local vectors and reranker (no query rewrite, no API calls; recorded as
+`"rewrite": false` in the run's metrics). The review console is the `/review` page (queue, detail with the original wording and retrieval snapshot,
 approve / reject, eval history).
 
 ```powershell

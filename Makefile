@@ -36,7 +36,7 @@ help:
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
 	@echo make eval-flywheel - run the flywheel normalize+dedup prompt eval and write evals/reports/flywheel-*.md (costs API calls)
-	@echo make eval-run      - run the full eval pipeline over the live knowledge segment (retrieval + generation) and write an eval_runs row (needs MySQL, Milvus, GPU; costs API calls; add ARGS=--retrieval-only for the cheap run)
+	@echo make eval-run      - run the full eval pipeline over the live knowledge segment (retrieval + generation) and write an eval_runs row (needs MySQL, Milvus, GPU; the generation segment costs API calls; ARGS=--retrieval-only makes no API calls: local vectors + reranker, no query rewrite)
 	@echo make eval-trend    - print the eval_runs history with up/down marks against the previous run of the same kind (needs MySQL)
 	@echo make flywheel-backfill - normalize + dedup every unmatched low-confidence question into review_queue (needs MySQL, GPU; costs API calls)
 	@echo make eval-intent  - run the intent-classification eval and write evals/reports/intent-*.md (costs API calls)

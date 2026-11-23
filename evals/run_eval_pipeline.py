@@ -4,7 +4,8 @@
 
 Needs the Docker MySQL + Milvus, the built KB and the GPU models. Every case of evals/rag_cases.jsonl goes through the
 production retrieval pipeline with its WHOLE question as the query (E-bucket cases are not split into sub-queries, as
-online); one `pipeline.run` per case feeds both segments.
+online); one `pipeline.run` per case feeds both segments. The run never calls the LLM rewriter (`rewrite=False`, spec
+5: the retrieval segment is local vectors + reranker only, zero API cost), so `metrics.rewrite` is false.
 
 Retrieval segment: Recall@5 / Recall@10 / MRR over the cases that have `expect` labels (ch04 matching rule; a case with
 several `expect` elements needs all of them in the one result list).
@@ -92,7 +93,8 @@ async def run_pipeline(deps: EvalDeps, *, retrieval_only: bool, limit: int | Non
 
     async def one(case: dict):
         async with semaphore:
-            result = await deps.pipeline.run(case["query"])  # a backend outage fails the whole run: no row
+            # rewrite=False: no LLM call in the retrieval segment. A backend outage fails the whole run: no row.
+            result = await deps.pipeline.run(case["query"], rewrite=False)
             score = case_retrieval([result.items] * len(case["expect"]), case["expect"]) if case["expect"] else None
             if retrieval_only:
                 return score, None
@@ -112,6 +114,7 @@ async def run_pipeline(deps: EvalDeps, *, retrieval_only: bool, limit: int | Non
         "refusal_rate": None,
         "strategy": STRATEGY,
         "retrieval_only": retrieval_only,
+        "rewrite": False,  # earlier rows (no key) ran the LLM rewriter: not directly comparable
         "git_sha": deps.git_sha,
         "kb_chunks": deps.kb_chunks,
     }
@@ -175,7 +178,8 @@ def build_report(outcome: EvalOutcome, stamp: str) -> str:
     lines = [
         f"# Eval run {stamp}",
         "",
-        f"- cases: {outcome.dataset_size}, strategy: {m['strategy']}, retrieval only: {m['retrieval_only']}",
+        f"- cases: {outcome.dataset_size}, strategy: {m['strategy']}, retrieval only: {m['retrieval_only']}, "
+        f"rewrite: {m['rewrite']}",
         f"- git: {m['git_sha']}, KB chunks (done): {m['kb_chunks']}",
         "",
         "| metric | value |",
@@ -195,7 +199,7 @@ def build_report(outcome: EvalOutcome, stamp: str) -> str:
 async def main(argv: Sequence[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--retrieval-only", action="store_true", help="skip the generation segment (no main-model calls)")
+    parser.add_argument("--retrieval-only", action="store_true", help="skip the generation segment (no LLM calls at all)")
     parser.add_argument("--limit", type=int, help="first N cases")
     parser.add_argument("--trigger", choices=["手动"], default="手动", help="only 手动 is recorded in ch09")
     args = parser.parse_args(argv)
