@@ -264,6 +264,7 @@ def make_fake_pipeline(
     fusion_top_k=50,
     rerank_top_k=10,
     min_rerank_score=0.0,
+    policy=None,
 ):
     from app.knowledge.pipeline import RetrievalPipeline
     from app.knowledge.query import Synonyms
@@ -284,4 +285,5 @@ def make_fake_pipeline(
         fusion_top_k=fusion_top_k,
         rerank_top_k=rerank_top_k,
         min_rerank_score=min_rerank_score,
+        policy=policy,
     )

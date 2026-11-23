@@ -263,3 +263,24 @@ def test_history_token_budget_deprecated_warning(monkeypatch, caplog):
         assert "HISTORY_TOKEN_BUDGET 已废弃" in caplog.text
     finally:
         get_settings.cache_clear()
+
+
+def test_kb_rerank_min_score_deprecated_warning(monkeypatch, caplog):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("KB_RERANK_MIN_SCORE", "0.2")
+    get_settings.cache_clear()
+    try:
+        with caplog.at_level("WARNING"):
+            assert get_settings().kb_rerank_min_score == 0.2
+        assert "KB_RERANK_MIN_SCORE is deprecated" in caplog.text
+    finally:
+        get_settings.cache_clear()
+
+
+def test_evidence_defaults_are_legacy_equivalent(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    s = Settings(_env_file=None)
+    assert (s.kb_evidence_w_top1, s.kb_evidence_w_count, s.kb_evidence_w_margin, s.kb_evidence_w_key) == (1, 0, 0, 0)
+    assert s.kb_evidence_min_item_score == 0.0 and s.kb_evidence_min_confidence == 0.05

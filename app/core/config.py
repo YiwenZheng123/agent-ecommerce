@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_KB_RERANK_MIN_SCORE = 0.05
+
 
 class Settings(BaseSettings):
     llm_base_url: str = "https://api.deepseek.com"
@@ -50,7 +52,7 @@ class Settings(BaseSettings):
     kb_rrf_k: int = Field(default=60, gt=0)
     kb_fusion_top_k: int = Field(default=50, gt=0)
     rerank_top_k: int = Field(default=10, gt=0, validation_alias=AliasChoices("RERANK_TOP_K", "KB_RERANK_TOP_K"))
-    kb_rerank_min_score: float = Field(default=0.05, ge=0, le=1)
+    kb_rerank_min_score: float = Field(default=_DEFAULT_KB_RERANK_MIN_SCORE, ge=0, le=1)
     reranker_model_name: str = "BAAI/bge-reranker-v2-m3"
     reranker_model_dir: str = "F:/models/bge-reranker-v2-m3"
     kb_synonyms_file: str = "data/kb/synonyms.json"
@@ -92,6 +94,14 @@ class Settings(BaseSettings):
     summary_timeout_seconds: float = Field(default=20, gt=0)
     summary_model: str | None = None
 
+    # ch09 multi-signal evidence confidence (defaults are legacy-equivalent: top-1 rerank score >= 0.05)
+    kb_evidence_w_top1: float = Field(default=1.0, ge=0)
+    kb_evidence_w_count: float = Field(default=0.0, ge=0)
+    kb_evidence_w_margin: float = Field(default=0.0, ge=0)
+    kb_evidence_w_key: float = Field(default=0.0, ge=0)
+    kb_evidence_min_item_score: float = Field(default=0.0, ge=0, le=1)
+    kb_evidence_min_confidence: float = Field(default=0.05, ge=0, le=1)
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
 
@@ -100,4 +110,6 @@ def get_settings() -> Settings:
     settings = Settings()
     if settings.history_token_budget is not None:
         logger.warning("HISTORY_TOKEN_BUDGET 已废弃，改由 MODEL_CONTEXT_WINDOW 派生的预算决定，该配置不再生效")
+    if settings.kb_rerank_min_score != _DEFAULT_KB_RERANK_MIN_SCORE:
+        logger.warning("KB_RERANK_MIN_SCORE is deprecated and no longer used by the pipeline, use KB_EVIDENCE_*")
     return settings

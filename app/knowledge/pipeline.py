@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import KnowledgeChunk
+from app.knowledge.confidence import Confidence, ConfidencePolicy, evidence_confidence, is_sufficient
 from app.knowledge.embedder import Embedder
 from app.knowledge.query import Rewriter, Synonyms, category_filter
 from app.knowledge.reranker import Reranker
@@ -29,6 +30,7 @@ class Evidence:
     product_category: str
     retrieval_score: float
     rerank_score: float | None
+    is_key_clause: bool = False
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class PipelineResult:
     items: list[Evidence]
     top_score: float | None
     queries: tuple[str, ...] = ()
+    confidence: Confidence | None = None
 
 
 class RetrievalPipeline:
@@ -59,6 +62,7 @@ class RetrievalPipeline:
         fusion_top_k: int,
         rerank_top_k: int,
         min_rerank_score: float,
+        policy: ConfidencePolicy | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._embedder = embedder
@@ -72,6 +76,11 @@ class RetrievalPipeline:
         self._fusion_top_k = fusion_top_k
         self._rerank_top_k = rerank_top_k
         self._min_rerank_score = min_rerank_score
+        self._policy = policy or ConfidencePolicy.legacy(min_rerank_score)
+
+    @property
+    def policy(self) -> ConfidencePolicy:
+        return self._policy
 
     @property
     def min_rerank_score(self) -> float:
@@ -219,6 +228,7 @@ class RetrievalPipeline:
                 product_category=row.product_category,
                 retrieval_score=score,
                 rerank_score=rerank,
+                is_key_clause=bool(row.is_key_clause),
             )
             for (row, score), rerank in zip(kept, rerank_scores)
         ]
@@ -226,13 +236,20 @@ class RetrievalPipeline:
         if items:
             top = items[0]
             top_score = top.rerank_score if strategy == "hybrid_rerank" else top.retrieval_score
+        confidence: Confidence | None = None
+        if strategy == "hybrid_rerank":
+            confidence = evidence_confidence(
+                [e.rerank_score for e in items if e.rerank_score is not None],
+                items[0].is_key_clause if items else False,
+                self._policy,
+            )
         if not items:
             status = "low_confidence"
-        elif strategy == "hybrid_rerank" and gate and top_score is not None and top_score < self._min_rerank_score:
+        elif confidence is not None and gate and not is_sufficient(confidence):
             status = "low_confidence"
         else:
             status = "sufficient"
-        return PipelineResult(raw_question, standard, bm25_query, strategy, status, items, top_score, queries)
+        return PipelineResult(raw_question, standard, bm25_query, strategy, status, items, top_score, queries, confidence)
 
 
     async def route_scores(

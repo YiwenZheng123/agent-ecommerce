@@ -1,5 +1,6 @@
 import pytest
 
+from app.knowledge.confidence import ConfidencePolicy
 from app.knowledge.ingest import ingest_drafts
 from app.knowledge.pipeline import STRATEGIES, Evidence, PipelineResult
 from app.knowledge.query import Synonyms
@@ -67,6 +68,21 @@ async def test_low_confidence_when_top_below_threshold(session_factory):
     assert pipeline.min_rerank_score == 0.99
     result = await pipeline.run("laptop battery warranty zebra")  # fake reranker: 3 of 4 words match -> 0.75
     assert result.status == "low_confidence" and result.items and result.top_score < 0.99
+
+
+async def test_pipeline_attaches_confidence(session_factory):
+    pipeline, *_ = await build(session_factory)
+    result = await pipeline.run("laptop battery warranty")
+    assert result.confidence is not None and result.confidence.top1 == result.top_score
+    assert (await pipeline.run("laptop battery warranty", strategy="hybrid")).confidence is None
+
+
+async def test_pipeline_policy_decides_status(session_factory):
+    policy = ConfidencePolicy.legacy(0.99)
+    pipeline, *_ = await build(session_factory, policy=policy)
+    assert pipeline.policy is policy
+    result = await pipeline.run("laptop battery warranty zebra")  # top1 0.75 < 0.99
+    assert result.status == "low_confidence" and result.confidence.value < result.confidence.threshold
 
 
 async def test_gate_off_returns_sufficient(session_factory):

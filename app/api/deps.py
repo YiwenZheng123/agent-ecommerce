@@ -16,6 +16,7 @@ from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import build_classifier
 from app.graph.resolve import build_resolver
 from app.graph.runner import GraphRunner, is_offered
+from app.knowledge.confidence import ConfidencePolicy
 from app.knowledge.embedder import BgeM3Embedder
 from app.knowledge.mining import build_llm_extractor
 from app.knowledge.pipeline import RetrievalPipeline
@@ -115,6 +116,14 @@ def get_pipeline() -> RetrievalPipeline:
         fusion_top_k=settings.kb_fusion_top_k,
         rerank_top_k=settings.rerank_top_k,
         min_rerank_score=settings.kb_rerank_min_score,
+        policy=ConfidencePolicy(
+            w_top1=settings.kb_evidence_w_top1,
+            w_count=settings.kb_evidence_w_count,
+            w_margin=settings.kb_evidence_w_margin,
+            w_key=settings.kb_evidence_w_key,
+            min_item_score=settings.kb_evidence_min_item_score,
+            threshold=settings.kb_evidence_min_confidence,
+        ),
     )
 
 
