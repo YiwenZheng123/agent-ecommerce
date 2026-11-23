@@ -1,7 +1,7 @@
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
 
-from app.api.deps import get_flywheel
+from app.api.deps import get_flywheel, get_tracing
 from app.db.models import LowConfidenceQuestion
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
@@ -116,3 +116,35 @@ async def test_feedback_validates_body(env):
     assert _post(env, cid, mid, rating="meh").status_code == 422
     assert _post(env, cid, 0).status_code == 422
     assert _post(env, cid, mid, user_id="  ").status_code == 422
+
+
+class SpyTracing:
+    enabled = True
+
+    def __init__(self):
+        self.scores = []
+
+    def score_feedback(self, trace_id, value):
+        self.scores.append((trace_id, value))
+
+
+async def test_feedback_down_scores_the_turn_trace(env):
+    spy = SpyTracing()
+    env.client.app.dependency_overrides[get_tracing] = lambda: spy
+    cid, _, mid = await _seed(env.session_factory)
+    env.runner.trace_id = "abc123"
+
+    assert _post(env, cid, mid).json()["pooled"] is True
+    _post(env, cid, mid)  # idempotent repeat: not scored twice
+    _post(env, cid, mid, rating="up")
+
+    assert spy.scores == [("abc123", 0)]
+
+
+async def test_feedback_down_without_trace_skips_score(env):
+    spy = SpyTracing()
+    env.client.app.dependency_overrides[get_tracing] = lambda: spy
+    cid, _, mid = await _seed(env.session_factory)
+
+    assert _post(env, cid, mid).json()["pooled"] is True
+    assert spy.scores == []

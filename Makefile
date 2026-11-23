@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test lf-up lf-down eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -12,6 +12,8 @@ help:
 	@echo make test-mysql    - run the tests that need the Docker MySQL
 	@echo make test-kb-real  - run the tests that need Docker MySQL, Milvus or the GPU (real knowledge-base backends)
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
+	@echo make lf-up         - start the self-hosted Langfuse (docker-compose.langfuse.yml) on http://localhost:3100 and wait until it is up
+	@echo make lf-down       - stop Langfuse (keeps its data volumes)
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
 	@echo make db-migrate-ch06 - add order_id and refund_reason to tickets on the running MySQL (skips what exists)
 	@echo make db-migrate-ch07 - add the ch07 context columns to conversations and create conversation_summaries on the running MySQL (skips what exists)
@@ -67,6 +69,13 @@ test-mysql:
 
 db-up:
 	docker compose up -d --wait mysql milvus
+
+# Separate compose project "langfuse"; secrets and the LANGFUSE_INIT_* bootstrap come from .env.
+lf-up:
+	docker compose -f docker-compose.langfuse.yml up -d --wait
+
+lf-down:
+	docker compose -f docker-compose.langfuse.yml down
 
 db-reset:
 	docker compose down -v

@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+from contextlib import contextmanager
 
 import pytest
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -71,7 +73,9 @@ async def saver(tmp_path):
         yield s
 
 
-async def make_runner(session_factory, saver, *, classifier=None, model=None, pipeline=None, resolver=None):
+async def make_runner(
+    session_factory, saver, *, classifier=None, model=None, pipeline=None, resolver=None, tracing=None, callbacks=None
+):
     model = model or ToolScriptedChatModel(responses=[text("Your order is on its way.")])
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
     agent = build_agent_graph(
@@ -103,8 +107,8 @@ async def make_runner(session_factory, saver, *, classifier=None, model=None, pi
         max_results=5,
         **context_deps(session_factory),
     )
-    graph = build_graph(deps, saver)
-    return GraphRunner(graph, registry, session_factory, messages, max_results=5), model
+    graph = build_graph(deps, saver, callbacks)
+    return GraphRunner(graph, registry, session_factory, messages, max_results=5, tracing=tracing), model
 
 
 async def new_conversation(session_factory) -> int:
@@ -406,3 +410,75 @@ async def test_snapshot_for_message_swallows_errors(seeded_session_factory, save
 
     runner._graph.aget_state_history = boom
     assert await runner.snapshot_for_message(1, 1) is None
+
+
+class FakeTurnSpan:
+    def __init__(self, tracing: "FakeTracing") -> None:
+        self.tracing = tracing
+
+    def finish(self, metadata: dict, intent: str | None) -> str | None:
+        self.tracing.finished.append((metadata, intent))
+        return f"trace-{len(self.tracing.finished)}"
+
+
+class FakeTracing:
+    """Records turns and finishes; hands out trace ids trace-1, trace-2, ..."""
+
+    enabled = True
+
+    def __init__(self) -> None:
+        self.turns: list[tuple[int, str]] = []
+        self.finished: list[tuple[dict, str | None]] = []
+
+    def callbacks(self) -> list:
+        return []
+
+    @contextmanager
+    def turn(self, conversation_id: int, user_id: str):
+        self.turns.append((conversation_id, user_id))
+        yield FakeTurnSpan(self)
+
+
+async def test_runner_finishes_span_with_intent(seeded_session_factory, saver):
+    tracing = FakeTracing()
+    model = ToolScriptedChatModel(responses=[text("On its way."), text("Still on its way.")])
+    runner, _ = await make_runner(seeded_session_factory, saver, tracing=tracing, model=model)
+    cid = await new_conversation(seeded_session_factory)
+    first = [e for e in await run(runner, cid, "Where is my order?") if isinstance(e, TurnDone)][0]
+    await run(runner, cid, "And now?")
+
+    assert tracing.turns == [(cid, "u1"), (cid, "u1")]
+    metadata, intent = tracing.finished[0]
+    assert intent == "order"
+    assert set(metadata) == {"intent", "route", "gate", "evidence_confidence", "stop_reason", "agent_tokens"}
+    assert metadata["intent"] == "order" and metadata["route"] == "business"
+    assert (await state_of(runner, cid))["turn_trace_id"] == "trace-2"
+    # 👎 on the first answer finds the first turn's trace, not the latest one.
+    assert await runner.trace_for_message(cid, first.message_id) == "trace-1"
+    assert await runner.trace_for_message(cid, 987654) is None
+
+
+async def test_runner_without_tracing_saves_no_trace_id(seeded_session_factory, saver):
+    runner, _ = await make_runner(seeded_session_factory, saver)
+    cid = await new_conversation(seeded_session_factory)
+    done = [e for e in await run(runner, cid, "Where is my order?") if isinstance(e, TurnDone)][0]
+    assert (await state_of(runner, cid))["turn_trace_id"] is None
+    assert await runner.trace_for_message(cid, done.message_id) is None
+
+
+class RecordingHandler(BaseCallbackHandler):
+    def __init__(self) -> None:
+        self.chains: list[str | None] = []
+
+    def on_chain_start(self, serialized, inputs, **kwargs):
+        self.chains.append(kwargs.get("name"))
+
+
+async def test_graph_with_callbacks_invokes_handler(seeded_session_factory, saver):
+    handler = RecordingHandler()
+    runner, _ = await make_runner(seeded_session_factory, saver, callbacks=[handler])
+    cid = await new_conversation(seeded_session_factory)
+    # The run config (thread_id, stream_mode=custom, subgraphs) merges with the compile-time callbacks.
+    events = await run(runner, cid, "Where is my order?")
+    assert isinstance(events[-1], TurnDone)
+    assert "prepare_context" in handler.chains and "log_turn" in handler.chains

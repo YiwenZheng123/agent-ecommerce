@@ -76,6 +76,7 @@ class TurnState(TypedDict):
     self_check_refused: dict | None
     turn_message_id: int | None
     turn_pool_ids: list[int]
+    turn_trace_id: str | None  # Langfuse trace id of the run that finished the turn (ch09)
 
 
 def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
@@ -117,6 +118,7 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "self_check_refused": None,
         "turn_message_id": None,
         "turn_pool_ids": [],
+        "turn_trace_id": None,
     }
 
 

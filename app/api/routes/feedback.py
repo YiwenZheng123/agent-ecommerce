@@ -10,9 +10,11 @@ from app.api.deps import (
     get_flywheel,
     get_graph_runner,
     get_message_repository,
+    get_tracing,
 )
 from app.flywheel.service import Flywheel
 from app.graph.runner import GraphRunner
+from app.observability.langfuse import Tracing
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import LowConfidenceRow, MessageRepository
 from app.schemas.chat import FeedbackRequest, FeedbackResponse
@@ -32,6 +34,7 @@ async def submit_feedback(
     messages: Annotated[MessageRepository, Depends(get_message_repository)],
     runner: Annotated[GraphRunner, Depends(get_graph_runner)],
     flywheel: Annotated[Flywheel | None, Depends(get_flywheel)],
+    tracing: Annotated[Tracing, Depends(get_tracing)],
 ) -> FeedbackResponse:
     await _owned_conversation(repo, conversation_id, request.user_id)
     try:
@@ -59,4 +62,9 @@ async def submit_feedback(
     )
     if flywheel is not None:
         flywheel.schedule([pool_id])
+    if tracing.enabled:
+        # Best effort: both calls swallow their own errors, so the 👎 is recorded either way.
+        trace_id = await runner.trace_for_message(conversation_id, request.message_id)
+        if trace_id is not None:
+            tracing.score_feedback(trace_id, 0)
     return FeedbackResponse(pooled=True, pool_id=pool_id)

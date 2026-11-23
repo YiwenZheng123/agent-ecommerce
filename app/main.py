@@ -20,6 +20,7 @@ from app.api.deps import (
     get_registry,
     get_reranker,
     get_summarizer,
+    get_tracing,
     get_vector_store,
 )
 from app.api.routes import chat, conversations, extract, feedback, health, kb, review, tickets
@@ -97,6 +98,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await get_flywheel().shutdown()
     if get_eval_scheduler.cache_info().currsize:
         await get_eval_scheduler().shutdown()
+    if get_tracing.cache_info().currsize:
+        # Flush pending spans and scores; blocking HTTP, so off the event loop.
+        await asyncio.to_thread(get_tracing().shutdown)
     if check is not None and not check.done():
         check.cancel()
     if get_engine.cache_info().currsize:
@@ -106,7 +110,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()  # fail fast at startup if configuration (e.g. LLM_API_KEY) is missing
     configure_app_logging(Path(settings.log_dir))
-    app = FastAPI(title="E-Commerce Customer Service API", lifespan=lifespan)
+    # No native HTTP server spans: once Langfuse installs the global tracer provider they would become the
+    # never-exported parents of every turn's root span (ch09: the turn span is the trace root).
+    app = FastAPI(title="E-Commerce Customer Service API", lifespan=lifespan, telemetry={"tracing": False})
     app.include_router(health.router)
     app.include_router(chat.router)
     app.include_router(conversations.router)

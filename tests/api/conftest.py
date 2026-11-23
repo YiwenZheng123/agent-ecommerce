@@ -21,10 +21,12 @@ from app.api.deps import (
     get_rewriter,
     get_session_factory,
     get_synonyms,
+    get_tracing,
     get_vector_store,
 )
 from app.core.config import get_settings
 from app.graph.runner import GraphEvent
+from app.observability.langfuse import Tracing
 from app.repositories.conversations import ConversationRepository
 from app.schemas.extraction import AfterSalesTicket, RequestType
 from app.services.chat_service import TextDelta
@@ -73,6 +75,10 @@ class FakeGraphRunner:
     resume_calls: list[tuple[int, str | None, str]] = field(default_factory=list)
     snapshot: dict | None = None  # what snapshot_for_message reports (the turn's retrieval snapshot)
     snapshot_calls: list[tuple[int, int]] = field(default_factory=list)
+    trace_id: str | None = None  # what trace_for_message reports (the turn's Langfuse trace id)
+
+    async def trace_for_message(self, conversation_id: int, message_id: int) -> str | None:
+        return self.trace_id
 
     async def snapshot_for_message(self, conversation_id: int, message_id: int) -> dict | None:
         self.snapshot_calls.append((conversation_id, message_id))
@@ -121,6 +127,7 @@ def _clear_caches() -> None:
     get_pipeline.cache_clear()
     get_knowledge_service.cache_clear()
     get_flywheel.cache_clear()
+    get_tracing.cache_clear()
 
 
 @pytest.fixture
@@ -148,6 +155,7 @@ def make_env(monkeypatch, tmp_path, session_factory):
         app.dependency_overrides[get_graph_runner] = lambda: runner
         app.dependency_overrides[get_extract_service] = lambda: extract
         app.dependency_overrides[get_flywheel] = lambda: None  # never build BGE-M3 / an LLM client in API tests
+        app.dependency_overrides[get_tracing] = Tracing  # tracing off: never talk to Langfuse in API tests
         return Env(TestClient(app), runner, session_factory)
 
     yield _make

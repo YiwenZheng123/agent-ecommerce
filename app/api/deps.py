@@ -18,6 +18,7 @@ from app.flywheel.normalizer import build_normalizer
 from app.flywheel.service import Flywheel
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
+from app.observability.langfuse import Tracing
 from app.graph.intent import build_classifier
 from app.graph.resolve import build_resolver
 from app.graph.runner import GraphRunner, is_offered
@@ -281,7 +282,9 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         snapshot_top_n=settings.kb_snapshot_top_n,
         flywheel=get_flywheel(),
     )
-    return GraphRunner(build_graph(deps, checkpointer), registry, session_factory, messages, settings.tool_max_results)
+    tracing = get_tracing()
+    graph = build_graph(deps, checkpointer, tracing.callbacks())
+    return GraphRunner(graph, registry, session_factory, messages, settings.tool_max_results, tracing=tracing)
 
 
 async def get_graph_runner(request: Request) -> GraphRunner:
@@ -349,6 +352,12 @@ async def resolve_pending_selection(
     if not is_offered(picker, request.order_id):
         raise HTTPException(422, ORDER_NOT_OFFERED_DETAIL)
     return conversation_id
+
+
+@lru_cache
+def get_tracing() -> Tracing:
+    """One per process: the Langfuse client and its callback handler (a no-op without keys)."""
+    return Tracing.from_settings(get_settings())
 
 
 @lru_cache

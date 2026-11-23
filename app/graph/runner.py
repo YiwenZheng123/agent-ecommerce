@@ -19,6 +19,7 @@ from app.graph.refund import PICKER_KIND
 from app.graph.state import turn_input
 from app.db.enums import TicketType
 from app.knowledge.citations import Citation
+from app.observability.langfuse import Tracing
 from app.repositories.messages import MessageRepository
 from app.repositories.tickets import TicketLimitError, TicketRepository
 from app.schemas.chat import REFUND_REASONS
@@ -80,6 +81,8 @@ class TicketOutcome:
 GraphEvent = TextDelta | ToolStatus | Citations | Options | OrderPicker | Paused | TurnDone
 
 PICK_ORDER = "pick_order"
+# Root-span metadata of a turn (ch09): ids, labels and counts only, never user or answer text.
+TRACE_METADATA = ("intent", "route", "gate", "evidence_confidence", "stop_reason", "agent_tokens")
 
 
 def to_event(data: dict[str, Any]) -> GraphEvent | None:
@@ -124,8 +127,10 @@ class GraphRunner:
         session_factory: async_sessionmaker[AsyncSession],
         messages: MessageRepository,
         max_results: int,
+        tracing: Tracing | None = None,
     ) -> None:
         self._graph = graph
+        self._tracing = tracing or Tracing()
         self._registry = registry
         self._session_factory = session_factory
         self._messages = messages
@@ -142,7 +147,8 @@ class GraphRunner:
             # pending order picker (which is thereby abandoned); log_turn is the only node that writes the
             # history (this turn's user message lives in `turn_messages` until then), so an unfinished
             # turn leaves no history behind.
-            async with aclosing(self._run(conversation_id, turn_input(conversation_id, user_id, message))) as events:
+            graph_input = turn_input(conversation_id, user_id, message)
+            async with aclosing(self._run(conversation_id, graph_input, user_id)) as events:
                 async for event in events:
                     yield event
 
@@ -155,8 +161,8 @@ class GraphRunner:
     ) -> AsyncIterator[GraphEvent]:
         """Continue a turn paused at the order picker with the user's selection (spec 8.2).
 
-        user_id is not needed here: the paused run already carries it in its state, and ownership of the
-        conversation is checked by the API before this is called.
+        The paused run already carries user_id in its state and ownership of the conversation is checked by
+        the API before this is called; user_id here only labels the resumed run's trace.
         """
         async with self._lock(conversation_id):
             # Re-read under the lock: a concurrent turn may have abandoned or resumed the picker since the
@@ -166,36 +172,66 @@ class GraphRunner:
                 raise NoPendingSelection
             if not is_offered(picker, order_id):
                 raise OrderNotOffered
-            async with aclosing(self._run(conversation_id, Command(resume={"order_id": order_id}))) as events:
+            resume = Command(resume={"order_id": order_id})
+            async with aclosing(self._run(conversation_id, resume, user_id)) as events:
                 async for event in events:
                     yield event
 
-    async def _run(self, conversation_id: int, graph_input: Any) -> AsyncIterator[GraphEvent]:
-        """Stream one graph run (call with the conversation lock held); ends with the picker card if it paused."""
+    async def _run(self, conversation_id: int, graph_input: Any, user_id: str) -> AsyncIterator[GraphEvent]:
+        """Stream one graph run (call with the conversation lock held); ends with the picker card if it paused.
+
+        The run sits inside its own Langfuse root span (a no-op when tracing is off); a run that finishes the
+        turn stores the trace id in the checkpoint (`turn_trace_id`) so a later 👎 can score that trace.
+        """
         config: dict[str, Any] = {
             "configurable": {"thread_id": str(conversation_id), "turn_started": time.monotonic()}
         }
-        stream = self._graph.astream(
-            graph_input,
-            config,
-            stream_mode="custom",
-            subgraphs=True,  # the agent subgraph's events only reach the parent stream with this
-            version="v2",
-        )
-        # aclosing: a closed/cancelled consumer stops the graph run before the lock is released.
-        async with aclosing(stream):
-            async for part in stream:
-                event = to_event(part["data"])
-                if event is not None:
-                    yield event
-        # pick_order emits nothing (it re-runs on resume): the card comes from the checkpoint.
-        picker = await self.pending_picker(conversation_id)
+        with self._tracing.turn(conversation_id, user_id) as span:
+            stream = self._graph.astream(
+                graph_input,
+                config,
+                stream_mode="custom",
+                subgraphs=True,  # the agent subgraph's events only reach the parent stream with this
+                version="v2",
+            )
+            # aclosing: a closed/cancelled consumer stops the graph run before the lock is released.
+            async with aclosing(stream):
+                async for part in stream:
+                    event = to_event(part["data"])
+                    if event is not None:
+                        yield event
+            # pick_order emits nothing (it re-runs on resume): the card comes from the checkpoint.
+            snapshot = await self._graph.aget_state(thread_config(conversation_id))
+            picker = picker_of(snapshot)
+            values = snapshot.values
+            trace_id = span.finish({key: values.get(key) for key in TRACE_METADATA}, values.get("intent") or None)
+            if trace_id is not None and picker is None:
+                await self._save_trace_id(conversation_id, trace_id)
         if picker is not None:
             yield OrderPicker(list(picker["orders"]), bool(picker["allow_policy_only"]), picker["reason"])
             yield Paused()
             return
-        values = (await self._graph.aget_state(thread_config(conversation_id))).values
         yield TurnDone(values.get("turn_message_id"), list(values.get("turn_pool_ids") or []))
+
+    async def _save_trace_id(self, conversation_id: int, trace_id: str) -> None:
+        """Best effort: a failed write only loses the 👎 score of this turn."""
+        try:
+            await self._graph.aupdate_state(
+                thread_config(conversation_id), {"turn_trace_id": trace_id}, as_node="log_turn"
+            )
+        except Exception as exc:
+            logger.warning("Saving the turn trace id failed with %s", type(exc).__name__)
+
+    async def trace_for_message(self, conversation_id: int, message_id: int) -> str | None:
+        """Best effort: the Langfuse trace id of the turn whose final assistant message has this DB id (same
+        history walk as snapshot_for_message). None if tracing was off for that turn, absent, or on any error."""
+        try:
+            async for state in self._graph.aget_state_history(thread_config(conversation_id)):
+                if state.values.get("turn_message_id") == message_id:
+                    return state.values.get("turn_trace_id")
+        except Exception as exc:
+            logger.warning("Checkpoint history lookup failed with %s", type(exc).__name__)
+        return None
 
     async def snapshot_for_message(self, conversation_id: int, message_id: int) -> dict | None:
         """Best effort: the retrieval snapshot of the turn whose final assistant message has this DB id, found in

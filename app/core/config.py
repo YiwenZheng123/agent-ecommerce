@@ -108,6 +108,12 @@ class Settings(BaseSettings):
     flywheel_timeout_seconds: float = Field(default=20, gt=0)
     flywheel_candidates: int = Field(default=5, gt=0)
 
+    # ch09 Langfuse tracing (self-hosted, docker-compose.langfuse.yml); empty keys = off
+    langfuse_enabled: bool = False
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "http://127.0.0.1:3100"
+
     @model_validator(mode="after")
     def _evidence_weights_sum_to_one(self) -> "Settings":
         total = self.kb_evidence_w_top1 + self.kb_evidence_w_count + self.kb_evidence_w_margin + self.kb_evidence_w_key

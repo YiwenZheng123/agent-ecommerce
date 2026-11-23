@@ -57,7 +57,10 @@ def _after_agent(state: TurnState) -> str:
     return "refund_options" if state["route"] == REFUND_ROUTE else "log_turn"
 
 
-def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> CompiledStateGraph:
+def build_graph(
+    deps: GraphDeps, checkpointer: BaseCheckpointSaver | None, callbacks: list | None = None
+) -> CompiledStateGraph:
+    """Compile the turn graph; `callbacks` (ch09 tracing) are bound once here and merge with every run config."""
     graph = StateGraph(TurnState)
     graph.add_node(
         "prepare_context",
@@ -115,4 +118,6 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
     for node in ("escalate", "fallback_script", "fallback_reply"):
         graph.add_edge(node, "log_turn")
     graph.add_edge("log_turn", END)
-    return graph.compile(checkpointer=checkpointer)
+    compiled = graph.compile(checkpointer=checkpointer)
+    # with_config copies the graph (checkpointer kept); astream / aget_state merge this config with the call's.
+    return compiled.with_config(callbacks=callbacks) if callbacks else compiled
