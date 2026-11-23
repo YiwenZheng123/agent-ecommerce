@@ -63,7 +63,14 @@ async def make_pipeline(session_factory, *, min_rerank_score=0.0, fail=False):
 
 
 async def make_graph(
-    session_factory, *, intent="logistics", classifier=None, model=None, pipeline=None, self_checker=None
+    session_factory,
+    *,
+    intent="logistics",
+    classifier=None,
+    model=None,
+    pipeline=None,
+    self_checker=None,
+    flywheel=None,
 ):
     model = model or ToolScriptedChatModel(responses=[text("Your order is on its way.")])
     registry = build_registry(Settings(llm_api_key="sk-test", _env_file=None))
@@ -95,6 +102,7 @@ async def make_graph(
         session_factory=session_factory,
         max_results=5,
         **context_deps(session_factory),
+        flywheel=flywheel,
     )
     return build_graph(deps, InMemorySaver()), model
 
@@ -204,6 +212,32 @@ async def test_weak_gate_pools_with_snapshot(seeded_session_factory):
         row = (await session.execute(select(LowConfidenceQuestion))).scalars().one()
     assert row.source == "retrieval_low_conf" and "evidence_confidence" in row.reason
     assert row.retrieved_chunks["items"] and row.retrieved_chunks["confidence"] is not None
+
+
+class RecordingFlywheel:
+    def __init__(self) -> None:
+        self.scheduled: list[list[int]] = []
+
+    def schedule(self, pool_ids) -> None:
+        self.scheduled.append(list(pool_ids))
+
+
+async def test_log_turn_schedules_pool_ids(seeded_session_factory):
+    flywheel = RecordingFlywheel()
+    pipeline = await make_pipeline(seeded_session_factory, min_rerank_score=2.0)
+    graph, _ = await make_graph(seeded_session_factory, intent="product_inquiry", pipeline=pipeline, flywheel=flywheel)
+    _, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
+    async with seeded_session_factory() as session:
+        pool_id = (await session.execute(select(LowConfidenceQuestion.id))).scalar_one()
+    assert state["turn_pool_ids"] == [pool_id]
+    assert flywheel.scheduled == [[pool_id]]
+
+
+async def test_log_turn_without_pool_rows_schedules_nothing(seeded_session_factory):
+    flywheel = RecordingFlywheel()
+    graph, _ = await make_graph(seeded_session_factory, intent="other", flywheel=flywheel)
+    await run_turn(graph, seeded_session_factory, "how old is your boss")
+    assert flywheel.scheduled == []
 
 
 async def test_retrieval_outage_raises_and_writes_nothing(seeded_session_factory):

@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.flywheel.service import Flywheel
 from app.graph import nodes, refund
 from app.graph.context import make_prepare_context
 from app.graph.agent import REFUND_ROUTE
@@ -44,6 +45,8 @@ class GraphDeps:
     layer2_reply_chars: int
     layer2_tool_inline_tokens: int
     snapshot_top_n: int
+    # ch09: pool rows written by log_turn go to the flywheel (None = not scheduled)
+    flywheel: Flywheel | None = None
 
 
 def _by_gate(state: TurnState) -> str:
@@ -82,7 +85,7 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
     graph.add_node("escalate", nodes.escalate)
     graph.add_node("fallback_script", nodes.make_fallback_script(deps.shop_name, deps.agent_name))
     graph.add_node("fallback_reply", nodes.fallback_reply)
-    graph.add_node("log_turn", nodes.make_log_turn(deps.messages))
+    graph.add_node("log_turn", nodes.make_log_turn(deps.messages, deps.flywheel))
 
     graph.add_edge(START, "prepare_context")
     graph.add_edge("prepare_context", "resolve_reference")

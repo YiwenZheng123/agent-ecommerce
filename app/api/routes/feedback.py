@@ -1,5 +1,5 @@
 import logging
-from typing import Annotated, Protocol
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -11,6 +11,7 @@ from app.api.deps import (
     get_graph_runner,
     get_message_repository,
 )
+from app.flywheel.service import Flywheel
 from app.graph.runner import GraphRunner
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import LowConfidenceRow, MessageRepository
@@ -23,10 +24,6 @@ router = APIRouter(prefix="/api")
 _UNAVAILABLE_DETAIL = "Database unavailable. Please try again later."
 
 
-class _Scheduler(Protocol):
-    def schedule(self, pool_ids: list[int]) -> object: ...
-
-
 @router.post("/conversations/{conversation_id}/feedback", response_model=FeedbackResponse)
 async def submit_feedback(
     conversation_id: Annotated[int, Path(ge=1)],
@@ -34,7 +31,7 @@ async def submit_feedback(
     repo: Annotated[ConversationRepository, Depends(get_conversation_repository)],
     messages: Annotated[MessageRepository, Depends(get_message_repository)],
     runner: Annotated[GraphRunner, Depends(get_graph_runner)],
-    flywheel: Annotated[_Scheduler | None, Depends(get_flywheel)],
+    flywheel: Annotated[Flywheel | None, Depends(get_flywheel)],
 ) -> FeedbackResponse:
     await _owned_conversation(repo, conversation_id, request.user_id)
     try:

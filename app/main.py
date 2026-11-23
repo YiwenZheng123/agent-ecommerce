@@ -12,7 +12,15 @@ from fastapi.staticfiles import StaticFiles
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from app.api.deps import get_embedder, get_engine, get_registry, get_reranker, get_summarizer, get_vector_store
+from app.api.deps import (
+    get_embedder,
+    get_engine,
+    get_flywheel,
+    get_registry,
+    get_reranker,
+    get_summarizer,
+    get_vector_store,
+)
 from app.api.routes import chat, conversations, extract, feedback, health, kb, tickets
 from app.api.routes.health import warn_if_knowledge_empty
 from app.core.config import get_settings
@@ -84,6 +92,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     if get_summarizer.cache_info().currsize:
         await get_summarizer().shutdown()
+    if get_flywheel.cache_info().currsize:
+        await get_flywheel().shutdown()
     if check is not None and not check.done():
         check.cancel()
     if get_engine.cache_info().currsize:

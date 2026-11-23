@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.core.config import Settings, get_settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
+from app.flywheel.candidates import CandidateFinder
+from app.flywheel.normalizer import build_normalizer
+from app.flywheel.service import Flywheel
 from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import build_classifier
@@ -31,6 +34,7 @@ from app.memory.summarizer import Summarizer, build_compress_fn, build_summarize
 from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
+from app.repositories.review import ReviewRepository
 from app.repositories.summaries import SummaryRepository
 from app.schemas.chat import ChatRequest, ResumeRequest
 from app.services.chat_service import ChatService
@@ -265,6 +269,7 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         layer2_reply_chars=settings.layer2_reply_chars,
         layer2_tool_inline_tokens=settings.layer2_tool_inline_tokens,
         snapshot_top_n=settings.kb_snapshot_top_n,
+        flywheel=get_flywheel(),
     )
     return GraphRunner(build_graph(deps, checkpointer), registry, session_factory, messages, settings.tool_max_results)
 
@@ -336,9 +341,20 @@ async def resolve_pending_selection(
     return conversation_id
 
 
-def get_flywheel() -> None:
-    """Placeholder until the flywheel exists (ch09 Task 10); the feedback route skips scheduling while None."""
-    return None
+@lru_cache
+def get_flywheel() -> Flywheel:
+    """One per process: its lock serialises dedup and its task set keeps background runs alive. Shares the
+    process-wide BGE-M3 (loads it on first use when KB_PRELOAD is false)."""
+    settings = get_settings()
+    return Flywheel(
+        ReviewRepository(get_session_factory()),
+        CandidateFinder(get_embedder(), settings.flywheel_candidates),
+        build_normalizer(
+            get_chat_model(settings, temperature=0),
+            settings.llm_structured_output_method,
+            timeout=settings.flywheel_timeout_seconds,
+        ),
+    )
 
 
 @lru_cache

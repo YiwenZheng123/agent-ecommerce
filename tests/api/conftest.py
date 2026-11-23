@@ -12,6 +12,7 @@ from app.api.deps import (
     get_embedder,
     get_engine,
     get_extract_service,
+    get_flywheel,
     get_graph_runner,
     get_knowledge_service,
     get_pipeline,
@@ -119,6 +120,7 @@ def _clear_caches() -> None:
     get_synonyms.cache_clear()
     get_pipeline.cache_clear()
     get_knowledge_service.cache_clear()
+    get_flywheel.cache_clear()
 
 
 @pytest.fixture
@@ -145,6 +147,7 @@ def make_env(monkeypatch, tmp_path, session_factory):
         app.dependency_overrides[get_pipeline] = lambda: pipeline
         app.dependency_overrides[get_graph_runner] = lambda: runner
         app.dependency_overrides[get_extract_service] = lambda: extract
+        app.dependency_overrides[get_flywheel] = lambda: None  # never build BGE-M3 / an LLM client in API tests
         return Env(TestClient(app), runner, session_factory)
 
     yield _make

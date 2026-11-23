@@ -8,6 +8,7 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
+from app.flywheel.service import Flywheel
 from app.graph.intent import Classifier
 from app.graph.refund import verdict_label
 from app.graph.resolve import Resolver, format_history, history_window
@@ -151,7 +152,7 @@ def make_fallback_script(shop_name: str, agent_name: str) -> Node:
     return fallback_script
 
 
-def make_log_turn(messages: MessageRepository) -> Node:
+def make_log_turn(messages: MessageRepository, flywheel: Flywheel | None = None) -> Node:
     async def log_turn(state: TurnState, config: RunnableConfig) -> dict:
         trace = visit(state, "log_turn")["trace"]
         turn_ids = await messages.append_turn(
@@ -159,6 +160,9 @@ def make_log_turn(messages: MessageRepository) -> Node:
             state["turn_messages"],
             low_confidence=[LowConfidenceRow(**row) for row in state["low_confidence"]],
         )
+        # Background normalize + dedup of this turn's pool rows; never delays the reply.
+        if flywheel is not None and turn_ids.pool:
+            flywheel.schedule(turn_ids.pool)
         # Emit only after the history write: a failed write must never show options.
         if state["citations"] and AGENT_MARKER in trace and not state["self_check_refused"]:
             emit({"type": "citations", "items": state["citations"]})
