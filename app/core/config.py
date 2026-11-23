@@ -104,6 +104,10 @@ class Settings(BaseSettings):
     kb_evidence_min_confidence: float = Field(default=0.2, ge=0, le=1)
     kb_snapshot_top_n: int = Field(default=5, gt=0)
 
+    # ch09 flywheel: normalize + dedup of thumbs-down questions
+    flywheel_timeout_seconds: float = Field(default=20, gt=0)
+    flywheel_candidates: int = Field(default=5, gt=0)
+
     @model_validator(mode="after")
     def _evidence_weights_sum_to_one(self) -> "Settings":
         total = self.kb_evidence_w_top1 + self.kb_evidence_w_count + self.kb_evidence_w_margin + self.kb_evidence_w_key
