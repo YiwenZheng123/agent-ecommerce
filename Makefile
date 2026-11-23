@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test lf-up lf-down eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test lf-up lf-down lf-tokens eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -14,6 +14,7 @@ help:
 	@echo make db-up         - start the Docker MySQL and Milvus and wait until they are healthy
 	@echo make lf-up         - start the self-hosted Langfuse (docker-compose.langfuse.yml) on http://localhost:3100 and wait until it is up
 	@echo make lf-down       - stop Langfuse (keeps its data volumes)
+	@echo make lf-tokens     - token spend by intent read back from Langfuse (writes evals/reports/tokens-by-intent-*.md; ARGS="--days N")
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
 	@echo make db-migrate-ch06 - add order_id and refund_reason to tickets on the running MySQL (skips what exists)
 	@echo make db-migrate-ch07 - add the ch07 context columns to conversations and create conversation_summaries on the running MySQL (skips what exists)
@@ -76,6 +77,10 @@ lf-up:
 
 lf-down:
 	docker compose -f docker-compose.langfuse.yml down
+
+# Token spend by intent from Langfuse; widen the window with ARGS="--days 30".
+lf-tokens:
+	uv run python -m scripts.lf_token_by_intent $(ARGS)
 
 db-reset:
 	docker compose down -v
