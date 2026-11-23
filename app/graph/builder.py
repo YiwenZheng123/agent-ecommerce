@@ -43,6 +43,7 @@ class GraphDeps:
     budget: Budget
     layer2_reply_chars: int
     layer2_tool_inline_tokens: int
+    snapshot_top_n: int
 
 
 def _by_gate(state: TurnState) -> str:
@@ -68,12 +69,12 @@ def build_graph(deps: GraphDeps, checkpointer: BaseCheckpointSaver | None) -> Co
     graph.add_node("resolve_reference", nodes.make_resolve_reference(deps.resolver, deps.history_turns))
     graph.add_node("classify_intent", nodes.make_classify_intent(deps.classifier))
     graph.add_node("route", nodes.route)
-    graph.add_node("retrieve", nodes.make_retrieve(deps.pipeline))
+    graph.add_node("retrieve", nodes.make_retrieve(deps.pipeline, deps.snapshot_top_n))
     graph.add_node("extract_order", refund.extract_order)
     graph.add_node("pick_order", refund.make_pick_order())
     graph.add_node("fetch_order", refund.make_fetch_order(deps.registry, deps.session_factory, deps.max_results))
     graph.add_node("expand_query", refund.make_expand_query(deps.expander))
-    graph.add_node("retrieve_multi", refund.make_retrieve_multi(deps.pipeline))
+    graph.add_node("retrieve_multi", refund.make_retrieve_multi(deps.pipeline, deps.snapshot_top_n))
     graph.add_node("refund_options", refund.refund_options)
     graph.add_node("confidence_gate", nodes.make_confidence_gate(deps.pipeline))
     # Shared state schema: the compiled subgraph reads and writes the parent's channels directly.

@@ -170,9 +170,21 @@ async def test_knowledge_weak_returns_fallback_and_pools(seeded_session_factory)
     assert len(rows) == 1
     assert rows[0].source == "retrieval_low_conf"
     assert rows[0].raw_question == RETURNS_Q
-    assert "< threshold 2.00" in rows[0].reason
+    assert "evidence_confidence" in rows[0].reason and "< 2.00" in rows[0].reason
+    assert rows[0].retrieved_chunks["items"]
     assert options_events(events) == [{"type": "options", "options": ["human", "ticket"]}]
     assert state["ticket_draft"] == {"ticket_type": "inquiry", "description": RETURNS_Q}
+
+
+async def test_weak_gate_pools_with_snapshot(seeded_session_factory):
+    pipeline = await make_pipeline(seeded_session_factory, min_rerank_score=2.0)
+    graph, _ = await make_graph(seeded_session_factory, intent="product_inquiry", pipeline=pipeline)
+    _, state, _ = await run_turn(graph, seeded_session_factory, RETURNS_Q)
+    assert state["retrieval_snapshot"]["items"] and state["evidence_confidence"] is not None
+    async with seeded_session_factory() as session:
+        row = (await session.execute(select(LowConfidenceQuestion))).scalars().one()
+    assert row.source == "retrieval_low_conf" and "evidence_confidence" in row.reason
+    assert row.retrieved_chunks["items"] and row.retrieved_chunks["confidence"] is not None
 
 
 async def test_retrieval_outage_raises_and_writes_nothing(seeded_session_factory):

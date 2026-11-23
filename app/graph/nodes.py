@@ -14,6 +14,7 @@ from app.graph.resolve import Resolver, format_history, history_window
 from app.graph.state import OTHER, TurnState, emit, route_by_intent, visit
 from app.knowledge.citations import number_evidence
 from app.knowledge.pipeline import RetrievalPipeline
+from app.knowledge.snapshot import build_snapshot
 from app.prompts.scripts import COMPLAINT_REPLY, FALLBACK_REPLY, OTHER_REPLY, chitchat_reply
 from app.repositories.messages import LowConfidenceRow, MessageRepository
 from app.services.faq_turn import LOW_CONF, low_conf_reason
@@ -80,7 +81,7 @@ async def route(state: TurnState) -> dict:
     return {**trace, "route": chosen}
 
 
-def make_retrieve(pipeline: RetrievalPipeline) -> Node:
+def make_retrieve(pipeline: RetrievalPipeline, snapshot_top_n: int) -> Node:
     async def retrieve(state: TurnState) -> dict:
         trace = visit(state, "retrieve")
         # Backend failures propagate: an outage is an error event, never the low-confidence pool (spec 7).
@@ -92,6 +93,8 @@ def make_retrieve(pipeline: RetrievalPipeline) -> Node:
             "citations": [c.to_dict() for c in number_evidence(result.items)] if sufficient else [],
             "standard_question": result.standard_question,
             "top_score": result.top_score,
+            "retrieval_snapshot": build_snapshot(result, snapshot_top_n),
+            "evidence_confidence": result.confidence.value if result.confidence is not None else None,
         }
 
     return retrieve
@@ -102,14 +105,16 @@ def make_confidence_gate(pipeline: RetrievalPipeline) -> Node:
         trace = visit(state, "confidence_gate")
         if state["retrieval_status"] == "sufficient":
             return {**trace, "gate": "strong"}
+        snapshot = state["retrieval_snapshot"]
         reason = low_conf_reason(
             {
                 "standard_question": state["standard_question"],
                 "top_score": state["top_score"],
                 "threshold": pipeline.min_rerank_score,
-            }
+            },
+            confidence=snapshot["confidence"] if snapshot else None,
         )
-        row = {"raw_question": state["user_message"], "source": LOW_CONF, "reason": reason}
+        row = {"raw_question": state["user_message"], "source": LOW_CONF, "reason": reason, "retrieved_chunks": snapshot}
         return {**trace, "gate": "weak", "low_confidence": [*state["low_confidence"], row]}
 
     return confidence_gate

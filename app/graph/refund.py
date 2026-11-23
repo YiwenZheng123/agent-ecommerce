@@ -14,6 +14,7 @@ from app.graph.orders import picker_orders
 from app.graph.state import TurnState, visit
 from app.knowledge.citations import number_evidence
 from app.knowledge.pipeline import RetrievalPipeline
+from app.knowledge.snapshot import build_snapshot
 from app.knowledge.query import Expander
 from app.tools.registry import ToolContext, ToolRegistry
 
@@ -114,7 +115,7 @@ def make_expand_query(expander: Expander) -> Node:
     return expand_query
 
 
-def make_retrieve_multi(pipeline: RetrievalPipeline) -> Node:
+def make_retrieve_multi(pipeline: RetrievalPipeline, snapshot_top_n: int) -> Node:
     async def retrieve_multi(state: TurnState) -> dict:
         trace = visit(state, "retrieve_multi")
         # Backend failures propagate (error event, never the low-confidence pool), as in ch05 retrieve.
@@ -126,6 +127,8 @@ def make_retrieve_multi(pipeline: RetrievalPipeline) -> Node:
             "citations": [c.to_dict() for c in number_evidence(result.items)] if sufficient else [],
             "standard_question": result.standard_question,
             "top_score": result.top_score,
+            "retrieval_snapshot": build_snapshot(result, snapshot_top_n),
+            "evidence_confidence": result.confidence.value if result.confidence is not None else None,
         }
 
     return retrieve_multi

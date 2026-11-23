@@ -61,8 +61,14 @@ def renumber(tool_results: list[ToolResult]) -> tuple[list[ToolResult], list[Faq
     return out, calls, citations
 
 
-def low_conf_reason(payload: dict) -> str:
+def low_conf_reason(payload: dict, confidence: dict | None = None) -> str:
     question = payload.get("standard_question", "")
+    if confidence is not None:
+        return (
+            f"evidence_confidence {confidence['value']:.2f} < {confidence['threshold']:.2f} "
+            f"(top1 {confidence['top1']:.2f}, valid {confidence['n_valid']}, margin {confidence['margin']:.2f}, "
+            f"key {int(confidence['key'])}); standard question: {question}"
+        )
     score = payload.get("top_score")
     if score is None:
         return f"no results; standard question: {question}"

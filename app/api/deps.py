@@ -259,6 +259,7 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
         budget=compute_budget(settings),
         layer2_reply_chars=settings.layer2_reply_chars,
         layer2_tool_inline_tokens=settings.layer2_tool_inline_tokens,
+        snapshot_top_n=settings.kb_snapshot_top_n,
     )
     return GraphRunner(build_graph(deps, checkpointer), registry, session_factory, messages, settings.tool_max_results)
 

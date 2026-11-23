@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     kb_evidence_w_margin: float = Field(default=0.0, ge=0, le=1)
     kb_evidence_w_key: float = Field(default=0.1, ge=0, le=1)
     kb_evidence_min_item_score: float = Field(default=0.05, ge=0, le=1)
+    kb_snapshot_top_n: int = Field(default=5, gt=0)
     kb_evidence_min_confidence: float = Field(default=0.2, ge=0, le=1)
 
     @model_validator(mode="after")

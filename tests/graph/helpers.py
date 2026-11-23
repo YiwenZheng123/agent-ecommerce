@@ -77,6 +77,7 @@ def context_deps(session_factory, summarizer=None, budget=None) -> dict:
     from app.repositories.conversations import ConversationRepository
 
     return {
+        "snapshot_top_n": 5,
         "conversations": ConversationRepository(session_factory),
         "summarizer": summarizer or FakeSummarizer(),
         "budget": budget or make_budget(BIG_BUDGET_TOKENS, BIG_BUDGET_TOKENS),

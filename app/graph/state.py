@@ -71,6 +71,8 @@ class TurnState(TypedDict):
     refund_verdict: dict | None
     refund_draft: dict | None
     context: dict | None
+    retrieval_snapshot: dict | None
+    evidence_confidence: float | None
 
 
 def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
@@ -107,6 +109,8 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "refund_verdict": None,
         "refund_draft": None,
         "context": None,
+        "retrieval_snapshot": None,
+        "evidence_confidence": None,
     }
 
 

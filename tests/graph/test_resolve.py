@@ -129,9 +129,9 @@ async def test_retrieve_skips_rewrite_after_resolve(resolve_error, rewrite):
     class Pipeline:
         async def run(self, question, **kwargs):
             seen.append((question, kwargs))
-            return SimpleNamespace(status="low_confidence", items=[], standard_question="s", top_score=None)
+            return SimpleNamespace(status="low_confidence", items=[], standard_question="s", top_score=None, queries=(), confidence=None)
 
-    await make_retrieve(Pipeline())(_retrieve_state(resolve_error))
+    await make_retrieve(Pipeline(), 5)(_retrieve_state(resolve_error))
     assert seen == [("resolved", {"rewrite": rewrite})]
 
 

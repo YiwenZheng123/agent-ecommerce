@@ -315,6 +315,17 @@ async def test_weak_evidence_in_refund_flow_falls_back(seeded_session_factory):
     assert len(rows) == 1 and rows[0].raw_question == WITH_ORDER
 
 
+async def test_refund_weak_gate_snapshot_lists_queries(seeded_session_factory):
+    pipeline = await make_pipeline(seeded_session_factory, min_rerank_score=2.0)
+    graph, _ = await make_graph(seeded_session_factory, pipeline=pipeline)
+    await start(graph, seeded_session_factory, WITH_ORDER)
+    async with seeded_session_factory() as session:
+        rows = (await session.execute(select(LowConfidenceQuestion))).scalars().all()
+    snapshot = rows[0].retrieved_chunks
+    assert set(EXPANDED) <= set(snapshot["queries"]) and len(snapshot["queries"]) > len(EXPANDED)
+    assert snapshot["items"] and "evidence_confidence" in rows[0].reason
+
+
 async def test_resume_with_unoffered_order_raises(seeded_session_factory):
     graph, _ = await make_graph(seeded_session_factory, classifier=after_sales_classifier)
     _, _, config = await start(graph, seeded_session_factory, NO_ORDER, user="customer-a")
