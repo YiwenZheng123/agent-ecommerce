@@ -1,0 +1,74 @@
+=== ch09 demo: observability + data flywheel (server on http://127.0.0.1:8017, logs under .scratch/ch09-demo/run) ===
+queue rows before: 12; eval runs before: 3
+
+=== 1) out-of-KB question -> fallback reply ===
+question: Can you deliver to a PO box address?
+bot: Sorry, I couldn't find reliable information to answer that, so I'd rather not guess. You can rephrase your question, or talk to a human agent or create a ticket...
+[PASS] 1 fallback reply, no error event
+
+=== 2) flywheel puts the question into the review queue (matched by originals[].raw_question) ===
+[PASS] 2 gap found in the pending queue
+gap id=13 normalized: Can orders be delivered to a PO box address? (occurrence_count=1)
+original raw_question: Can you deliver to a PO box address?
+snapshot: query=Can you deliver to a PO box address? confidence=@{key=True; top1=0.0039762279744753005; value=0.10278335958213272; margin=0.0005599491307050866; n_valid=0; threshold=0.2} items=5
+  rank=1 chunk_id=611 section=Shopping FAQ > Delivery > Do you deliver internationally? rerank=0.0039762279744753005 retrieval=0.0320020467042923
+  rank=2 chunk_id=692 section= rerank=0.003416278843770214 retrieval=0.0320020467042923
+  rank=3 chunk_id=608 section=Shopping FAQ > Orders > How do I change my order after placing it? rerank=0.0012399961359154668 retrieval=0.032786883413791656
+[PASS] 2 snapshot present with retrieved items
+
+=== 3) approve with a distinctive answer ===
+approved_answer: Yes. We ship to PO boxes through USPS only, for orders up to 61 USD.
+response: status=通过 inserted=1 duplicates=0 vectorized=True note=
+[PASS] 3 approved and vectorized
+
+=== 4) retrieval-only eval run lands in eval_runs (timeout 1500s) ===
+eval runs: 3 -> 4 after 60s
+new run id=4 triggered_by=手动 dataset_size=191 retrieval_only=True recall_at_5=0.9813664596273292 recall_at_10=1.0 mrr=0.9834368530020704
+[PASS] 4 eval_runs grew by one, retrieval-only
+
+=== 5) same question in a NEW conversation -> reply carries the approved fact ===
+new conversation: 900198 (first was 900197)
+bot: Yes, we can ship to PO boxes — but only through USPS, and only for orders up to 61 USD [1]. Anything above that would need a street address.
+[PASS] 5 reply contains the approved fact (61)
+
+=== 6) thumbs-down on a normal answer -> pending queue ===
+question: How long do I have to return a damaged item?
+bot: For a damaged item, please contact support within 7 days of delivery with your order number and photos of the item and packaging — you'd get either a free repla...
+message_id=1681
+feedback: pooled=True pool_id=43
+[PASS] 6 feedback pooled
+[PASS] 6 thumbs-down row shows up in the pending queue -- gap id=14 occurrence_count=1
+
+=== 7) make lf-tokens ===
+make[1]: Entering directory 'F:/Agent E-Commerce'
+uv run python -m scripts.lf_token_by_intent 
+HISTORY_TOKEN_BUDGET \u5df2\u5e9f\u5f03\uff0c\u6539\u7531 MODEL_CONTEXT_WINDOW \u6d3e\u751f\u7684\u9884\u7b97\u51b3\u5b9a\uff0c\u8be5\u914d\u7f6e\u4e0d\u518d\u751f\u6548
+| intent | traces | input | output | total | avg/turn | share |
+|---|---:|---:|---:|---:|---:|---:|
+| product_inquiry | 11 | 64439 | 2304 | 66743 | 6068 | 37.1% |
+| refund_return | 5 | 38403 | 1898 | 40301 | 8060 | 22.4% |
+| after_sales | 2 | 23290 | 1062 | 24352 | 12176 | 13.6% |
+| order | 3 | 21758 | 683 | 22441 | 7480 | 12.5% |
+| chitchat | 4 | 11858 | 354 | 12212 | 3053 | 6.8% |
+| logistics | 1 | 7296 | 232 | 7528 | 7528 | 4.2% |
+| other | 1 | 2982 | 95 | 3077 | 3077 | 1.7% |
+| complaint | 1 | 2970 | 93 | 3063 | 3063 | 1.7% |
+report: F:\Agent E-Commerce\evals\reports\tokens-by-intent-20261123-182826.md
+make[1]: Leaving directory 'F:/Agent E-Commerce'
+[PASS] 7 lf-tokens exited cleanly
+
+=== 8) make eval-trend ===
+make[1]: Entering directory 'F:/Agent E-Commerce'
+uv run python -m evals.eval_trend
+HISTORY_TOKEN_BUDGET \u5df2\u5e9f\u5f03\uff0c\u6539\u7531 MODEL_CONTEXT_WINDOW \u6d3e\u751f\u7684\u9884\u7b97\u51b3\u5b9a\uff0c\u8be5\u914d\u7f6e\u4e0d\u518d\u751f\u6548
+id  created_at           kind  dataset_size  recall_at_5  recall_at_10  mrr    faithfulness  refusal_rate
+1   2026-11-23 20:51:06  全量    191           0.981        1.000         0.987  0.966         0.220       
+2   2026-11-23 20:52:21  检索    191           0.981        1.000         0.983  —             —           
+3   2026-11-23 23:23:46  检索    191           0.981        1.000         0.987  —             —           
+4   2026-11-23 23:28:04  检索    191           0.981        1.000         0.983  —             —           
+make[1]: Leaving directory 'F:/Agent E-Commerce'
+[PASS] 8 eval-trend exited cleanly
+[PASS] 8 at least 2 runs in the trend (full + retrieval-only) -- 4 runs
+
+=== Result ===
+all checks passed

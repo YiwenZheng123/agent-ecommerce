@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test lf-up lf-down lf-tokens eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test demo-ch09 lf-up lf-down lf-tokens eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -52,6 +52,7 @@ help:
 	@echo make demo          - run the acceptance curl calls (server must be running)
 	@echo make demo-ch06     - run the ch06 end-to-end demo (server must be running; optional SERVER_LOG=path to show turn log lines)
 	@echo make demo-ch07     - run the ch07 context-layers demo (starts its own servers on DEMO_PORT=8017; writes dev-notes/ch07-demo-output.txt; costs API calls)
+	@echo make demo-ch09     - run the ch09 observability + flywheel demo (own server on DEMO_PORT=8017; writes dev-notes/ch09-demo-output.txt; writes to the dev DB; costs API calls)
 
 dev:
 	uv run uvicorn app.main:app --reload --port $(PORT)
@@ -195,3 +196,7 @@ demo-ch06:
 # Starts and stops its own servers on DEMO_PORT (default 8017), so a dev server on 8000 can keep running.
 demo-ch07:
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch07.ps1 -Port $(or $(DEMO_PORT),8017) -OutFile dev-notes/ch07-demo-output.txt
+
+# Starts and stops its own server on DEMO_PORT (default 8017). Writes to the dev DB (KB row, queue status, eval_runs).
+demo-ch09:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch09.ps1 -Port $(or $(DEMO_PORT),8017) -OutFile dev-notes/ch09-demo-output.txt

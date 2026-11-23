@@ -459,6 +459,41 @@ running), each segment with its own `LOG_DIR` and checkpoint file under `.scratc
 
 `HISTORY_TOKEN_BUDGET` is deprecated (a WARNING at startup if set).
 
+## Chapter 9: observability and the data flywheel
+
+Every chat turn is traced in a self-hosted Langfuse (v4, data stays on this machine). Tracing is a side channel: when
+Langfuse is off, unreachable or failing, only a WARNING is logged and chat, evals and the flywheel carry on. Questions
+the knowledge base cannot answer confidently (a low evidence confidence, with a snapshot of the top retrieved chunks) and
+answers a user rates thumbs-down land in a pool; a background flywheel normalizes each question, merges it into an
+existing gap or opens a new one in `review_queue` (status `待审`), and a reviewer approves a gap with an answer that is
+written into the knowledge base and vectorized. A retrieval-only eval run is then queued in the background and recorded in
+`eval_runs`. The review console is the `/review` page (queue, detail with the original wording and retrieval snapshot,
+approve / reject, eval history).
+
+```powershell
+make lf-up                # self-hosted Langfuse on http://localhost:3100 (keys and bootstrap come from .env, see .env.example "Langfuse")
+make db-migrate-ch09      # review_queue, eval_runs and the snapshot / match columns (idempotent)
+make lf-tokens            # token spend by intent read back from Langfuse (ARGS="--days 30" widens the window)
+make eval-flywheel        # normalize + dedup prompt eval
+make eval-trend           # eval_runs history with up/down marks against the previous run of the same kind
+make flywheel-backfill    # process every unmatched low-confidence question (needs MySQL, GPU; costs API calls)
+make demo-ch09            # end-to-end acceptance demo, see below
+```
+
+### Demo (chapter 9)
+
+`make demo-ch09` starts and stops its own server on `DEMO_PORT` (default 8017) and writes
+`dev-notes/ch09-demo-output.txt`. It writes to the dev database on purpose (one knowledge row, one queue status change, one
+`eval_runs` row) and costs API calls; it needs Docker (MySQL, Milvus), Langfuse (`make lf-up`) and the GPU models.
+
+1. An out-of-KB question gets the fallback reply.
+2. The flywheel puts it in the pending queue (found by the original wording in the detail, not the normalized text).
+3. Approve with a short answer carrying a distinctive fact (written to the KB, vectorized).
+4. A retrieval-only eval run lands in `eval_runs`.
+5. The same question in a new conversation is answered with the approved fact.
+6. A thumbs-down on a different answer shows up in the pending queue.
+7. `make lf-tokens` and 8. `make eval-trend` (at least two runs: the full one and the retrieval-only one).
+
 ## Run
 
 ```powershell
