@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.db.enums import ConversationStatus, TicketStatus, TicketType
 from app.db.models import (
     Conversation,
+    EvalRun,
     Faq,
     FaithCase,
     KnowledgeChunk,
@@ -11,6 +12,7 @@ from app.db.models import (
     Message,
     QaExtractionStaging,
     QaMinedConversation,
+    ReviewQueue,
 )
 
 
@@ -175,3 +177,41 @@ async def test_ticket_refund_columns_default_to_null(session_factory):
         rows = {t.ticket_no: t for t in (await session.execute(select(Ticket))).scalars()}
     assert (rows["T20261118001"].order_id, rows["T20261118001"].refund_reason) == (None, None)
     assert (rows["T20261118002"].order_id, rows["T20261118002"].refund_reason) == ("1003", "defective")
+
+
+async def test_review_queue_defaults(session_factory):
+    async with session_factory() as session:
+        session.add(ReviewQueue(normalized_question="退货运费谁出？"))
+        await session.commit()
+        row = (await session.execute(select(ReviewQueue))).scalar_one()
+        assert row.occurrence_count == 1
+        assert row.review_status == "待审"
+        assert row.ai_suggested_answer is None and row.approved_answer is None
+        assert row.created_at is not None and row.updated_at is not None
+
+
+async def test_eval_run_defaults_and_metrics_json(session_factory):
+    metrics = {"recall_at_k": 0.82, "mrr": 0.71}
+    async with session_factory() as session:
+        session.add(EvalRun(dataset_size=50, metrics=metrics))
+        await session.commit()
+        row = (await session.execute(select(EvalRun))).scalar_one()
+        assert row.triggered_by == "定时"
+        assert row.metrics == metrics
+
+
+async def test_lcq_snapshot_and_match_roundtrip(session_factory):
+    snapshot = {"query": "q", "items": []}
+    async with session_factory() as session:
+        review = ReviewQueue(normalized_question="q?")
+        session.add(review)
+        await session.flush()
+        session.add(
+            LowConfidenceQuestion(
+                raw_question="q", source="retrieval_low_conf", retrieved_chunks=snapshot, matched_review_id=review.id
+            )
+        )
+        await session.commit()
+        row = (await session.execute(select(LowConfidenceQuestion))).scalar_one()
+        assert row.retrieved_chunks == snapshot
+        assert row.matched_review_id == review.id

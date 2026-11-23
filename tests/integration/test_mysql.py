@@ -76,7 +76,7 @@ async def test_message_round_trip_mysql(mysql_session_factory, created_conversat
         ToolMessage(content='{"status": "in transit"}', tool_call_id="call_1"),
         AIMessage(content="It is in transit."),
     ]
-    ids = await messages.append_turn(conversation_id, turn)
+    ids = (await messages.append_turn(conversation_id, turn)).messages
 
     # ch07: only the user message and the final answer are persisted.
     assert set(ids) == {0, 3}

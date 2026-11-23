@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test eval-rag eval-rag-cases test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -15,6 +15,7 @@ help:
 	@echo make db-reset      - WIPES all MySQL and Milvus data, then starts fresh MySQL and Milvus
 	@echo make db-migrate-ch06 - add order_id and refund_reason to tickets on the running MySQL (skips what exists)
 	@echo make db-migrate-ch07 - add the ch07 context columns to conversations and create conversation_summaries on the running MySQL (skips what exists)
+	@echo make db-migrate-ch09 - create review_queue and eval_runs and add the snapshot/match columns to low_confidence_questions on the running MySQL (run once)
 	@echo make ctx-reset     - delete data/checkpoints.sqlite* (ch06 checkpoints are incompatible with ch07; run once before the demo)
 	@echo make kb-init-db    - create the ch03/ch04 tables and add the product_category column on the running MySQL (skips what exists)
 	@echo make kb-model      - download the BGE-M3 and bge-reranker-v2-m3 models into F:/models
@@ -122,6 +123,9 @@ db-migrate-ch06:
 db-migrate-ch07:
 	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/06_ch07_context.sql
 	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/07_ch07_layers.sql
+
+db-migrate-ch09:
+	docker compose exec -T mysql mysql --default-character-set=utf8mb4 -ucs -pcs customer_service < db/init/08_ch09_flywheel.sql
 
 # python -c keeps this identical under cmd.exe, PowerShell and sh (no rm / del differences).
 ctx-reset:

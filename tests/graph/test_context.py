@@ -320,7 +320,7 @@ async def test_pre_ch07_rows_below_checkpoint_never_summarized(session_factory, 
     messages = []
     for i in range(1, 5):
         turn = [HumanMessage(f"第{i}轮问题：订单 100{i} 到哪了" + "问" * 20), AIMessage(f"第{i}轮答复：运输中" + "答" * 20)]
-        row_ids = await msgs.append_turn(cid, turn)
+        row_ids = (await msgs.append_turn(cid, turn)).messages
         messages += [m.model_copy(update={"id": str(row_ids[k])}) for k, m in enumerate(turn)]
     first_key = int(messages[0].id)
     assert first_key > 2  # old rows sit below the checkpoint's first turn

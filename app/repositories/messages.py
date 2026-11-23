@@ -15,6 +15,13 @@ class LowConfidenceRow:
     raw_question: str
     source: str  # "retrieval_low_conf" | "self_check" | "user_feedback"
     reason: str
+    retrieved_chunks: dict | None = None  # snapshot of the recalled chunks; None when the entry point never retrieved
+
+
+@dataclass(frozen=True)
+class TurnIds:
+    messages: dict[int, int]  # index in the turn's message list -> messages.id
+    pool: list[int]  # low_confidence_questions.id, in the order the rows were passed
 
 
 def _to_row(conversation_id: int, message: BaseMessage) -> Message:
@@ -69,11 +76,11 @@ class MessageRepository:
         messages: Sequence[BaseMessage],
         *,
         low_confidence: Sequence[LowConfidenceRow] = (),
-    ) -> dict[int, int]:
+    ) -> TurnIds:
         """Persist the transcript part of one turn (user messages and final answers) plus its low-confidence rows.
 
         Tool-calling steps and tool results stay in the checkpoint only (ch07 spec 3.3). Returns
-        {index in `messages`: inserted db id} for the rows written. Touches conversations.updated_at.
+        the inserted ids: `messages` maps index in `messages` to db id, `pool` lists the low-confidence row ids. Touches conversations.updated_at.
         """
         indexed: list[tuple[int, Message]] = []
         step_texts: list[str] = []  # visible text of this turn's tool-calling steps, since the last user message
@@ -95,7 +102,10 @@ class MessageRepository:
             indexed.append((index, row))
         extras = [
             LowConfidenceQuestion(
-                conversation_id=conversation_id, raw_question=r.raw_question, source=r.source, reason=r.reason
+                conversation_id=conversation_id, raw_question=r.raw_question,
+                source=r.source,
+                reason=r.reason,
+                retrieved_chunks=r.retrieved_chunks,
             )
             for r in low_confidence
         ]
@@ -105,9 +115,23 @@ class MessageRepository:
             await session.execute(
                 update(Conversation).where(Conversation.id == conversation_id).values(updated_at=func.now())
             )
-            ids = {index: row.id for index, row in indexed}
+            ids = TurnIds({index: row.id for index, row in indexed}, [row.id for row in extras])
             await session.commit()
         return ids
+
+    async def add_pool_row(self, conversation_id: int | None, row: LowConfidenceRow) -> int:
+        """Write one pool row in its own transaction (feedback path, no turn around it); returns its id."""
+        question = LowConfidenceQuestion(
+            conversation_id=conversation_id,
+            raw_question=row.raw_question,
+            source=row.source,
+            reason=row.reason,
+            retrieved_chunks=row.retrieved_chunks,
+        )
+        async with self._session_factory() as session:
+            session.add(question)
+            await session.commit()
+            return question.id
 
     async def load_range(self, conversation_id: int, after_id: int, upto_id: int) -> list[tuple[int, str, str]]:
         """Transcript rows with after_id < id <= upto_id as (id, role, content)."""

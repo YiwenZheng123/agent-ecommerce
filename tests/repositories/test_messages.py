@@ -5,11 +5,11 @@ from sqlalchemy import update
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from sqlalchemy import select
 
-from app.db.models import Message
+from app.db.models import LowConfidenceQuestion, Message
 from app.memory import tokens
 from app.memory.trimming import trim_history
 from app.repositories.conversations import ConversationRepository
-from app.repositories.messages import MessageRepository
+from app.repositories.messages import LowConfidenceRow, MessageRepository
 
 
 def _tool_turn(n: int):
@@ -75,7 +75,7 @@ async def test_append_turn_skips_tool_steps_and_returns_ids(session_factory):
     conversation_id = await ConversationRepository(session_factory).create("alice")
     repo = MessageRepository(session_factory)
 
-    ids = await repo.append_turn(conversation_id, _tool_turn(1))
+    ids = (await repo.append_turn(conversation_id, _tool_turn(1))).messages
 
     assert set(ids) == {0, 3}
     assert ids[0] < ids[3]
@@ -102,7 +102,7 @@ async def test_final_answer_row_keeps_text_written_on_tool_call_steps(session_fa
         AIMessage(content="Plain answer."),
     ]
 
-    ids = await repo.append_turn(conversation_id, turn)
+    ids = (await repo.append_turn(conversation_id, turn)).messages
 
     assert set(ids) == {0, 7, 8, 9}
     rows = await repo.load_range(conversation_id, 0, ids[9])
@@ -117,7 +117,7 @@ async def test_final_answer_row_keeps_text_written_on_tool_call_steps(session_fa
 async def test_load_range_bounds_and_filters_legacy_tool_rows(session_factory):
     conversation_id = await ConversationRepository(session_factory).create("alice")
     repo = MessageRepository(session_factory)
-    first = await repo.append_turn(conversation_id, [HumanMessage(content="q1"), AIMessage(content="a1")])
+    first = (await repo.append_turn(conversation_id, [HumanMessage(content="q1"), AIMessage(content="a1")])).messages
     async with session_factory() as session:  # legacy rows written by ch02-ch06
         session.add_all(
             [
@@ -126,7 +126,7 @@ async def test_load_range_bounds_and_filters_legacy_tool_rows(session_factory):
             ]
         )
         await session.commit()
-    second = await repo.append_turn(conversation_id, [HumanMessage(content="q2"), AIMessage(content="a2")])
+    second = (await repo.append_turn(conversation_id, [HumanMessage(content="q2"), AIMessage(content="a2")])).messages
 
     rows = await repo.load_range(conversation_id, first[0], second[1])
 
@@ -153,3 +153,38 @@ async def test_append_turn_touches_conversation_updated_at(session_factory):
     await MessageRepository(session_factory).append_turn(conversation_id, [HumanMessage(content="hi")])
     async with session_factory() as session:
         assert (await session.execute(select(Conversation.updated_at))).scalar_one().year > 2000
+
+
+async def test_append_turn_returns_pool_ids(session_factory):
+    conversation_id = await ConversationRepository(session_factory).create("alice")
+    repo = MessageRepository(session_factory)
+    snapshot = {"query": "q", "items": [{"text": "t", "score": 0.3}]}
+
+    ids = await repo.append_turn(
+        conversation_id,
+        [HumanMessage(content="q"), AIMessage(content="a")],
+        low_confidence=[
+            LowConfidenceRow("q", "retrieval_low_conf", "low score", retrieved_chunks=snapshot),
+            LowConfidenceRow("q", "self_check", "unsupported"),
+        ],
+    )
+
+    assert set(ids.messages) == {0, 1}
+    assert len(ids.pool) == 2
+    async with session_factory() as session:
+        rows = {r.id: r for r in (await session.execute(select(LowConfidenceQuestion))).scalars()}
+    assert rows[ids.pool[0]].retrieved_chunks == snapshot
+    assert rows[ids.pool[1]].retrieved_chunks is None
+
+
+async def test_add_pool_row(session_factory):
+    conversation_id = await ConversationRepository(session_factory).create("alice")
+    repo = MessageRepository(session_factory)
+
+    pool_id = await repo.add_pool_row(conversation_id, LowConfidenceRow("not helpful", "user_feedback", "thumbs down"))
+
+    async with session_factory() as session:
+        row = (await session.execute(select(LowConfidenceQuestion).where(LowConfidenceQuestion.id == pool_id))).scalar_one()
+    assert row.source == "user_feedback"
+    assert row.conversation_id == conversation_id
+    assert row.raw_question == "not helpful"

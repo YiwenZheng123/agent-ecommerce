@@ -31,7 +31,7 @@ async def _setup(session_factory, fake, turns=4, compress=None, batch_max_tokens
                         AIMessage(content=f"好的，已为您查询订单 100{n}，目前显示运输中，预计两天内送达，请耐心等待"),
                     ],
                 )
-            ).values()
+            ).messages.values()
         )
     summarizer = Summarizer(
         fake,

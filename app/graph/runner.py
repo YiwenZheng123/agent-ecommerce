@@ -219,7 +219,7 @@ class GraphRunner:
             # History goes to MySQL first; the checkpoint (which clears the options) only follows a successful
             # write, so a retry hits create_ticket's idempotent "existing" path instead of a 409 or a duplicate.
             try:
-                ids = await self._messages.append_turn(conversation_id, [reply])
+                ids = (await self._messages.append_turn(conversation_id, [reply])).messages
                 # `messages` has the add_messages reducer: write only the new message, stamped with its DB id.
                 await self._graph.aupdate_state(
                     config,
@@ -275,7 +275,7 @@ class GraphRunner:
             )
             # Same recovery rule as create_ticket: MySQL first, checkpoint after; a retry then finds the ticket.
             try:
-                ids = await self._messages.append_turn(conversation_id, [reply])
+                ids = (await self._messages.append_turn(conversation_id, [reply])).messages
                 await self._graph.aupdate_state(
                     config,
                     {

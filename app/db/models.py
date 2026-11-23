@@ -161,11 +161,45 @@ class QaMinedConversation(Base):
     mined_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class ReviewQueue(Base):
+    __tablename__ = "review_queue"
+    __table_args__ = (Index("idx_review_status", "review_status"),)
+
+    id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
+    normalized_question: Mapped[str] = mapped_column(String(512))
+    ai_suggested_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurrence_count: Mapped[int] = mapped_column(Integer, server_default=text("1"), default=1)
+    review_status: Mapped[str] = mapped_column(
+        Enum("待审", "通过", "驳回", native_enum=True, name="review_status"),
+        server_default="待审",
+        default="待审",
+    )
+    approved_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class EvalRun(Base):
+    __tablename__ = "eval_runs"
+    __table_args__ = (Index("idx_created_at", "created_at"),)
+
+    id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
+    triggered_by: Mapped[str] = mapped_column(
+        Enum("定时", "手动", native_enum=True, name="eval_triggered_by"),
+        server_default="定时",
+        default="定时",
+    )
+    dataset_size: Mapped[int] = mapped_column(Integer)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class LowConfidenceQuestion(Base):
     __tablename__ = "low_confidence_questions"
     __table_args__ = (
         Index("idx_lcq_source", "source"),
         Index("idx_lcq_created_at", "created_at"),
+        Index("idx_matched_review_id", "matched_review_id"),
     )
 
     id: Mapped[int] = mapped_column(PK_TYPE, primary_key=True, autoincrement=True)
@@ -177,6 +211,10 @@ class LowConfidenceQuestion(Base):
         Enum("retrieval_low_conf", "self_check", "user_feedback", native_enum=True, name="lcq_source")
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retrieved_chunks: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    matched_review_id: Mapped[int | None] = mapped_column(
+        FK_TYPE, ForeignKey("review_queue.id", name="fk_lcq_review", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

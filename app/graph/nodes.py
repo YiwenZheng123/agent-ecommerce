@@ -149,7 +149,7 @@ def make_fallback_script(shop_name: str, agent_name: str) -> Node:
 def make_log_turn(messages: MessageRepository) -> Node:
     async def log_turn(state: TurnState, config: RunnableConfig) -> dict:
         trace = visit(state, "log_turn")["trace"]
-        ids = await messages.append_turn(
+        turn_ids = await messages.append_turn(
             state["conversation_id"],
             state["turn_messages"],
             low_confidence=[LowConfidenceRow(**row) for row in state["low_confidence"]],
@@ -193,6 +193,7 @@ def make_log_turn(messages: MessageRepository) -> Node:
         )
         # add_messages appends and merges by id: persisted messages are stamped with their MySQL row id, the
         # rest (tool steps) get a uuid from the reducer.
+        ids = turn_ids.messages
         stamped = [
             m.model_copy(update={"id": str(ids[i])}) if i in ids else m for i, m in enumerate(state["turn_messages"])
         ]
