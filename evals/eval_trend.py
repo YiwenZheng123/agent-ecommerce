@@ -22,7 +22,7 @@ def _cell(value: float | None, previous: float | None) -> str:
     text = f"{value:.3f}"
     if previous is None:
         return text
-    delta = value - previous
+    delta = round(value - previous, 6)  # 0.71 - 0.70 must count as exactly +0.01
     if delta <= -THRESHOLD:
         return f"{text} ▼"
     if delta >= THRESHOLD:

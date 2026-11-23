@@ -36,3 +36,12 @@ def test_trend_none_faithfulness_dash():
     assert rows[1]["faithfulness"] == "—"
     assert rows[1]["refusal_rate"] == "—"
     assert rows[1]["kind"] == "检索"
+
+
+def test_trend_thresholds_are_inclusive():
+    up = trend_rows([_run(1, retrieval_only=True, recall5=0.70), _run(2, retrieval_only=True, recall5=0.71)])
+    down = trend_rows([_run(1, retrieval_only=True, recall5=0.71), _run(2, retrieval_only=True, recall5=0.70)])
+    flat = trend_rows([_run(1, retrieval_only=True, recall5=0.70), _run(2, retrieval_only=True, recall5=0.705)])
+    assert up[1]["recall_at_5"] == "0.710 ▲"
+    assert down[1]["recall_at_5"] == "0.700 ▼"
+    assert flat[1]["recall_at_5"] == "0.705"

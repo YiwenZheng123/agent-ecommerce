@@ -40,13 +40,24 @@ def test_request_without_event_loop_does_not_raise():
 
 
 async def test_shutdown_cancels_running_task():
-    started = asyncio.Event()
+    started, cancelled = asyncio.Event(), asyncio.Event()
 
     async def slow() -> None:
         started.set()
-        await asyncio.sleep(60)
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     scheduler = EvalScheduler(slow)
     scheduler.request_retrieval_run()
     await started.wait()
-    await scheduler.shutdown()
+    await asyncio.wait_for(scheduler.shutdown(), 1)
+    assert cancelled.is_set()
+
+    # Designed behaviour: a request after shutdown starts a fresh run (the scheduler is not latched shut).
+    started.clear()
+    scheduler.request_retrieval_run()
+    await asyncio.wait_for(started.wait(), 1)
+    await asyncio.wait_for(scheduler.shutdown(), 1)
