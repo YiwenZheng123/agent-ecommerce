@@ -6,9 +6,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from app.api.deps import get_eval_scheduler, get_knowledge_service, get_review_repository
-from app.api.routes.kb import _errors, vectorize_after
+from app.api.routes.kb import BUSY_DETAIL, _errors, vectorize_after
 from app.flywheel.eval_scheduler import EvalScheduler
-from app.knowledge.service import KnowledgeService
+from app.knowledge.service import KbBusyError, KnowledgeService
 from app.repositories.review import APPROVED, PENDING, REJECTED, ReviewRepository
 from app.schemas.review import ApproveRequest
 
@@ -63,7 +63,11 @@ async def approve(
     text = faq_text(question, request.approved_answer)
     with _errors():
         # Vectorize separately: once the rows are saved, a Milvus outage is a note, not an error.
-        ingest = await service.add_manual(text, "faq", vectorize=False)
+        try:
+            ingest = await service.add_manual(text, "faq", vectorize=False)
+        except KbBusyError:
+            # 503, not _errors()'s 409: the row is still pending, the page must not say "already reviewed".
+            raise HTTPException(503, BUSY_DETAIL) from None
     with _errors():  # MySQL errors still map to 503
         result, note = await vectorize_after(service)
     if not await repo.set_status(

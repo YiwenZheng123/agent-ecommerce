@@ -224,3 +224,19 @@ async def test_approve_rejects_blank_or_overlong_question(env):
     assert knowledge.texts == []
     assert await _status(env.session_factory, rid) == ("待审", None)
 
+async def test_approve_while_kb_busy_is_503_and_stays_pending(env):
+    """A KB job holding the lock is not 'already reviewed': a distinct status and detail, the row stays pending."""
+    from app.knowledge.service import KbBusyError
+
+    knowledge, scheduler = _wire(env)
+    knowledge.add_fail = KbBusyError("busy")
+    rid = await _row(env.session_factory)
+
+    busy = env.client.post(f"/api/review/queue/{rid}/approve", json={"approved_answer": "Two years."})
+
+    assert busy.status_code == 503
+    assert busy.json()["detail"] == "Another knowledge-base job is running."
+    assert await _status(env.session_factory, rid) == ("待审", None)
+    assert scheduler.calls == 0
+    knowledge.add_fail = None
+    assert env.client.post(f"/api/review/queue/{rid}/approve", json={"approved_answer": "Two years."}).status_code == 200

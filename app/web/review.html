@@ -358,6 +358,8 @@
     } catch (err) {
       $("dlgOk").disabled = false;
       $("dlgHint").textContent = err.status === 409 ? "Already reviewed by someone else — close and refresh."
+        : err.status === 503 && err.message === "Another knowledge-base job is running."
+          ? "Another knowledge-base job is running. Nothing was changed; try again when it has finished."
         : err.status === 503 ? "The knowledge base is unavailable right now. Nothing was changed; try again." : "Approve failed: " + err.message;
       return;
     }
