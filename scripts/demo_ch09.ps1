@@ -4,6 +4,8 @@
 # Prerequisites: make db-up, make db-migrate-ch09, make lf-up (Langfuse on 127.0.0.1:3100, LANGFUSE_ENABLED=true in .env),
 # KB vectorized, models on the GPU. Run from the repo root (make demo-ch09 does this):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch09.ps1 -OutFile dev-notes/ch09-demo-output.txt
+# Rerun note: the step-1 question is approved into the KB, so a rerun needs a fresh out-of-KB question and its fact:
+#   -GapQuestion "..." -ApprovedAnswer "..." -Fact "..." (make demo-ch09 uses the defaults only for the first run).
 # Writes to the dev DB on purpose: one knowledge_base row, one review_queue status change, one eval_runs row.
 #   1  an out-of-KB knowledge question gets the fallback reply
 #   2  the flywheel puts it into the review queue (matched by originals[].raw_question, not by normalized text)
@@ -18,7 +20,11 @@ param(
     [string]$WorkDir = ".scratch/ch09-demo",
     [string]$OutFile = "",
     [int]$QueueTimeoutSeconds = 240,
-    [int]$EvalTimeoutSeconds = 1500
+    [int]$EvalTimeoutSeconds = 1500,
+    # The step-1/5 question is approved into the KB, so every rerun needs a FRESH out-of-KB question (and its fact).
+    [string]$GapQuestion = "Can you deliver to a PO box address?",
+    [string]$ApprovedAnswer = "Yes. We ship to PO boxes through USPS only, for orders up to 61 USD.",
+    [string]$Fact = "61"
 )
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -27,9 +33,9 @@ $root = (Get-Location).Path
 $base = "http://127.0.0.1:$Port"
 $userId = "demo-user"
 # A fresh out-of-KB question (not gift wrapping, which is already an old gap) and the fact the reviewer approves.
-$gapQuestion = "Can you deliver to a PO box address?"
-$approvedAnswer = "Yes. We ship to PO boxes through USPS only, for orders up to 61 USD."
-$fact = "61"
+$gapQuestion = $GapQuestion
+$approvedAnswer = $ApprovedAnswer
+$fact = $Fact
 $normalQuestion = "How long do I have to return a damaged item?"
 # review_status values are Chinese; built from code points so this file stays ASCII.
 $statusPending = "$([char]0x5F85)$([char]0x5BA1)"
@@ -125,14 +131,16 @@ function Invoke-Turn([string]$message, $conversationId) {
     }
 }
 
-# Polls the pending queue until some gap's detail has an original with raw_question == $question; returns the detail.
-function Find-Gap([string]$question, [int]$timeoutSeconds) {
+# Polls the pending queue until some gap's detail has an original with raw_question == $question (or, when $poolId is
+# given, with id == $poolId: originals ids are pool-row ids, so this ties the match to this run); returns the detail.
+function Find-Gap([string]$question, [int]$timeoutSeconds, $poolId = $null) {
     $deadline = (Get-Date).AddSeconds($timeoutSeconds)
     $status = [uri]::EscapeDataString($statusPending)
     while ((Get-Date) -lt $deadline) {
         foreach ($row in @(Invoke-Api GET "/api/review/queue?status=$status")) {
             $d = Invoke-Api GET "/api/review/queue/$($row.id)"
-            if (@($d.originals | Where-Object { $_.raw_question -eq $question }).Count -gt 0) { return $d }
+            $hit = if ($null -ne $poolId) { $d.originals | Where-Object { $_.id -eq $poolId } } else { $d.originals | Where-Object { $_.raw_question -eq $question } }
+            if (@($hit).Count -gt 0) { return $d }
         }
         Start-Sleep -Seconds 4
     }
@@ -203,7 +211,7 @@ try {
     $r5 = Invoke-Turn $gapQuestion $null
     Say "new conversation: $($r5.ConversationId) (first was $($r1.ConversationId))"
     Say "bot: $(Cut $r5.Answer 300)"
-    Check "5 reply contains the approved fact ($fact)" ($r5.Answer -match [regex]::Escape($fact) -and $r5.ConversationId -ne $r1.ConversationId)
+    Check "5 reply contains the approved fact ($fact)" ($r5.Answer -match "$([regex]::Escape($fact))" -and $r5.Errors.Count -eq 0 -and $r5.ConversationId -ne $r1.ConversationId)
     Say ""
 
     # 6 ---------------------------------------------------------------------------------------------------------
@@ -215,24 +223,25 @@ try {
     $fb = Invoke-Api POST "/api/conversations/$($r6.ConversationId)/feedback" @{ user_id = $userId; message_id = $r6.MessageId; rating = "down" }
     Say "feedback: pooled=$($fb.pooled) pool_id=$($fb.pool_id)"
     Check "6 feedback pooled" ($fb.pooled -eq $true)
-    $gap6 = Find-Gap $normalQuestion $QueueTimeoutSeconds
-    Check "6 thumbs-down row shows up in the pending queue" ($null -ne $gap6) $(if ($gap6) { "gap id=$($gap6.id) occurrence_count=$($gap6.occurrence_count)" })
+    $gap6 = if ($fb.pool_id) { Find-Gap $normalQuestion $QueueTimeoutSeconds $fb.pool_id } else { $null }
+    Check "6 this run's thumbs-down pool row (id=$($fb.pool_id)) shows up in a pending gap" ($null -ne $gap6) $(if ($gap6) { "gap id=$($gap6.id) occurrence_count=$($gap6.occurrence_count)" })
     Say ""
 
     # 7, 8 ------------------------------------------------------------------------------------------------------
     Say "=== 7) make lf-tokens ==="
     $ErrorActionPreference = "Continue"  # make/uv write warnings to stderr; PowerShell 5.1 would turn them into errors
-    $out7 = (& make lf-tokens 2>&1 | ForEach-Object { "$_" })
+    try {
+    $out7 = (& make --no-print-directory lf-tokens 2>&1 | ForEach-Object { "$_" })
     $code7 = $LASTEXITCODE
     foreach ($l in ($out7 | Select-Object -First 40)) { Say $l }
-    Check "7 lf-tokens exited cleanly" ($code7 -eq 0)
+    Check "7 lf-tokens exited cleanly with at least one intent row" ($code7 -eq 0 -and @($out7 | Where-Object { $_ -match "^\| [a-z_]+ \| \d+ \|" }).Count -ge 1)
     Say ""
     Say "=== 8) make eval-trend ==="
-    $out8 = (& make eval-trend 2>&1 | ForEach-Object { "$_" })
+    $out8 = (& make --no-print-directory eval-trend 2>&1 | ForEach-Object { "$_" })
     $code8 = $LASTEXITCODE
     foreach ($l in $out8) { Say $l }
     Check "8 eval-trend exited cleanly" ($code8 -eq 0)
-    $ErrorActionPreference = "Stop"
+    } finally { $ErrorActionPreference = "Stop" }
     $runsNow = @(Invoke-Api GET "/api/review/eval-runs").Count
     Check "8 at least 2 runs in the trend (full + retrieval-only)" ($runsNow -ge 2) "$runsNow runs"
     Say ""

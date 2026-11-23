@@ -486,6 +486,10 @@ make demo-ch09            # end-to-end acceptance demo, see below
 `dev-notes/ch09-demo-output.txt`. It writes to the dev database on purpose (one knowledge row, one queue status change, one
 `eval_runs` row) and costs API calls; it needs Docker (MySQL, Milvus), Langfuse (`make lf-up`) and the GPU models.
 
+Each rerun needs a fresh out-of-KB question, because step 3 approves the previous one into the knowledge base:
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/demo_ch09.ps1 -GapQuestion "..." -ApprovedAnswer "..." -Fact "..."`
+(`make demo-ch09` only has the defaults of the first run).
+
 1. An out-of-KB question gets the fallback reply.
 2. The flywheel puts it in the pending queue (found by the original wording in the detail, not the normalized text).
 3. Approve with a short answer carrying a distinctive fact (written to the KB, vectorized).
