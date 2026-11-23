@@ -98,3 +98,37 @@ def test_rule_problems_flags_identifier_and_multi_question():
     case = {"must_keep": ["order"]}
     assert "contains an identifier" in rule_problems(case, "Where is order 1008?")
     assert "not a single question" in rule_problems(case, "Where is my order? When does it ship?")
+
+
+def test_has_identifier_allows_product_numbers_and_amounts():
+    from evals.run_flywheel_eval import has_identifier
+
+    for q in (
+        "Does the TV support 1080p?",
+        "Is the model 4500 in stock?",
+        "Does it have a 5000mAh battery?",
+        "Is free shipping above $100?",
+        "Does the WH1000XM4 have a warranty?",
+        "Is Bluetooth5 supported?",
+        "Is the discount 1000%?",
+    ):
+        assert not has_identifier(q), q
+
+
+def test_has_identifier_flags_keyword_ids_and_contacts():
+    from evals.run_flywheel_eval import has_identifier
+
+    for q in (
+        "Where is order A1008?",
+        "Where is order 1008?",
+        "Where is parcel SF123456?",
+        "Where is my package no. 998877?",
+        "Why does tracking number SF1234567890 show nothing?",
+        "Where is parcel 1Z999AA10123456784?",
+        "Status of ticket #77?",
+        "Call 555-867-5309?",
+        "Is 5558675309 my number?",
+    ):
+        assert has_identifier(q), q
+    assert not has_identifier("How can I track an order?")
+    assert not has_identifier("Can I order 500 units?")

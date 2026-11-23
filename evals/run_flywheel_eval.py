@@ -103,13 +103,20 @@ def _has(low: str, needle: str) -> bool:
     return any(alt.strip().lower() in low for alt in needle.split("|"))
 
 
-_IDENTIFIER = re.compile(r"(?<![A-Za-z\d])\d{3,}|[\w.+-]+@[\w-]+\.[\w.-]+|#\d+|\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z\d]{9,}\b")
+_IDENTIFIER = re.compile(
+    r"\b(?:order|parcel|package|shipment|tracking|ticket)s?\s*(?:no\.?|number|num|id)?\s*#?\s*(?=[A-Za-z0-9-]*\d{3,})[A-Za-z0-9-]{4,}"  # id after a keyword
+    r"|[\w.+-]+@[\w-]+\.[\w.-]+"  # email
+    r"|#\d+"
+    r"|(?<![A-Za-z\d$.,])\d{7,}(?![A-Za-z\d%])"  # long bare digit run (phone / tracking number)
+    r"|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b",  # phone 555-867-5309
+    re.IGNORECASE,
+)
 _INTERROGATIVE = r"(?:what|how|when|where|why|who|which|can|could|do|does|did|is|are|will|would|should|may)"
 _JOINED_QUESTIONS = re.compile(rf"\s(?:and|or)\s+{_INTERROGATIVE}\b", re.IGNORECASE)
 
 
 def has_identifier(question: str) -> bool:
-    """Order/tracking numbers (digit runs of 3+ not glued to a letter, long alphanumeric codes), emails, #123."""
+    """Ids after order/parcel/tracking/ticket keywords, emails, #123, phone numbers, long digit runs. Product model numbers and amounts are allowed."""
     return bool(_IDENTIFIER.search(question))
 
 
