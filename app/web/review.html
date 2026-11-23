@@ -104,7 +104,9 @@
   dialog::backdrop { background: rgba(10, 14, 22, .45); }
   dialog h3 { margin: 0 0 4px; font-size: 16px; }
   dialog textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); font-size: 14px; }
-  dialog textarea:focus { outline: 0; border-color: var(--accent); }
+  dialog textarea:focus, dialog input:focus { outline: 0; border-color: var(--accent); }
+  dialog label { display: block; font-size: 12.5px; color: var(--muted); margin: 10px 0 4px; }
+  dialog input { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); color: var(--text); font-size: 14px; }
   .dlg-foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; flex-wrap: wrap; }
   .dlg-foot .hint { margin-right: auto; font-size: 12.5px; color: var(--muted); }
   [hidden] { display: none !important; }
@@ -173,8 +175,10 @@
 <dialog id="approveDlg" aria-labelledby="dlgTitle">
   <form method="dialog" id="approveForm">
     <h3 id="dlgTitle">Approve and add to the knowledge base</h3>
-    <p class="desc" id="dlgQuestion"></p>
-    <textarea id="dlgAnswer" maxlength="2000" aria-label="Approved answer" required></textarea>
+    <label for="dlgQuestion">Question (as it will appear in the knowledge base)</label>
+    <input id="dlgQuestion" maxlength="512" required>
+    <label for="dlgAnswer">Answer</label>
+    <textarea id="dlgAnswer" maxlength="2000" required></textarea>
     <div class="dlg-foot">
       <span class="hint" id="dlgHint">Prefilled with the AI-suggested answer. Edit before approving.</span>
       <button type="button" class="btn" id="dlgCancel">Cancel</button>
@@ -326,7 +330,7 @@
   let approving = null;
   function openApprove(row) {
     approving = row;
-    $("dlgQuestion").textContent = row.normalized_question;
+    $("dlgQuestion").value = row.normalized_question;
     $("dlgAnswer").value = row.recurring && row.approved_answer ? row.approved_answer : (row.ai_suggested_answer || "");
     $("dlgHint").textContent = row.recurring
       ? "Recurring gap: prefilled with the previously approved answer — the knowledge base still missed it, so improve it."
@@ -338,12 +342,13 @@
   $("approveForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const answer = $("dlgAnswer").value.trim();
-    if (!answer || !approving) return;
+    const question = $("dlgQuestion").value.trim();
+    if (!answer || !question || !approving) return;
     const id = approving.id;
     $("dlgOk").disabled = true; $("dlgHint").textContent = "Adding to the knowledge base…";
     try {
       const r = await api(`/api/review/queue/${id}/approve`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved_answer: answer }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved_answer: answer, normalized_question: question }),
       });
       const text = r.vectorized
         ? `Approved · ${r.inserted} chunk(s) added and searchable · a retrieval eval run was queued`

@@ -194,3 +194,33 @@ async def test_eval_runs_ascending(env):
 
     assert [r["id"] for r in body] == [first, second]
     assert body[1]["metrics"]["recall_at_5"] == 0.9 and body[0]["triggered_by"] == "手动"
+
+
+async def test_approve_with_edited_question_uses_and_stores_it(env):
+    """Spec 4: the reviewer may rewrite the question (e.g. an identifier the normalizer missed)."""
+    knowledge, _ = _wire(env)
+    rid = await _row(env.session_factory)
+
+    response = env.client.post(
+        f"/api/review/queue/{rid}/approve",
+        json={"approved_answer": "Two years.", "normalized_question": "  How long is the X200 warranty?  "},
+    )
+
+    assert response.status_code == 200
+    assert knowledge.texts == [("# Flywheel answers\n\n## How long is the X200 warranty?\n\nTwo years.\n", "faq", False)]
+    async with env.session_factory() as session:
+        row = (await session.execute(select(ReviewQueue).where(ReviewQueue.id == rid))).scalar_one()
+    assert (row.review_status, row.normalized_question) == ("通过", "How long is the X200 warranty?")
+
+
+async def test_approve_rejects_blank_or_overlong_question(env):
+    knowledge, _ = _wire(env)
+    rid = await _row(env.session_factory)
+    for question in ("   ", "q" * 513):
+        response = env.client.post(
+            f"/api/review/queue/{rid}/approve", json={"approved_answer": "x", "normalized_question": question}
+        )
+        assert response.status_code == 422
+    assert knowledge.texts == []
+    assert await _status(env.session_factory, rid) == ("待审", None)
+

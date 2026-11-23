@@ -124,3 +124,11 @@ async def test_eval_runs_round_trip(session_factory):
     assert runs[1]["metrics"] == {"recall_at_5": 0.9} and "created_at" in runs[1]
     async with session_factory() as session:
         assert (await session.execute(select(ReviewQueue))).first() is None
+
+
+async def test_set_status_can_rewrite_the_question(session_factory):
+    repo = ReviewRepository(session_factory)
+    rid = await repo.apply_match(await add_pool(session_factory, "a"), new_gap("old wording"))
+    assert await repo.set_status(rid, "待审", "通过", "Answer.", normalized_question="new wording") is True
+    row = await review_row(session_factory, rid)
+    assert (row.review_status, row.normalized_question) == ("通过", "new wording")

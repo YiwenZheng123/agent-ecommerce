@@ -124,14 +124,25 @@ class ReviewRepository:
             )
             return {**_queue_dict(row), "originals": [_original_dict(o) for o in originals.scalars()]}
 
-    async def set_status(self, review_id: int, expect: str, new: str, approved_answer: str | None) -> bool:
+    async def set_status(
+        self,
+        review_id: int,
+        expect: str,
+        new: str,
+        approved_answer: str | None,
+        *,
+        normalized_question: str | None = None,
+    ) -> bool:
         """Conditional update: False when the row is missing or no longer in `expect` (double click, stale page).
 
-        `approved_answer=None` leaves the stored answer as it is (a rejected recurrence keeps its last approval).
+        `approved_answer=None` leaves the stored answer as it is (a rejected recurrence keeps its last approval);
+        `normalized_question` (the reviewer's rewrite) replaces the question in the same update.
         """
         values: dict[str, Any] = {"review_status": new}
         if approved_answer is not None:
             values["approved_answer"] = approved_answer
+        if normalized_question is not None:
+            values["normalized_question"] = normalized_question
         async with self._session_factory() as session, session.begin():
             result = await session.execute(
                 update(ReviewQueue)

@@ -59,13 +59,16 @@ async def approve(
         raise HTTPException(404, NOT_FOUND_DETAIL)
     if row["review_status"] != PENDING:  # checked before any write: a double click must not ingest twice
         raise HTTPException(409, NOT_PENDING_DETAIL)
-    text = faq_text(row["normalized_question"], request.approved_answer)
+    question = request.normalized_question or row["normalized_question"]
+    text = faq_text(question, request.approved_answer)
     with _errors():
         # Vectorize separately: once the rows are saved, a Milvus outage is a note, not an error.
         ingest = await service.add_manual(text, "faq", vectorize=False)
     with _errors():  # MySQL errors still map to 503
         result, note = await vectorize_after(service)
-    if not await repo.set_status(review_id, PENDING, APPROVED, request.approved_answer):
+    if not await repo.set_status(
+        review_id, PENDING, APPROVED, request.approved_answer, normalized_question=request.normalized_question
+    ):
         raise HTTPException(409, NOT_PENDING_DETAIL)
     vectorized = result is not None and note is None
     logger.info("review approved id=%s inserted=%s vectorized=%s", review_id, ingest.inserted, vectorized)
