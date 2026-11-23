@@ -211,7 +211,10 @@ try {
     $r5 = Invoke-Turn $gapQuestion $null
     Say "new conversation: $($r5.ConversationId) (first was $($r1.ConversationId))"
     Say "bot: $(Cut $r5.Answer 300)"
-    Check "5 reply contains the approved fact ($fact)" ($r5.Answer -match "$([regex]::Escape($fact))" -and $r5.Errors.Count -eq 0 -and $r5.ConversationId -ne $r1.ConversationId)
+    # Whitespace-tolerant (the streamed text may carry U+00A0 / U+202F) and word-bounded fact match.
+    $answer5 = [regex]::Replace($r5.Answer, "[\u00a0\u202f\s]+", " ")
+    $factPattern = "(?<![\w.])" + ([regex]::Escape(([regex]::Replace($fact, "[\u00a0\u202f\s]+", " ")))).Replace("\ ", "\s+") + "(?![\w.])"
+    Check "5 reply contains the approved fact ($fact)" ($answer5 -match $factPattern -and $r5.Errors.Count -eq 0 -and $r5.ConversationId -ne $r1.ConversationId)
     Say ""
 
     # 6 ---------------------------------------------------------------------------------------------------------
