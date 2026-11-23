@@ -14,6 +14,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.api.deps import (
     get_embedder,
+    get_eval_scheduler,
     get_engine,
     get_flywheel,
     get_registry,
@@ -94,6 +95,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await get_summarizer().shutdown()
     if get_flywheel.cache_info().currsize:
         await get_flywheel().shutdown()
+    if get_eval_scheduler.cache_info().currsize:
+        await get_eval_scheduler().shutdown()
     if check is not None and not check.done():
         check.cancel()
     if get_engine.cache_info().currsize:

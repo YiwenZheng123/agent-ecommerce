@@ -1,12 +1,13 @@
 """Human review of the flywheel's review_queue (spec 4): list, detail, approve (into the KB), reject."""
 
 import logging
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from app.api.deps import get_eval_scheduler, get_knowledge_service, get_review_repository
 from app.api.routes.kb import _errors, vectorize_after
+from app.flywheel.eval_scheduler import EvalScheduler
 from app.knowledge.service import KnowledgeService
 from app.repositories.review import APPROVED, PENDING, REJECTED, ReviewRepository
 from app.schemas.review import ApproveRequest
@@ -22,15 +23,14 @@ Repo = Annotated[ReviewRepository, Depends(get_review_repository)]
 ReviewId = Annotated[int, Path(ge=1)]
 
 
-class EvalScheduler(Protocol):
-    """Task 12's scheduler; approval asks it for a retrieval-segment run once new chunks are searchable."""
-
-    def request_retrieval_run(self) -> None: ...
-
-
 def faq_text(question: str, answer: str) -> str:
     """The ch03 manual FAQ entry for an approved answer."""
     return f"# Flywheel answers\n\n## {question}\n\n{answer}\n"
+
+
+@router.get("/eval-runs")
+async def eval_runs(repo: Repo) -> list[dict]:
+    return await repo.eval_runs()
 
 
 @router.get("/queue")

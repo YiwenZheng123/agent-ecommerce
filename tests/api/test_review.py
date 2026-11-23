@@ -181,3 +181,16 @@ async def test_reject_then_approve_conflicts(env):
     assert knowledge.texts == [] and scheduler.calls == 0
     assert await _status(env.session_factory, rid) == ("驳回", None)
     assert env.client.post("/api/review/queue/9999/reject").status_code == 404
+
+
+async def test_eval_runs_ascending(env):
+    from app.repositories.review import ReviewRepository
+
+    repo = ReviewRepository(env.session_factory)
+    first = await repo.add_eval_run(10, {"recall_at_5": 0.8, "retrieval_only": True})
+    second = await repo.add_eval_run(10, {"recall_at_5": 0.9, "retrieval_only": False})
+
+    body = env.client.get("/api/review/eval-runs").json()
+
+    assert [r["id"] for r in body] == [first, second]
+    assert body[1]["metrics"]["recall_at_5"] == 0.9 and body[0]["triggered_by"] == "手动"

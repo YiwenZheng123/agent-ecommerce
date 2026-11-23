@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -12,6 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.llm import get_chat_model
 from app.db.engine import create_engine_from_url, make_session_factory
 from app.flywheel.candidates import CandidateFinder
+from app.flywheel.eval_scheduler import EvalScheduler
 from app.flywheel.normalizer import build_normalizer
 from app.flywheel.service import Flywheel
 from app.graph.agent import build_agent_graph
@@ -205,16 +207,15 @@ def agent_token_budget(settings: Settings) -> int:
     return settings.agent_token_budget or settings.max_agent_steps * settings.model_context_window
 
 
-def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
-    """Wire the ch05 workflow graph from settings and the process-wide singletons (loads no model eagerly)."""
+def build_knowledge_agent() -> CompiledStateGraph:
+    """The ch05 agent subgraph (self-check -> agent_llm -> tools) from settings and the process-wide singletons.
+
+    Shared by the graph runner and the eval pipeline, so the eval exercises the same construction as the API."""
     settings = get_settings()
-    session_factory = get_session_factory()
-    registry = get_registry()
-    messages = MessageRepository(session_factory)
-    agent = build_agent_graph(
+    return build_agent_graph(
         get_chat_model(settings, stream_usage=True),
-        registry,
-        session_factory,
+        get_registry(),
+        get_session_factory(),
         shop_name=settings.shop_name,
         agent_name=settings.agent_name,
         max_results=settings.tool_max_results,
@@ -229,6 +230,15 @@ def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
             timeout=settings.kb_self_check_timeout_seconds,
         ),
     )
+
+
+def build_graph_runner(checkpointer: BaseCheckpointSaver) -> GraphRunner:
+    """Wire the ch05 workflow graph from settings and the process-wide singletons (loads no model eagerly)."""
+    settings = get_settings()
+    session_factory = get_session_factory()
+    registry = get_registry()
+    messages = MessageRepository(session_factory)
+    agent = build_knowledge_agent()
     deps = GraphDeps(
         resolver=build_resolver(
             get_chat_model(settings, temperature=0),
@@ -363,9 +373,19 @@ def get_review_repository(
     return ReviewRepository(session_factory)
 
 
-def get_eval_scheduler() -> None:
-    """The retrieval-eval scheduler (Task 12 returns the real one); None until then, so approval skips the run."""
-    return None
+async def run_retrieval_eval() -> None:
+    """One retrieval-segment run over the live pipeline, written to eval_runs (the scheduler's job)."""
+    from evals.run_eval_pipeline import build_retrieval_deps, run_pipeline  # lazy: evals sits beside app
+
+    outcome = await run_pipeline(await build_retrieval_deps(), retrieval_only=True)
+    run_id = await ReviewRepository(get_session_factory()).add_eval_run(outcome.dataset_size, outcome.metrics)
+    logger.info("eval run id=%s retrieval_only recall5=%s", run_id, outcome.metrics["recall_at_5"])
+
+
+@lru_cache
+def get_eval_scheduler() -> EvalScheduler:
+    """One per process: its single-flight state is what coalesces back-to-back approvals."""
+    return EvalScheduler(run_retrieval_eval)
 
 
 @lru_cache

@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-flywheel flywheel-backfill eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -33,6 +33,8 @@ help:
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
 	@echo make eval-flywheel - run the flywheel normalize+dedup prompt eval and write evals/reports/flywheel-*.md (costs API calls)
+	@echo make eval-run      - run the full eval pipeline over the live knowledge segment (retrieval + generation) and write an eval_runs row (needs MySQL, Milvus, GPU; costs API calls; add ARGS=--retrieval-only for the cheap run)
+	@echo make eval-trend    - print the eval_runs history with up/down marks against the previous run of the same kind (needs MySQL)
 	@echo make flywheel-backfill - normalize + dedup every unmatched low-confidence question into review_queue (needs MySQL, GPU; costs API calls)
 	@echo make eval-intent  - run the intent-classification eval and write evals/reports/intent-*.md (costs API calls)
 	@echo make eval-resolve - run the coreference-resolution eval and write evals/reports/resolve-*.md (costs API calls)
@@ -101,6 +103,12 @@ eval-kb-dedup:
 
 eval-flywheel:
 	uv run python -m evals.run_flywheel_eval
+
+eval-run:
+	uv run python -m evals.run_eval_pipeline $(ARGS)
+
+eval-trend:
+	uv run python -m evals.eval_trend
 
 flywheel-backfill:
 	uv run python -m app.flywheel.cli backfill
