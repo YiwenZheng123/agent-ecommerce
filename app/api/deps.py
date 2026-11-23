@@ -336,6 +336,11 @@ async def resolve_pending_selection(
     return conversation_id
 
 
+def get_flywheel() -> None:
+    """Placeholder until the flywheel exists (ch09 Task 10); the feedback route skips scheduling while None."""
+    return None
+
+
 @lru_cache
 def get_extract_service() -> ExtractService:
     settings = get_settings()

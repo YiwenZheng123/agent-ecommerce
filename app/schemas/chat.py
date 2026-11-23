@@ -38,6 +38,17 @@ class TicketRequest(BaseModel):
     user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 
 
+class FeedbackRequest(BaseModel):
+    user_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    message_id: Annotated[int, Field(ge=1)]
+    rating: Literal["up", "down"]
+
+
+class FeedbackResponse(BaseModel):
+    pooled: bool
+    pool_id: int | None
+
+
 class TicketResponse(BaseModel):
     ticket_no: str
     ticket_type: str

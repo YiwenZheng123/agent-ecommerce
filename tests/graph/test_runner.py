@@ -15,7 +15,7 @@ from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import IntentDecision, build_classifier
 from app.graph.resolve import build_resolver
-from app.graph.runner import GraphRunner, Options, TurnDone
+from app.graph.runner import GraphRunner, Options, TurnDone, thread_config
 from app.knowledge.citations import Citation
 from app.knowledge.query import build_rewriter
 from app.prompts.scripts import COMPLAINT_REPLY, chitchat_reply
@@ -382,3 +382,27 @@ async def test_stream_turn_yields_turn_done_with_message_id(seeded_session_facto
     assert rows[-1].role == "assistant"
     assert done[0].message_id == rows[-1].id
     assert done[0].pool_ids == []
+
+
+async def test_snapshot_for_message_finds_turn(seeded_session_factory, saver):
+    runner, _ = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("chitchat"))
+    cid = await new_conversation(seeded_session_factory)
+    first = [e for e in await run(runner, cid, "Hello there") if isinstance(e, TurnDone)][0]
+    await run(runner, cid, "Hello again")
+    # Stamp the first turn's final checkpoint with a recognisable snapshot via its own history entry.
+    history = [s async for s in runner._graph.aget_state_history(thread_config(cid))]
+    marked = next(s for s in history if s.values.get("turn_message_id") == first.message_id)
+    await runner._graph.aupdate_state(marked.config, {"retrieval_snapshot": {"items": ["first-turn"]}})
+
+    assert await runner.snapshot_for_message(cid, first.message_id) == {"items": ["first-turn"]}
+    assert await runner.snapshot_for_message(cid, 987654) is None
+
+
+async def test_snapshot_for_message_swallows_errors(seeded_session_factory, saver):
+    runner, _ = await make_runner(seeded_session_factory, saver)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("checkpoint store down")
+
+    runner._graph.aget_state_history = boom
+    assert await runner.snapshot_for_message(1, 1) is None

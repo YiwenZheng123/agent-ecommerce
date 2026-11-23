@@ -70,6 +70,12 @@ class FakeGraphRunner:
     resume_events: list[GraphEvent] = field(default_factory=list)
     resume_fail: Exception | None = None
     resume_calls: list[tuple[int, str | None, str]] = field(default_factory=list)
+    snapshot: dict | None = None  # what snapshot_for_message reports (the turn's retrieval snapshot)
+    snapshot_calls: list[tuple[int, int]] = field(default_factory=list)
+
+    async def snapshot_for_message(self, conversation_id: int, message_id: int) -> dict | None:
+        self.snapshot_calls.append((conversation_id, message_id))
+        return self.snapshot
 
     async def stream_turn(self, conversation_id: int, message: str, *, user_id: str) -> AsyncIterator[GraphEvent]:
         self.calls.append((conversation_id, message, user_id))

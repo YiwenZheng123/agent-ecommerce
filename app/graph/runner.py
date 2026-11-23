@@ -197,6 +197,17 @@ class GraphRunner:
         values = (await self._graph.aget_state(thread_config(conversation_id))).values
         yield TurnDone(values.get("turn_message_id"), list(values.get("turn_pool_ids") or []))
 
+    async def snapshot_for_message(self, conversation_id: int, message_id: int) -> dict | None:
+        """Best effort: the retrieval snapshot of the turn whose final assistant message has this DB id, found in
+        the checkpoint history (newest first; log_turn stamps `turn_message_id`). None if absent or on any error."""
+        try:
+            async for state in self._graph.aget_state_history(thread_config(conversation_id)):
+                if state.values.get("turn_message_id") == message_id:
+                    return state.values.get("retrieval_snapshot")
+        except Exception as exc:
+            logger.warning("Checkpoint history lookup failed with %s", type(exc).__name__)
+        return None
+
     async def create_ticket(self, conversation_id: int, user_id: str) -> TicketOutcome:
         """Create the ticket the last turn offered; the offer is consumed on success (spec 8.4)."""
         async with self._lock(conversation_id):

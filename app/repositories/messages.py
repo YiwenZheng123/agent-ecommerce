@@ -133,6 +133,44 @@ class MessageRepository:
             await session.commit()
             return question.id
 
+    async def find_turn_question(self, conversation_id: int, assistant_message_id: int) -> str | None:
+        """Content of the closest user message before this assistant message (the question it answered)."""
+        async with self._session_factory() as session:
+            stmt = (
+                select(Message.content)
+                .where(
+                    Message.conversation_id == conversation_id,
+                    Message.role == "user",
+                    Message.id < assistant_message_id,
+                )
+                .order_by(Message.id.desc())
+                .limit(1)
+            )
+            return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def is_assistant_message(self, conversation_id: int, message_id: int) -> bool:
+        """True if the message exists in this conversation with role "assistant"."""
+        async with self._session_factory() as session:
+            stmt = select(Message.id).where(
+                Message.id == message_id, Message.conversation_id == conversation_id, Message.role == "assistant"
+            )
+            return (await session.execute(stmt)).first() is not None
+
+    async def find_feedback_row(self, conversation_id: int, message_id: int) -> int | None:
+        """Id of the pool row an earlier thumbs-down on this message wrote, if any."""
+        async with self._session_factory() as session:
+            stmt = (
+                select(LowConfidenceQuestion.id)
+                .where(
+                    LowConfidenceQuestion.conversation_id == conversation_id,
+                    LowConfidenceQuestion.source == "user_feedback",
+                    LowConfidenceQuestion.reason == f"message_id={message_id}",
+                )
+                .order_by(LowConfidenceQuestion.id)
+                .limit(1)
+            )
+            return (await session.execute(stmt)).scalar_one_or_none()
+
     async def load_range(self, conversation_id: int, after_id: int, upto_id: int) -> list[tuple[int, str, str]]:
         """Transcript rows with after_id < id <= upto_id as (id, role, content)."""
         async with self._session_factory() as session:
