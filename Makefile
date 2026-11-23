@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test eval-flywheel eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -32,6 +32,7 @@ help:
 	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
 	@echo make eval-rewrite  - run the query-rewrite prompt eval (costs API calls)
+	@echo make eval-flywheel - run the flywheel normalize+dedup prompt eval and write evals/reports/flywheel-*.md (costs API calls)
 	@echo make eval-intent  - run the intent-classification eval and write evals/reports/intent-*.md (costs API calls)
 	@echo make eval-resolve - run the coreference-resolution eval and write evals/reports/resolve-*.md (costs API calls)
 	@echo make eval-summary - run the summary-prompt eval and write evals/reports/summary-*.md (costs API calls)
@@ -96,6 +97,9 @@ eval-rag-cases:
 
 eval-kb-dedup:
 	uv run python -m evals.run_kb_dedup_probe
+
+eval-flywheel:
+	uv run python -m evals.run_flywheel_eval
 
 eval-rewrite:
 	uv run python -m evals.run_rewrite_eval
