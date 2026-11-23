@@ -181,3 +181,31 @@ async def test_schedule_runs_in_background_and_shutdown_cancels(session_factory)
     assert await matched(session_factory, pid) is None
     async with session_factory() as session:
         assert (await session.execute(select(func.count()).select_from(ReviewQueue))).scalar_one() == 0
+
+
+async def test_schedule_runs_outside_the_callers_langchain_and_otel_context(session_factory):
+    """The background run must not attach to the turn's trace: no inherited LangChain config (its Langfuse
+    callback) and no current OTel span, or the flywheel's tokens are counted under the turn's intent."""
+    from langchain_core.runnables.config import var_child_runnable_config
+    from opentelemetry import trace
+    from opentelemetry.trace import NonRecordingSpan, SpanContext
+
+    seen: dict = {}
+
+    async def spy(text, candidates):
+        seen["config"] = var_child_runnable_config.get()
+        seen["span"] = trace.get_current_span().get_span_context().is_valid
+        return NormalizeResult(normalized_question=FEE, suggested_answer="x")
+
+    flywheel, _ = make_flywheel(session_factory, spy)
+    pid = await add_pool(session_factory)
+    token = var_child_runnable_config.set({"callbacks": ["turn-handler"]})
+    try:
+        turn_span = NonRecordingSpan(SpanContext(trace_id=1, span_id=1, is_remote=False))
+        with trace.use_span(turn_span):
+            assert trace.get_current_span().get_span_context().is_valid  # the caller is inside the turn's span
+            flywheel.schedule([pid])
+    finally:
+        var_child_runnable_config.reset(token)
+    await asyncio.gather(*list(flywheel._tasks))
+    assert seen == {"config": None, "span": False}

@@ -1,6 +1,7 @@
 """Flywheel: pooled low-confidence questions -> deduplicated review_queue gaps, in the background (spec 4)."""
 
 import asyncio
+import contextvars
 import logging
 from collections.abc import Iterable
 
@@ -45,9 +46,13 @@ class Flywheel:
             return review_id
 
     def schedule(self, pool_ids: Iterable[int]) -> None:
-        """Process each id in a background task; never blocks the caller's turn."""
+        """Process each id in a background task; never blocks the caller's turn.
+
+        Each task runs in an empty context: the caller's would carry LangGraph's `var_child_runnable_config` (the
+        turn's Langfuse callback) and the turn's current OTel span, attaching the normalizer call to the turn's trace.
+        """
         for pool_id in pool_ids:
-            task = asyncio.create_task(self._run(pool_id))
+            task = asyncio.create_task(self._run(pool_id), context=contextvars.Context())
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 
