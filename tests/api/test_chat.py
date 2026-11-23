@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.api import deps
 from app.api.deps import get_conversation_repository
-from app.graph.runner import OrderPicker, Options, Paused
+from app.graph.runner import OrderPicker, Options, Paused, TurnDone
 from app.knowledge.citations import Citation
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 from tests.api.conftest import parse_sse
@@ -34,6 +34,17 @@ def test_new_conversation_frames(env):
         (None, {"delta": "lo"}),
         ("done", {"conversation_id": 1, "paused": False}),
     ]
+
+
+def test_chat_done_carries_message_id(make_env):
+    env = make_env(events=[TextDelta("Hi"), TurnDone(42, [7])])
+    events = parse_sse(_post(env.client).text)
+    assert events[-1] == ("done", {"conversation_id": 1, "paused": False, "message_id": 42})
+
+
+def test_chat_done_omits_message_id_when_none(make_env):
+    env = make_env(events=[TextDelta("Hi"), TurnDone(None, [])])
+    assert parse_sse(_post(env.client).text)[-1] == ("done", {"conversation_id": 1, "paused": False})
 
 
 def test_request_fields_reach_runner(env):
@@ -289,7 +300,7 @@ def test_resume_after_new_message_is_409(real_env):
     assert [e for e, _ in first] == ["conversation", "order_picker", "done"]
     assert first[-1][1] == {"conversation_id": 1, "paused": True}
     second = parse_sse(_post(real_env.client, message="hi", conversation_id=1).text)
-    assert second[-1] == ("done", {"conversation_id": 1, "paused": False})
+    assert second[-1] == ("done", {"conversation_id": 1, "paused": False, "message_id": 2})
     response = _resume(real_env.client, order_id="1003")
     assert response.status_code == 409
     assert response.json()["detail"] == NO_PENDING
@@ -309,7 +320,7 @@ def test_resume_real_runner_completes_turn(real_env):
     response = _resume(real_env.client, order_id="1003")
     events = parse_sse(response.text)
     assert events[0] == ("conversation", {"conversation_id": 1})
-    assert events[-1] == ("done", {"conversation_id": 1, "paused": False})
+    assert events[-1] == ("done", {"conversation_id": 1, "paused": False, "message_id": 2})
     assert any(e is None for e, _ in events[1:-1])  # at least one message delta
     assert asyncio.run(real_env.runner.pending_picker(1)) is None
 

@@ -15,7 +15,7 @@ from app.graph.agent import build_agent_graph
 from app.graph.builder import GraphDeps, build_graph
 from app.graph.intent import IntentDecision, build_classifier
 from app.graph.resolve import build_resolver
-from app.graph.runner import GraphRunner, Options
+from app.graph.runner import GraphRunner, Options, TurnDone
 from app.knowledge.citations import Citation
 from app.knowledge.query import build_rewriter
 from app.prompts.scripts import COMPLAINT_REPLY, chitchat_reply
@@ -182,7 +182,7 @@ async def test_per_turn_fields_reset(seeded_session_factory, saver):
     cid = await new_conversation(seeded_session_factory)
     first = await run(runner, cid, "This is terrible")
     assert joined(first) == COMPLAINT_REPLY
-    assert first[-1] == Options(["human", "ticket"])
+    assert first[-2] == Options(["human", "ticket"])
     second = await run(runner, cid, "hello")
     assert not any(isinstance(e, Options) for e in second)
     state = await state_of(runner, cid)
@@ -285,6 +285,7 @@ async def test_events_are_typed(seeded_session_factory, saver):
         ToolStatus("c1", "query_order", "running", None),
         ToolStatus("c1", "query_order", "done", True),
         TextDelta("Shipped."),
+        TurnDone(2, []),
     ]
 
 
@@ -302,9 +303,9 @@ async def test_citations_are_citation_objects(seeded_session_factory, saver):
     )
     cid = await new_conversation(seeded_session_factory)
     events = await run(runner, cid, "What is your return policy?")
-    assert isinstance(events[-1], Citations)
-    assert events[-1].items and all(isinstance(c, Citation) for c in events[-1].items)
-    assert events[-1].items[0].n == 1
+    assert isinstance(events[-2], Citations)
+    assert events[-2].items and all(isinstance(c, Citation) for c in events[-2].items)
+    assert events[-2].items[0].n == 1
 
 
 class JsonModeScriptedModel(ScriptedChatModel):
@@ -350,7 +351,7 @@ async def test_runner_never_streams_internal_llm_tokens(seeded_session_factory, 
 async def test_chitchat_turn_streams_scripted_reply(seeded_session_factory, saver):
     runner, model = await make_runner(seeded_session_factory, saver, classifier=RecordingClassifier("chitchat"))
     cid = await new_conversation(seeded_session_factory)
-    assert await run(runner, cid, "hi") == [TextDelta(chitchat_reply(SHOP, AGENT))]
+    assert await run(runner, cid, "hi") == [TextDelta(chitchat_reply(SHOP, AGENT)), TurnDone(2, [])]
     assert model.seen_inputs == []
     async with seeded_session_factory() as session:
         assert (await session.execute(select(func.count()).select_from(Message))).scalar_one() == 2
@@ -368,3 +369,16 @@ async def test_user_id_drives_order_ownership(seeded_session_factory, saver, use
     assert not [role for role, _ in await message_rows(seeded_session_factory) if role == "tool"]
     tool_msg = next(m for m in model.seen_inputs[1] if isinstance(m, ToolMessage))
     assert json.loads(tool_msg.content)["found"] is found
+
+
+async def test_stream_turn_yields_turn_done_with_message_id(seeded_session_factory, saver):
+    runner, _ = await make_runner(seeded_session_factory, saver)
+    cid = await new_conversation(seeded_session_factory)
+    events = await run(runner, cid, "Where is my order?")
+    done = [e for e in events if isinstance(e, TurnDone)]
+    assert len(done) == 1 and events[-1] is done[0]
+    async with seeded_session_factory() as session:
+        rows = (await session.execute(select(Message).order_by(Message.id))).scalars().all()
+    assert rows[-1].role == "assistant"
+    assert done[0].message_id == rows[-1].id
+    assert done[0].pool_ids == []

@@ -46,6 +46,14 @@ class OrderPicker:
 
 
 @dataclass(frozen=True)
+class TurnDone:
+    """End-of-stream marker of a finished turn: DB id of its last assistant message (None if none) and pooled ids."""
+
+    message_id: int | None
+    pool_ids: list[int]
+
+
+@dataclass(frozen=True)
 class Paused:
     """End-of-stream marker: the turn waits for an order selection via resume_turn."""
 
@@ -69,7 +77,7 @@ class TicketOutcome:
     error: str | None = None
 
 
-GraphEvent = TextDelta | ToolStatus | Citations | Options | OrderPicker | Paused
+GraphEvent = TextDelta | ToolStatus | Citations | Options | OrderPicker | Paused | TurnDone
 
 PICK_ORDER = "pick_order"
 
@@ -185,6 +193,9 @@ class GraphRunner:
         if picker is not None:
             yield OrderPicker(list(picker["orders"]), bool(picker["allow_policy_only"]), picker["reason"])
             yield Paused()
+            return
+        values = (await self._graph.aget_state(thread_config(conversation_id))).values
+        yield TurnDone(values.get("turn_message_id"), list(values.get("turn_pool_ids") or []))
 
     async def create_ticket(self, conversation_id: int, user_id: str) -> TicketOutcome:
         """Create the ticket the last turn offered; the offer is consumed on success (spec 8.4)."""

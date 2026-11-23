@@ -202,6 +202,13 @@ def make_log_turn(messages: MessageRepository) -> Node:
         stamped = [
             m.model_copy(update={"id": str(ids[i])}) if i in ids else m for i, m in enumerate(state["turn_messages"])
         ]
-        return {"messages": stamped, "trace": trace}
+        # The last persisted assistant message is the one a thumbs-down names.
+        assistant_ids = [i for i in ids if isinstance(state["turn_messages"][i], AIMessage)]
+        return {
+            "messages": stamped,
+            "trace": trace,
+            "turn_message_id": ids[max(assistant_ids)] if assistant_ids else None,
+            "turn_pool_ids": list(turn_ids.pool),
+        }
 
     return log_turn

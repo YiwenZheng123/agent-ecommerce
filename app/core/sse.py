@@ -48,9 +48,13 @@ def order_picker_event(picker: OrderPicker) -> ServerSentEvent:
     )
 
 
-def done_event(conversation_id: int, paused: bool = False) -> ServerSentEvent:
-    """`paused` tells the client the turn stopped at the order picker rather than finished."""
-    return ServerSentEvent(event="done", data={"conversation_id": conversation_id, "paused": paused})
+def done_event(conversation_id: int, paused: bool = False, message_id: int | None = None) -> ServerSentEvent:
+    """`paused` tells the client the turn stopped at the order picker rather than finished; `message_id` names
+    the turn's last assistant message (for feedback) and is left out when there is none."""
+    data: dict = {"conversation_id": conversation_id, "paused": paused}
+    if message_id is not None:
+        data["message_id"] = message_id
+    return ServerSentEvent(event="done", data=data)
 
 
 def error_event(message: str) -> ServerSentEvent:

@@ -74,6 +74,8 @@ class TurnState(TypedDict):
     retrieval_snapshot: dict | None
     evidence_confidence: float | None
     self_check_refused: dict | None
+    turn_message_id: int | None
+    turn_pool_ids: list[int]
 
 
 def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
@@ -113,6 +115,8 @@ def turn_input(conversation_id: int, user_id: str, user_message: str) -> dict:
         "retrieval_snapshot": None,
         "evidence_confidence": None,
         "self_check_refused": None,
+        "turn_message_id": None,
+        "turn_pool_ids": [],
     }
 
 

@@ -24,7 +24,7 @@ from app.core.sse import (
     order_picker_event,
     tool_event,
 )
-from app.graph.runner import GraphEvent, GraphRunner, NoPendingSelection, Options, OrderNotOffered, OrderPicker, Paused
+from app.graph.runner import GraphEvent, GraphRunner, NoPendingSelection, Options, OrderNotOffered, OrderPicker, Paused, TurnDone
 from app.schemas.chat import ChatRequest, ResumeRequest
 from app.services.chat_service import Citations, TextDelta, ToolStatus
 
@@ -39,6 +39,7 @@ async def _frames(conversation_id: int, events: AsyncIterator[GraphEvent]) -> As
     """The SSE contract shared by /chat/stream and /chat/resume: conversation, events, then done or error."""
     yield conversation_event(conversation_id)
     paused = False
+    message_id: int | None = None
     try:
         # aclosing: a disconnected client closes the runner stream, which stops the run and frees the lock.
         async with aclosing(events):
@@ -55,6 +56,8 @@ async def _frames(conversation_id: int, events: AsyncIterator[GraphEvent]) -> As
                     yield order_picker_event(event)
                 elif isinstance(event, Paused):
                     paused = True
+                elif isinstance(event, TurnDone):
+                    message_id = event.message_id
     except NoPendingSelection:  # lost a race with another turn after the pre-check
         yield error_event(NO_PENDING_SELECTION_DETAIL)
         return
@@ -65,7 +68,7 @@ async def _frames(conversation_id: int, events: AsyncIterator[GraphEvent]) -> As
         logger.exception("Chat stream failed for conversation %s", conversation_id)
         yield error_event(UPSTREAM_ERROR_MESSAGE)
         return
-    yield done_event(conversation_id, paused)
+    yield done_event(conversation_id, paused, message_id)
 
 
 @router.post("/chat/stream", response_class=EventSourceResponse, dependencies=[Depends(check_user_input_length)])

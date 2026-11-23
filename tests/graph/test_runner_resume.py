@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 
 from app.db.models import Message
 from app.graph.orders import picker_orders
-from app.graph.runner import NoPendingSelection, OrderNotOffered, OrderPicker, Options, Paused
+from app.graph.runner import NoPendingSelection, OrderNotOffered, OrderPicker, Options, Paused, TurnDone
 from app.prompts.scripts import chitchat_reply
 from app.services.chat_service import TextDelta
 from tests.graph.helpers import kinds
@@ -108,7 +108,7 @@ async def test_new_message_abandons_pending_picker(seeded_session_factory, saver
     cid = await new_conversation(seeded_session_factory)
     await turn(runner, cid, NO_ORDER)
     events = await turn(runner, cid, "hi")
-    assert events == [TextDelta(chitchat_reply(SHOP, AGENT))]
+    assert events == [TextDelta(chitchat_reply(SHOP, AGENT)), TurnDone(2, [])]
     assert await snapshot_next(runner, cid) == ()
     assert await runner.pending_picker(cid) is None
     state = await state_of(runner, cid)
@@ -168,7 +168,7 @@ async def test_cancelled_resume_is_an_unfinished_turn(seeded_session_factory, sa
     assert await message_count(seeded_session_factory) == 0
     # The lock was released (this would hang otherwise) and the next message starts a fresh turn.
     events = await asyncio.wait_for(turn(runner, cid, "hi"), timeout=5)
-    assert events == [TextDelta(chitchat_reply(SHOP, AGENT))]
+    assert events == [TextDelta(chitchat_reply(SHOP, AGENT)), TurnDone(2, [])]
     assert kinds((await state_of(runner, cid))["messages"]) == [
         (HumanMessage, "hi"),
         (AIMessage, chitchat_reply(SHOP, AGENT)),
