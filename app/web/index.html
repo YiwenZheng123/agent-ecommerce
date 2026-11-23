@@ -219,7 +219,7 @@
   }
   .cite-pop .err { color: var(--danger); }
 
-  /* Satisfaction feedback under each answer (front-end only) */
+  /* Satisfaction feedback under each answer (sent to the backend; 👎 feeds the review queue) */
   .agent .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .fb { display: inline-flex; align-items: center; gap: 4px; }
   .fb button {
@@ -235,6 +235,8 @@
   .fb button:disabled { cursor: default; }
   .fb button:disabled:not(.on) { opacity: .35; }
   .fb .done { color: var(--ok); font-size: 11.5px; }
+  .fb .sending { color: var(--muted); font-size: 11.5px; }
+  .fb .failed { color: var(--danger); font-size: 11.5px; }
 
   /* Workflow options under an answer: Talk to a human / Create a ticket */
   .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -389,6 +391,7 @@
           if (m && m.optState && m.optState.ticket === "busy") delete m.optState.ticket;
           if (m && m.optState && m.optState.refund === "busy") delete m.optState.refund;
           if (m && m.picker && m.picker.state === "busy") m.picker.state = "expired";
+          if (m && m.fbState === "busy") { m.fbState = "failed"; delete m.fbPending; }
         }
       }
       return saved;
@@ -511,16 +514,38 @@
     msg.citations.forEach((c) => { map[String(c.n)] = c; });
     return map;
   }
-  // 👍 / 👎 under a finished answer: one click lights the choice, shows a note and locks.
-  // Front-end only for now: the choice lives on the message in localStorage, nothing is sent.
+  // 👍 / 👎 under a finished answer, sent to POST /api/conversations/{id}/feedback (ch09).
+  // Needs the server message id (from the `done` event or the transcript); answers without one show no buttons.
+  // msg.fbState: "busy" while sending, "failed" after an error (buttons clickable again); msg.feedback once accepted.
   function feedbackHtml(msg) {
+    if (!msg.id) return "";
+    const locked = !!msg.feedback || msg.fbState === "busy";
     const opt = (val, emoji, label) => {
-      const on = msg.feedback === val;
+      const on = msg.feedback === val || (msg.fbState === "busy" && msg.fbPending === val);
       return `<button type="button" data-fb="${val}" class="${on ? "on" : ""}" aria-pressed="${on}"`
-        + ` aria-label="${label}" title="${label}"${msg.feedback ? " disabled" : ""}>${emoji}</button>`;
+        + ` aria-label="${label}" title="${label}"${locked ? " disabled" : ""}>${emoji}</button>`;
     };
-    return `<span class="fb">${opt("up", "👍", "Helpful")}${opt("down", "👎", "Not helpful")}`
-      + `${msg.feedback ? '<span class="done">Feedback received</span>' : ""}</span>`;
+    const note = msg.feedback ? '<span class="done">Feedback received</span>'
+      : msg.fbState === "busy" ? '<span class="sending">Sending…</span>'
+      : msg.fbState === "failed" ? '<span class="failed">Couldn\'t send — click again to retry</span>' : "";
+    return `<span class="fb">${opt("up", "👍", "Helpful")}${opt("down", "👎", "Not helpful")}${note}</span>`;
+  }
+  async function sendFeedback(row, msg, rating) {
+    if (!msg.id || msg.feedback || msg.fbState === "busy" || state.conversationId === null) return;
+    msg.fbState = "busy"; msg.fbPending = rating; fillRow(row, msg);
+    try {
+      const res = await fetch(`/api/conversations/${encodeURIComponent(state.conversationId)}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: state.userId, message_id: msg.id, rating }),
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      msg.feedback = rating; delete msg.fbState;
+    } catch {
+      msg.fbState = "failed";
+    }
+    delete msg.fbPending;
+    save(); if (row.isConnected) fillRow(row, msg);
   }
 
   function messageRow(msg) {
@@ -992,6 +1017,7 @@
           } else if (ev.event === "done") {
             finished = true;
             if (ev.data && ev.data.paused) reply.paused = true;
+            if (ev.data && Number.isInteger(ev.data.message_id)) reply.id = ev.data.message_id;
           } else if (ev.event === "error") {
             reply.error = (ev.data && ev.data.error) || "Something went wrong. Please try again.";
             finished = true;
@@ -1143,7 +1169,7 @@
     if (token !== loadToken || controller) return; // superseded by New chat / another click / a send
     // Reloaded turns are plain text only: no order cards, option buttons or citations.
     const messages = data.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      .map((m) => ({ role: m.role, text: m.content, ts: parseTs(m.created_at) }));
+      .map((m) => ({ id: m.id, role: m.role, text: m.content, ts: parseTs(m.created_at) }));
     state = { userId: state.userId, conversationId: id, messages };
     save(); renderAll(); renderSidebar(); closeDrawer(); input.focus();
   }
@@ -1223,8 +1249,7 @@
     if (fb && !fb.disabled) {
       const row = fb.closest(".row"), msg = row?._msg;
       if (!msg || msg.feedback) return;
-      msg.feedback = fb.dataset.fb; // lock: one choice per answer
-      save(); fillRow(row, msg);
+      sendFeedback(row, msg, fb.dataset.fb); // one choice per answer once the server accepts it
     }
   });
   document.addEventListener("click", (e) => { if (pop && !pop.contains(e.target)) closePop(); });

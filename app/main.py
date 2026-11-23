@@ -156,6 +156,10 @@ def create_app() -> FastAPI:
     async def kb_page() -> FileResponse:
         return FileResponse(WEB_DIR / "kb.html", media_type="text/html")
 
+    @app.get("/review", include_in_schema=False)
+    async def review_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "review.html", media_type="text/html")
+
     # Chat UI at "/". Mounted last so the API routes above take precedence.
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app

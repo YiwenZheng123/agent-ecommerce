@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Console</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f1f3f6; --border: #e3e6eb;
+    --text: #1d2330; --muted: #6a7282; --accent: #2f6fed; --accent-ink: #ffffff;
+    --danger: #c8372d; --danger-bg: #fdecea; --warn: #9a6400; --warn-bg: #fff4dc;
+    --ok: #1d7a4a; --ok-bg: #e5f5ec;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+    --radius: 14px;
+    --s1: #2f6fed; --s2: #1d7a4a; --s3: #b25ad6; --s4: #d9822b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1218; --surface: #171b23; --surface-2: #1f2430; --border: #2a303c;
+      --text: #e6e9ef; --muted: #9098a8; --accent: #5b8cff;
+      --danger: #ff7b70; --danger-bg: #3a1f1d; --warn: #f3c15b; --warn-bg: #3a2f17;
+      --ok: #6fd69d; --ok-bg: #173225; --shadow: none;
+      --s1: #5b8cff; --s2: #6fd69d; --s3: #d79bf0; --s4: #f3a65b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  button, textarea, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 600; flex: none; }
+  .title { font-weight: 600; }
+  .subtitle { font-size: 12.5px; color: var(--muted); }
+  .spacer { flex: 1; }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px 16px; display: grid; gap: 16px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; min-width: 0; }
+  section h2 { font-size: 16px; margin: 0 0 4px; }
+  .desc { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .btn { border: 1px solid var(--border); background: var(--surface); padding: 7px 12px; border-radius: 10px; white-space: nowrap; }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.05); }
+  .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  .btn.danger:hover { background: var(--danger-bg); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.small { padding: 4px 9px; font-size: 13px; border-radius: 8px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: 14px; }
+  .tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1; white-space: nowrap; padding: 4px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); border-color: transparent; }
+  .badge.bad { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
+  .badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .gates { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .gate { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .gate b { display: block; margin-bottom: 2px; font-size: 13.5px; }
+  .gate span { color: var(--muted); }
+  .items { display: grid; gap: 10px; }
+  .item { border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+  .item-head { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+  .count { flex: none; min-width: 44px; text-align: center; background: var(--surface-2); border-radius: 10px; padding: 6px 4px; }
+  .count b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .count span { font-size: 11px; color: var(--muted); }
+  .item-body { flex: 1; min-width: 0; }
+  .q { font-weight: 600; overflow-wrap: anywhere; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .ans { font-size: 13.5px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ans b { color: var(--text); font-weight: 600; }
+  .item-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+  .note { font-size: 12.5px; }
+  .note.ok { color: var(--ok); } .note.error { color: var(--danger); }
+  .detail { border-top: 1px solid var(--border); padding: 12px 14px; display: grid; gap: 12px; background: color-mix(in srgb, var(--surface-2) 45%, transparent); border-radius: 0 0 12px 12px; }
+  .orig { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface); min-width: 0; }
+  .orig-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .raw { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .reason { font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+  .snap { margin-top: 8px; display: grid; gap: 6px; }
+  .snap-meta { font-size: 12.5px; color: var(--muted); }
+  .chunk { border-left: 3px solid var(--border); padding: 4px 0 4px 10px; min-width: 0; }
+  .chunk .h { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chunk .cq { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+  .chunk .ca { font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .empty { color: var(--muted); font-size: 14px; padding: 18px 4px; text-align: center; }
+  .err { color: var(--danger); background: var(--danger-bg); padding: 6px 10px; border-radius: 8px; font-size: 13px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.down { color: var(--danger); background: var(--danger-bg); font-weight: 600; }
+  td.up { color: var(--ok); }
+  .chart { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--muted); font-size: 11px; }
+  .chart .grid { stroke: var(--border); }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); margin: 6px 0 12px; }
+  .legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 18px; width: min(620px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(10, 14, 22, .45); }
+  dialog h3 { margin: 0 0 4px; font-size: 16px; }
+  dialog textarea { width: 100%; min-height: 180px; resize: vertical; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface); font-size: 14px; }
+  dialog textarea:focus { outline: 0; border-color: var(--accent); }
+  .dlg-foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .dlg-foot .hint { margin-right: auto; font-size: 12.5px; color: var(--muted); }
+  [hidden] { display: none !important; }
+  @media (max-width: 560px) {
+    header { padding: 10px 16px; }
+    .item-head { flex-direction: column; }
+    .count { display: flex; gap: 6px; align-items: baseline; padding: 4px 10px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="avatar" aria-hidden="true">R</div>
+  <div>
+    <div class="title">Review Console</div>
+    <div class="subtitle">Knowledge gaps the assistant couldn't answer · approve to add them to the knowledge base</div>
+  </div>
+  <div class="spacer"></div>
+  <a href="/kb">Knowledge base</a>
+  <a href="/">Chat</a>
+</header>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tabQueue" aria-selected="true" aria-controls="panelQueue">Review queue</button>
+    <button class="tab" role="tab" id="tabEval" aria-selected="false" aria-controls="panelEval">Eval trend</button>
+  </div>
+
+  <div id="panelQueue" role="tabpanel">
+    <section>
+      <h2>Before you approve</h2>
+      <p class="desc">Three checks from the review playbook. Reject anything that fails one of them.</p>
+      <div class="gates">
+        <div class="gate"><b>1 · Junk filter</b><span>Gibberish, test input or abuse → reject.</span></div>
+        <div class="gate"><b>2 · Time-sensitive</b><span>Promotions and rules that change over time → reject; ops maintain them or the agent looks them up live.</span></div>
+        <div class="gate"><b>3 · Frequency</b><span>One-off, low-count questions → reject or leave pending until they recur.</span></div>
+      </div>
+    </section>
+
+    <section style="margin-top:16px">
+      <div class="filters" role="group" aria-label="Status filter">
+        <button class="chip" data-status="待审" aria-pressed="true">Pending</button>
+        <button class="chip" data-status="通过" aria-pressed="false">Approved</button>
+        <button class="chip" data-status="驳回" aria-pressed="false">Rejected</button>
+        <button class="chip" data-status="" aria-pressed="false">All</button>
+        <span class="spacer"></span>
+        <button class="btn small" id="refresh">Refresh</button>
+      </div>
+      <div id="queueErr" class="err" hidden></div>
+      <div class="items" id="items"></div>
+    </section>
+  </div>
+
+  <div id="panelEval" role="tabpanel" hidden>
+    <section>
+      <h2>Eval runs</h2>
+      <p class="desc">Each run is compared with the previous run of the same kind (full vs retrieval-only). A drop of 1 point or more is highlighted.</p>
+      <div id="evalErr" class="err" hidden></div>
+      <div class="legend" id="legend"></div>
+      <div id="chart"></div>
+      <div class="table-wrap" style="margin-top:12px"><table id="evalTable"></table></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="approveDlg" aria-labelledby="dlgTitle">
+  <form method="dialog" id="approveForm">
+    <h3 id="dlgTitle">Approve and add to the knowledge base</h3>
+    <p class="desc" id="dlgQuestion"></p>
+    <textarea id="dlgAnswer" maxlength="2000" aria-label="Approved answer" required></textarea>
+    <div class="dlg-foot">
+      <span class="hint" id="dlgHint">Prefilled with the AI-suggested answer. Edit before approving.</span>
+      <button type="button" class="btn" id="dlgCancel">Cancel</button>
+      <button type="submit" class="btn primary" id="dlgOk">Approve</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const STATUS_LABEL = { "待审": "Pending", "通过": "Approved", "驳回": "Rejected" };
+  const SOURCE_LABEL = { retrieval_low_conf: "Low evidence", self_check: "Self-check", user_feedback: "👎 Feedback" };
+  let status = "待审";
+  const open = new Set();          // expanded item ids
+  const details = new Map();       // id -> detail payload
+  const notes = new Map();         // id -> {cls, text}
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtTime = (s) => { if (!s) return ""; const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : s + "Z"); return isNaN(d) ? s : d.toLocaleString(); };
+  const num = (v, d = 3) => (typeof v === "number" ? v.toFixed(d) : "—");
+
+  async function api(url, opts) {
+    const res = await fetch(url, { cache: "no-store", ...opts });
+    let body = null;
+    try { body = await res.json(); } catch {}
+    if (!res.ok) { const e = new Error((body && body.detail) || "HTTP " + res.status); e.status = res.status; throw e; }
+    return body;
+  }
+
+  // ---------- tabs ----------
+  function selectTab(which) {
+    const q = which === "queue";
+    $("tabQueue").setAttribute("aria-selected", q); $("tabEval").setAttribute("aria-selected", !q);
+    $("panelQueue").hidden = !q; $("panelEval").hidden = q;
+    try { localStorage.setItem("review-tab", which); } catch {}
+    if (q) loadQueue(); else loadEval();
+  }
+  $("tabQueue").addEventListener("click", () => selectTab("queue"));
+  $("tabEval").addEventListener("click", () => selectTab("eval"));
+
+  // ---------- queue ----------
+  document.querySelectorAll(".chip[data-status]").forEach((b) => b.addEventListener("click", () => {
+    status = b.dataset.status;
+    document.querySelectorAll(".chip[data-status]").forEach((c) => c.setAttribute("aria-pressed", c === b));
+    loadQueue();
+  }));
+  $("refresh").addEventListener("click", () => { details.clear(); loadQueue(); });
+
+  let rows = [];
+  async function loadQueue() {
+    $("queueErr").hidden = true;
+    try {
+      rows = await api("/api/review/queue" + (status ? "?status=" + encodeURIComponent(status) : ""));
+    } catch (e) {
+      $("queueErr").textContent = "Couldn't load the queue: " + e.message; $("queueErr").hidden = false; rows = [];
+    }
+    renderQueue();
+    for (const id of open) if (rows.some((r) => r.id === id)) loadDetail(id);
+  }
+
+  function statusBadge(r) {
+    if (r.recurring) return '<span class="badge warn" title="Approved before, then asked again and sent back for review">↻ Recurring</span>';
+    const cls = r.review_status === "通过" ? "ok" : r.review_status === "驳回" ? "bad" : "accent";
+    return `<span class="badge ${cls}">${esc(STATUS_LABEL[r.review_status] || r.review_status)}</span>`;
+  }
+
+  function renderQueue() {
+    const box = $("items");
+    if (!rows.length) { box.innerHTML = `<div class="empty">Nothing ${status ? esc((STATUS_LABEL[status] || "").toLowerCase()) : "here"} right now.</div>`; return; }
+    box.innerHTML = rows.map((r) => {
+      const pending = r.review_status === "待审";
+      const note = notes.get(r.id);
+      const answer = r.review_status === "通过" || (r.recurring && r.approved_answer)
+        ? `<div class="ans"><b>${r.recurring ? "Previously approved" : "Approved answer"}:</b> ${esc(r.approved_answer)}</div>` : "";
+      return `<div class="item" data-id="${r.id}">
+        <div class="item-head">
+          <div class="count"><b>${r.occurrence_count}</b><span>asked</span></div>
+          <div class="item-body">
+            <div class="q">${esc(r.normalized_question)}</div>
+            <div class="badges">${statusBadge(r)}<span class="badge">#${r.id}</span><span class="badge">updated ${esc(fmtTime(r.updated_at))}</span></div>
+            <div class="ans"><b>AI suggestion:</b> ${esc(r.ai_suggested_answer || "—")}</div>
+            ${answer}
+            <div class="item-actions">
+              <button class="btn small" data-act="toggle" aria-expanded="${open.has(r.id)}">${open.has(r.id) ? "Hide" : "Show"} originals &amp; snippets</button>
+              ${pending ? '<button class="btn small primary" data-act="approve">Approve…</button><button class="btn small danger" data-act="reject">Reject</button>' : ""}
+              ${note ? `<span class="note ${note.cls}">${esc(note.text)}</span>` : ""}
+            </div>
+          </div>
+        </div>
+        ${open.has(r.id) ? `<div class="detail" id="detail-${r.id}">${detailHtml(r.id)}</div>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  function snapshotHtml(s) {
+    if (!s || !Array.isArray(s.items)) return '<div class="snap-meta">No retrieval snapshot for this turn.</div>';
+    const c = s.confidence || {};
+    const meta = [];
+    if (typeof c.value === "number") meta.push(`evidence confidence ${c.value.toFixed(3)} (threshold ${num(c.threshold, 2)}, top-1 ${num(c.top1)}, valid ${esc(c.n_valid)})`);
+    if (Array.isArray(s.queries) && s.queries.length > 1) meta.push(`queries: ${s.queries.map(esc).join(" · ")}`);
+    const items = s.items.length ? s.items.map((it) => `<div class="chunk">
+        <div class="h"><span>#${esc(it.rank)}</span><span>rerank ${num(it.rerank_score)}</span><span>retrieval ${num(it.retrieval_score)}</span>${it.section_path ? `<span>${esc(it.section_path)}</span>` : ""}</div>
+        <div class="cq">${esc(it.question || "")}</div>
+        <div class="ca">${esc(it.answer || "")}</div>
+      </div>`).join("") : '<div class="snap-meta">Retrieval returned no snippets.</div>';
+    return `<div class="snap">${meta.length ? `<div class="snap-meta">${meta.join(" · ")}</div>` : ""}${items}</div>`;
+  }
+
+  function detailHtml(id) {
+    const d = details.get(id);
+    if (!d) return '<div class="snap-meta">Loading…</div>';
+    if (d.error) return `<div class="err">${esc(d.error)}</div>`;
+    if (!d.originals.length) return '<div class="snap-meta">No original questions linked.</div>';
+    return d.originals.map((o) => `<div class="orig">
+        <div class="orig-head"><span class="badge">${esc(SOURCE_LABEL[o.source] || o.source)}</span><span>${esc(fmtTime(o.created_at))}</span></div>
+        <div class="raw">“${esc(o.raw_question)}”</div>
+        ${o.reason ? `<div class="reason">${esc(o.reason)}</div>` : ""}
+        ${snapshotHtml(o.retrieved_chunks)}
+      </div>`).join("");
+  }
+
+  async function loadDetail(id) {
+    try { details.set(id, await api("/api/review/queue/" + id)); }
+    catch (e) { details.set(id, { error: "Couldn't load details: " + e.message }); }
+    const el = $("detail-" + id);
+    if (el) el.innerHTML = detailHtml(id);
+  }
+
+  $("items").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const id = Number(b.closest(".item").dataset.id);
+    const row = rows.find((r) => r.id === id); if (!row) return;
+    if (b.dataset.act === "toggle") {
+      if (open.has(id)) open.delete(id); else { open.add(id); if (!details.has(id)) loadDetail(id); }
+      renderQueue();
+    } else if (b.dataset.act === "approve") {
+      openApprove(row);
+    } else if (b.dataset.act === "reject") {
+      if (!confirm(`Reject “${row.normalized_question}”? It stays in the queue as rejected and won't be added to the knowledge base.`)) return;
+      b.disabled = true;
+      try { await api(`/api/review/queue/${id}/reject`, { method: "POST" }); notes.set(id, { cls: "ok", text: "Rejected" }); }
+      catch (e) { notes.set(id, { cls: "error", text: e.status === 409 ? "Already reviewed by someone else." : "Reject failed: " + e.message }); }
+      loadQueue();
+    }
+  });
+
+  // ---------- approve dialog ----------
+  let approving = null;
+  function openApprove(row) {
+    approving = row;
+    $("dlgQuestion").textContent = row.normalized_question;
+    $("dlgAnswer").value = row.recurring && row.approved_answer ? row.approved_answer : (row.ai_suggested_answer || "");
+    $("dlgHint").textContent = row.recurring
+      ? "Recurring gap: prefilled with the previously approved answer — the knowledge base still missed it, so improve it."
+      : "Prefilled with the AI-suggested answer. Edit before approving.";
+    $("dlgOk").disabled = false;
+    $("approveDlg").showModal(); $("dlgAnswer").focus();
+  }
+  $("dlgCancel").addEventListener("click", () => $("approveDlg").close());
+  $("approveForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const answer = $("dlgAnswer").value.trim();
+    if (!answer || !approving) return;
+    const id = approving.id;
+    $("dlgOk").disabled = true; $("dlgHint").textContent = "Adding to the knowledge base…";
+    try {
+      const r = await api(`/api/review/queue/${id}/approve`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved_answer: answer }),
+      });
+      const text = r.vectorized
+        ? `Approved · ${r.inserted} chunk(s) added and searchable · a retrieval eval run was queued`
+        : `Approved · ${r.inserted} chunk(s) saved, but not searchable yet (${r.note || "vectorizing failed"}) — run vectorize on the Knowledge base page`;
+      notes.set(id, { cls: r.vectorized ? "ok" : "error", text });
+      $("approveDlg").close();
+    } catch (err) {
+      $("dlgOk").disabled = false;
+      $("dlgHint").textContent = err.status === 409 ? "Already reviewed by someone else — close and refresh."
+        : err.status === 503 ? "The knowledge base is unavailable right now. Nothing was changed; try again." : "Approve failed: " + err.message;
+      return;
+    }
+    loadQueue();
+  });
+
+  // ---------- eval trend ----------
+  const METRICS = [["recall_at_5", "Recall@5", "--s1"], ["recall_at_10", "Recall@10", "--s4"], ["mrr", "MRR", "--s2"], ["faithfulness", "Faithfulness", "--s3"]];
+  const TABLE_METRICS = [...METRICS.map(([k, l]) => [k, l]), ["refusal_rate", "Refusal rate"]];
+
+  function trend(runs) {
+    // Same rule as evals/eval_trend.py: compare with the previous run of the same kind; ±0.01 (inclusive) marks.
+    const last = {};
+    return runs.map((r) => {
+      const m = r.metrics || {}, kind = m.retrieval_only ? "r" : "f", prev = last[kind];
+      const marks = {};
+      for (const [k] of TABLE_METRICS) {
+        const v = m[k], p = prev && prev.metrics[k];
+        if (typeof v === "number" && typeof p === "number") {
+          const d = Math.round((v - p) * 1e6) / 1e6;
+          marks[k] = d <= -0.01 ? "down" : d >= 0.01 ? "up" : "";
+        }
+      }
+      last[kind] = r;
+      return { ...r, marks };
+    });
+  }
+
+  function chartSvg(runs) {
+    const W = 760, H = 240, L = 40, R = 12, T = 12, B = 30;
+    const vals = runs.flatMap((r) => METRICS.map(([k]) => r.metrics?.[k]).filter((v) => typeof v === "number"));
+    if (!vals.length) return "";
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    lo = Math.max(0, Math.floor((lo - 0.02) * 20) / 20); hi = Math.min(1, Math.ceil((hi + 0.005) * 20) / 20);
+    if (hi - lo < 0.05) hi = Math.min(1, lo + 0.05);
+    const x = (i) => L + (runs.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (runs.length - 1));
+    const y = (v) => T + (hi - v) * (H - T - B) / (hi - lo);
+    let g = "";
+    for (let t = 0; t <= 4; t++) { const v = lo + (hi - lo) * t / 4; g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(2)}</text>`; }
+    runs.forEach((r, i) => { g += `<text x="${x(i)}" y="${H - 10}" text-anchor="middle">#${r.id}${r.metrics?.retrieval_only ? " R" : ""}</text>`; });
+    for (const [k, , col] of METRICS) {
+      const pts = runs.map((r, i) => [i, r.metrics?.[k]]).filter(([, v]) => typeof v === "number");
+      if (!pts.length) continue;
+      g += `<polyline fill="none" stroke="var(${col})" stroke-width="2" points="${pts.map(([i, v]) => `${x(i)},${y(v)}`).join(" ")}"/>`;
+      g += pts.map(([i, v]) => `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="var(${col})"><title>${k} ${v.toFixed(3)} (run #${runs[i].id})</title></circle>`).join("");
+    }
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Eval metrics per run">${g}</svg>`;
+  }
+
+  async function loadEval() {
+    $("evalErr").hidden = true;
+    let runs = [];
+    try { runs = trend(await api("/api/review/eval-runs")); }
+    catch (e) { $("evalErr").textContent = "Couldn't load eval runs: " + e.message; $("evalErr").hidden = false; }
+    $("legend").innerHTML = METRICS.map(([, l, c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join("")
+      + '<span>“R” = retrieval-only run</span>';
+    $("chart").innerHTML = runs.length ? chartSvg(runs) : '<div class="empty">No eval runs yet. Run <code>make eval-run</code>.</div>';
+    const head = `<tr><th>Run</th><th>When</th><th>Kind</th><th>Cases</th>${TABLE_METRICS.map(([, l]) => `<th>${l}</th>`).join("")}<th>KB chunks</th><th>Commit</th></tr>`;
+    const body = runs.slice().reverse().map((r) => {
+      const m = r.metrics || {};
+      const cells = TABLE_METRICS.map(([k]) => {
+        const mk = r.marks[k], arrow = mk === "down" ? " ▼" : mk === "up" ? " ▲" : "";
+        return `<td class="num ${mk || ""}">${num(m[k])}${arrow}</td>`;
+      }).join("");
+      return `<tr><td>#${r.id}</td><td>${esc(fmtTime(r.created_at))}</td><td>${m.retrieval_only ? "Retrieval" : "Full"}</td><td class="num">${r.dataset_size}</td>${cells}<td class="num">${esc(m.kb_chunks ?? "—")}</td><td>${esc((m.git_sha || "").slice(0, 7) || "—")}</td></tr>`;
+    }).join("");
+    $("evalTable").innerHTML = head + body;
+  }
+
+  let initial = "queue";
+  try { if (localStorage.getItem("review-tab") === "eval") initial = "eval"; } catch {}
+  selectTab(initial);
+})();
+</script>
+</body>
+</html>
