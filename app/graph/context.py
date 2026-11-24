@@ -2,12 +2,12 @@
 
 Splits the checkpointed history into summarized / layer 2 / layer 1 by the conversation's anchors, demotes
 over-budget layer-1 turns synchronously (anchor only), schedules a background summary when layer 2 is over
-budget (never awaited), trims a copy of layer 2 when the summary lags far behind, and logs `history_ctx`.
+budget (never awaited), trims a copy of layer 2 when the summary lags far behind, and logs `history_ctx` (shape only, no text).
 """
 
 import logging
 
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from app.graph.nodes import Node
 from app.graph.state import TurnState, visit
@@ -38,15 +38,21 @@ def _flatten(turns: list[Turn]) -> list[BaseMessage]:
 
 
 def context_line(message: BaseMessage) -> str:
-    content = message.content if isinstance(message.content, str) else str(message.content)
-    text = f"  [{_ROLE.get(message.type, message.type)}] {content}"
+    """One message as role + token count (+ tool names). Since ch09 the text itself is never logged."""
+    line = f"  [{_ROLE.get(message.type, message.type)}] ({count_tokens([message])} tokens)"
     if isinstance(message, AIMessage) and message.tool_calls:
-        text += f" <tool_calls: {','.join(c['name'] for c in message.tool_calls)}>"
-    return text
+        line += f" <tool_calls: {','.join(c['name'] for c in message.tool_calls)}>"
+    elif isinstance(message, ToolMessage) and message.name:
+        line += f" <{message.name}>"
+    return line
 
 
 def _log_history_ctx(conversation_id: int, summary: str | None, window: list[BaseMessage], tokens: int) -> None:
-    header = f"history_ctx conversation={conversation_id} summary={summary or '-'} window_msgs={len(window)} tokens≈{tokens}"
+    """`history_ctx` every turn: the history's shape (summary length, window size, per-message role and tokens)."""
+    header = (
+        f"history_ctx conversation={conversation_id} summary_chars={len(summary) if summary else 0} "
+        f"window_msgs={len(window)} tokens≈{tokens}"
+    )
     context_logger.info("\n".join([header, *(context_line(m) for m in window)]))
 
 

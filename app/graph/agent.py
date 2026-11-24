@@ -19,6 +19,7 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.graph.context import context_line
 from app.graph.state import TurnState, emit, visit
 from app.memory.tokens import count_text_tokens, count_tokens
 from app.prompts.agent import build_agent_prompt, evidence_text, materials_message, refund_text
@@ -36,10 +37,9 @@ _UNKNOWN_TOOL = json.dumps({"ok": False, "error": "Unknown tool"})
 _OK = json.dumps({"ok": True})
 # Kept on the AIMessage only for agent_tools; langchain-openai never sends this key upstream.
 _INVALID_KEY = "invalid_tool_call_ids"
-_LOG_ROLE = {"human": "user", "ai": "assistant", "tool": "tool", "system": "system"}
 
 logger = logging.getLogger("app.graph")
-# Context-shape lines (`model_ctx`); since ch09 they carry no prompt text either.
+# Context-shape lines (`model_ctx`, `history_ctx`); since ch09 no logger carries user or prompt text.
 context_logger = logging.getLogger("app.context")
 
 
@@ -183,16 +183,6 @@ def assemble_model_input(
     return messages, {"summary": summary, "layer2": len(layer2), "layer1": len(layer1), "materials": materials}
 
 
-def _model_ctx_line(message: BaseMessage) -> str:
-    """One message as role + token count (+ tool names); the text itself is never logged."""
-    line = f"  [{_LOG_ROLE.get(message.type, message.type)}] ({count_tokens([message])} tokens)"
-    if isinstance(message, AIMessage) and message.tool_calls:
-        line += f" <tool_calls: {','.join(c['name'] for c in message.tool_calls)}>"
-    elif isinstance(message, ToolMessage) and message.name:
-        line += f" <{message.name}>"
-    return line
-
-
 def _log_model_ctx(conversation_id: int, step: int, messages: list[BaseMessage], parts: dict[str, Any]) -> None:
     """`model_ctx` before every agent model call: the context's shape (layer sizes, per-message role and tokens).
 
@@ -206,7 +196,7 @@ def _log_model_ctx(conversation_id: int, step: int, messages: list[BaseMessage],
         f"materials={'yes' if parts['materials'] else 'no'} "
         f"layer2_msgs={a} layer1_msgs={b} window_msgs={a + b} tokens≈{count_tokens(messages)}"
     )
-    context_logger.info("\n".join([header, *(_model_ctx_line(m) for m in messages)]))
+    context_logger.info("\n".join([header, *(context_line(m) for m in messages)]))
 
 
 def output_cap_kwargs(model: BaseChatModel, max_output_tokens: int) -> dict[str, Any]:

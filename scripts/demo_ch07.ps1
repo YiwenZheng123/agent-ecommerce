@@ -311,8 +311,9 @@ try {
     Start-Sleep -Seconds 1
     $recallHist = Get-Records $log2 | Where-Object { $_ -match "^\S+ \S+ INFO app.context: history_ctx conversation=$conv2 " } | Select-Object -Last 1
     $l1 = ($recallHist -split "`n")[0]
-    Check "seg2 recall turn sees the summary" ([bool]($l1 -notmatch "summary=- ")) (($l1 -split " window_msgs")[0])
-    Check "seg2 recall layer 1 no longer holds turn 1 (answer comes from the summary)" ([bool]($recallHist -and ($recallHist -split "`n" | Select-Object -Skip 1 | Where-Object { $_ -match [regex]::Escape($turns.opening.Substring(0, 12)) }).Count -eq 0))
+    Check "seg2 recall turn sees the summary" ([bool]($l1 -and $l1 -notmatch "summary_chars=0 ")) (($l1 -split " window_msgs")[0])
+    # Since ch09 history_ctx logs only the window's shape (no text), so "layer 1 no longer holds turn 1" cannot be read
+    # from the log any more; the recall answer above (order id + request keyword) is the evidence that the summary carried it.
     Say ""
 
     # ===========================================================================================================

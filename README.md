@@ -412,10 +412,10 @@ make ctx-reset         # deletes data/checkpoints.sqlite*: chapter 6 checkpoints
 
 ### Logs
 
-`log/app.log` (rotating, 10 MB x 5; directory from `LOG_DIR`). One line contains user text on purpose: `history_ctx`
-(every turn, the layered view). `model_ctx` (before every agent model call) logs only the context's shape — summary
-length, layer sizes, and each message's role, token count and tool names — never the prompt text (changed in ch09; the
-full prompt of each call is in the Langfuse trace). Both are on the `app.context` logger. `Select-String model_ctx log/app.log` / `Select-String history_ctx log/app.log` find them.
+`log/app.log` (rotating, 10 MB x 5; directory from `LOG_DIR`). No log line contains user text. `history_ctx` (every turn) and
+`model_ctx` (before every agent model call) log only the context's shape — summary length, layer sizes, and each
+message's role, token count and tool names — never the text (changed in ch09; ch07 logged them in full). The full
+prompt of each call is in the Langfuse trace. Both are on the `app.context` logger. `Select-String model_ctx log/app.log` / `Select-String history_ctx log/app.log` find them.
 
 ### Demo (chapter 7)
 

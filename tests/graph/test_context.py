@@ -216,10 +216,12 @@ async def test_history_ctx_format(session_factory, caplog):
     assert len(records) == 1
     lines = records[0].getMessage().splitlines()
     tokens = out["context"]["layer2_tokens"] + out["context"]["layer1_tokens"]
-    assert lines[0] == f"history_ctx conversation={cid} summary=- window_msgs=4 tokens≈{tokens}"
-    assert lines[1] == f"  [user] {messages[0].content}"
-    assert lines[2] == f"  [assistant] {messages[1].content}"
+    assert lines[0] == f"history_ctx conversation={cid} summary_chars=0 window_msgs=4 tokens≈{tokens}"
+    # ch09: shape only — role and token count per message, never the text.
+    assert lines[1] == f"  [user] ({count_tokens([messages[0]])} tokens)"
+    assert lines[2] == f"  [assistant] ({count_tokens([messages[1]])} tokens)"
     assert len(lines) == 5
+    assert not any(m.content in records[0].getMessage() for m in messages)
 
 
 async def test_history_ctx_logged_every_turn_including_chitchat(seeded_session_factory, caplog, tmp_path):
@@ -236,7 +238,8 @@ async def test_history_ctx_logged_every_turn_including_chitchat(seeded_session_f
     records = [r.getMessage() for r in caplog.records if r.name == CTX_LOGGER]
     assert len(records) == 2 and all(r.startswith(f"history_ctx conversation={cid} ") for r in records)
     assert "window_msgs=0" in records[0]
-    assert "window_msgs=2" in records[1] and "  [user] 你好呀" in records[1]
+    assert "window_msgs=2" in records[1] and "  [user] (" in records[1]
+    assert not any("你好呀" in r for r in records)
     # User text stays out of every other logger.
     assert all("你好呀" not in r.getMessage() for r in caplog.records if r.name != CTX_LOGGER)
 
