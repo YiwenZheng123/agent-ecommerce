@@ -11,6 +11,7 @@ from app.api.deps import (
     get_conversation_repository,
     get_embedder,
     get_engine,
+    get_eval_scheduler,
     get_extract_service,
     get_flywheel,
     get_graph_runner,
@@ -125,6 +126,7 @@ def _clear_caches() -> None:
     get_knowledge_service.cache_clear()
     get_flywheel.cache_clear()
     get_tracing.cache_clear()
+    get_eval_scheduler.cache_clear()
 
 
 @pytest.fixture

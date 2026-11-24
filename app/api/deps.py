@@ -356,24 +356,39 @@ async def resolve_pending_selection(
 
 @lru_cache
 def get_tracing() -> Tracing:
-    """One per process: the Langfuse client and its callback handler (a no-op without keys)."""
+    """One per process, built by the lifespan: the Langfuse client and its callback handler (a no-op without keys)."""
     return Tracing.from_settings(get_settings())
 
 
+class _SharedEmbedder:
+    """The process-wide BGE-M3, resolved on first encode: building the flywheel at startup must not load the model
+    when KB_PRELOAD is false."""
+
+    dim = BgeM3Embedder.dim
+
+    def encode(self, texts: list[str]) -> list[list[float]]:
+        return get_embedder().encode(texts)
+
+
 @lru_cache
-def get_flywheel() -> Flywheel:
-    """One per process: its lock serialises dedup and its task set keeps background runs alive. Shares the
-    process-wide BGE-M3 (loads it on first use when KB_PRELOAD is false)."""
+def get_flywheel() -> Flywheel | None:
+    """One per process: its lock serialises dedup and its task set keeps background runs alive. Built by the
+    lifespan before any request (a cold-start race would build two). None when it cannot be built: chat and
+    feedback carry on and pool rows wait for `make flywheel-backfill`."""
     settings = get_settings()
-    return Flywheel(
-        ReviewRepository(get_session_factory()),
-        CandidateFinder(get_embedder(), settings.flywheel_candidates),
-        build_normalizer(
-            get_chat_model(settings, temperature=0),
-            settings.llm_structured_output_method,
-            timeout=settings.flywheel_timeout_seconds,
-        ),
-    )
+    try:
+        return Flywheel(
+            ReviewRepository(get_session_factory()),
+            CandidateFinder(_SharedEmbedder(), settings.flywheel_candidates),
+            build_normalizer(
+                get_chat_model(settings, temperature=0),
+                settings.llm_structured_output_method,
+                timeout=settings.flywheel_timeout_seconds,
+            ),
+        )
+    except Exception as exc:  # the type only: a message could carry configuration values
+        logger.warning("flywheel disabled: construction failed with %s", type(exc).__name__)
+        return None
 
 
 def get_review_repository(
@@ -393,7 +408,7 @@ async def run_retrieval_eval() -> None:
 
 @lru_cache
 def get_eval_scheduler() -> EvalScheduler:
-    """One per process: its single-flight state is what coalesces back-to-back approvals."""
+    """One per process, built by the lifespan: its single-flight state is what coalesces back-to-back approvals."""
     return EvalScheduler(run_retrieval_eval)
 
 

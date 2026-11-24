@@ -116,6 +116,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         check = asyncio.create_task(warn_if_knowledge_empty(store))
     else:
         check = None
+    # Process-wide singletons built before any request: lru_cache deps resolved in the threadpool could otherwise be
+    # built twice by concurrent first requests (two flywheel locks break serialized dedup). Cheap: no model loads.
+    await asyncio.to_thread(get_tracing)
+    get_flywheel()
+    get_eval_scheduler()
     checkpoint_path = Path(settings.checkpoint_db_path)
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     # The saver lives as long as the app; the graph runner is built over it on first use (get_graph_runner).
@@ -124,8 +129,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     if get_summarizer.cache_info().currsize:
         await get_summarizer().shutdown()
-    if get_flywheel.cache_info().currsize:
-        await get_flywheel().shutdown()
+    if get_flywheel.cache_info().currsize and (flywheel := get_flywheel()) is not None:
+        await flywheel.shutdown()
     if get_eval_scheduler.cache_info().currsize:
         await get_eval_scheduler().shutdown()
     if get_tracing.cache_info().currsize:
