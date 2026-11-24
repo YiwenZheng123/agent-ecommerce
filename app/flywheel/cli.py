@@ -1,17 +1,21 @@
 """Flywheel command line: `python -m app.flywheel.cli backfill` (`make flywheel-backfill`).
 
 Processes every pool row with `matched_review_id IS NULL` (missed by the background task: failure, restart, or rows
-from before ch09) and prints only the processed count. Exit codes: 0 success, 1 MySQL down, 2 usage error,
-5 flywheel tables missing (run `make db-migrate-ch09`).
+from before ch09) and prints only the processed and failed counts. Exit codes: 0 success, 1 MySQL down or any row failed (it stays
+unmatched for the next run), 2 usage error, 5 flywheel tables missing (run `make db-migrate-ch09`).
 """
 
 import argparse
 import asyncio
 import sys
+from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import InterfaceError, OperationalError, ProgrammingError
 
 from app.core.config import Settings, get_settings
+
+if TYPE_CHECKING:  # the real imports stay lazy (models, LangChain) until the command runs
+    from app.flywheel.service import BackfillResult
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_NO_TABLES = 0, 1, 2, 5
 
@@ -23,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _backfill(settings: Settings) -> int:
+async def _backfill(settings: Settings) -> "BackfillResult":
     from app.core.llm import get_chat_model
     from app.db.engine import create_engine_from_url, make_session_factory
     from app.flywheel.candidates import CandidateFinder
@@ -57,15 +61,15 @@ async def amain(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return EXIT_OK if exc.code == 0 else EXIT_USAGE
     try:
-        processed = await _backfill(get_settings())
+        result = await _backfill(get_settings())
     except (OperationalError, InterfaceError):
         print("MySQL is not reachable. Is Docker running? (`make db-up`)")
         return EXIT_ERROR
     except ProgrammingError:
         print("Flywheel tables are missing — run `make db-migrate-ch09`.")
         return EXIT_NO_TABLES
-    print(f"processed {processed}")
-    return EXIT_OK
+    print(f"processed {result.processed} failed {result.failed}")
+    return EXIT_ERROR if result.failed else EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:

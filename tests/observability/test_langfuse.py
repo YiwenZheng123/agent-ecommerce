@@ -113,3 +113,21 @@ def test_tracing_does_not_swallow_errors_of_the_turn():
         pass
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_turn_propagates_the_chapter_tag(monkeypatch):
+    """Spec 1: every turn trace carries tags=["ch09"]; the intent tag is added at finish."""
+    import langfuse
+
+    calls: list[dict] = []
+
+    @contextmanager
+    def fake_propagate(**kwargs):
+        calls.append(kwargs)
+        yield
+
+    monkeypatch.setattr(langfuse, "propagate_attributes", fake_propagate)
+    with Tracing(FakeClient(), object()).turn(7, "u1") as span:
+        span.finish(METADATA, "order")
+    assert calls[0]["tags"] == ["ch09"] and calls[0]["session_id"] == "7"
+    assert calls[1] == {"tags": ["ch09", "intent:order"]}

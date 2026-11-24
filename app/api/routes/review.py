@@ -70,9 +70,11 @@ async def approve(
             raise HTTPException(503, BUSY_DETAIL) from None
     with _errors():  # MySQL errors still map to 503
         result, note = await vectorize_after(service)
-    if not await repo.set_status(
-        review_id, PENDING, APPROVED, request.approved_answer, normalized_question=request.normalized_question
-    ):
+    with _errors():  # a MySQL blip here is 503 too, not a 500
+        updated = await repo.set_status(
+            review_id, PENDING, APPROVED, request.approved_answer, normalized_question=request.normalized_question
+        )
+    if not updated:
         raise HTTPException(409, NOT_PENDING_DETAIL)
     vectorized = result is not None and note is None
     logger.info("review approved id=%s inserted=%s vectorized=%s", review_id, ingest.inserted, vectorized)

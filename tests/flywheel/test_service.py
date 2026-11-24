@@ -129,7 +129,7 @@ async def test_process_failure_leaves_row_unmatched(session_factory, caplog):
         await asyncio.gather(*list(flywheel._tasks))
     assert await matched(session_factory, pid) is None
     assert await queue(session_factory) == []
-    assert f"flywheel failed pool={pid}" in caplog.text
+    assert f"flywheel failed pool={pid} (NormalizeError)" in caplog.text
     assert "secret user words" not in caplog.text
     assert not flywheel._tasks
 
@@ -148,18 +148,20 @@ async def test_backfill_processes_unmatched(session_factory):
     await flywheel.process(p1)
     p2, p3 = await add_pool(session_factory), await add_pool(session_factory, "fee?")
     assert await repo.unmatched_pool_ids() == [p2, p3]
-    assert await flywheel.backfill() == 2
+    assert await flywheel.backfill() == (2, 0)
     assert await repo.unmatched_pool_ids() == []
     [row] = await queue(session_factory)
     assert row.occurrence_count == 3
-    assert await flywheel.backfill() == 0
+    assert await flywheel.backfill() == (0, 0)
 
 
-async def test_backfill_continues_after_failure(session_factory):
+async def test_backfill_continues_after_failure(session_factory, caplog):
     normalizer = FakeNormalizer(fail=True)
     flywheel, repo = make_flywheel(session_factory, normalizer)
     p1, p2 = await add_pool(session_factory), await add_pool(session_factory)
-    assert await flywheel.backfill() == 0
+    with caplog.at_level(logging.WARNING, logger="app.flywheel"):
+        assert await flywheel.backfill() == (0, 2)
+    assert f"flywheel failed pool={p2} (NormalizeError)" in caplog.text
     assert len(normalizer.seen) == 2
     assert await repo.unmatched_pool_ids() == [p1, p2]
 

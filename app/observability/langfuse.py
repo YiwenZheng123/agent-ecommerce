@@ -18,6 +18,7 @@ from app.core.config import Settings
 logger = logging.getLogger(__name__)
 
 ROOT_SPAN_NAME = "chat_turn"
+TRACE_TAG = "ch09"  # spec 1: every turn trace is tagged with the chapter
 FEEDBACK_SCORE_NAME = "user_feedback"
 # Per-request timeout (seconds) of span export and score ingestion: bounds the shutdown flush when Langfuse is down.
 EXPORT_TIMEOUT_SECONDS = 2
@@ -38,7 +39,7 @@ class TurnSpan:
             self._span.update(metadata=metadata)
             if intent:
                 # Called while the root span is the active span: the tag lands on it (trace-level attribute).
-                with propagate_attributes(tags=[f"intent:{intent}"]):
+                with propagate_attributes(tags=[TRACE_TAG, f"intent:{intent}"]):
                     pass
             return self._span.trace_id
         except Exception as exc:
@@ -98,7 +99,9 @@ class Tracing:
 
             span = stack.enter_context(self._client.start_as_current_observation(name=ROOT_SPAN_NAME, as_type="span"))
             stack.enter_context(
-                propagate_attributes(user_id=user_id, session_id=str(conversation_id), trace_name=ROOT_SPAN_NAME)
+                propagate_attributes(
+                    user_id=user_id, session_id=str(conversation_id), trace_name=ROOT_SPAN_NAME, tags=[TRACE_TAG]
+                )
             )
             handle = TurnSpan(span)
         except Exception as exc:

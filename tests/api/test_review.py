@@ -240,3 +240,17 @@ async def test_approve_while_kb_busy_is_503_and_stays_pending(env):
     assert scheduler.calls == 0
     knowledge.add_fail = None
     assert env.client.post(f"/api/review/queue/{rid}/approve", json={"approved_answer": "Two years."}).status_code == 200
+
+
+async def test_approve_mysql_blip_on_status_update_is_503(env, monkeypatch):
+    from app.repositories.review import ReviewRepository
+
+    _wire(env)
+    rid = await _row(env.session_factory)
+
+    async def down(self, *args, **kwargs):
+        raise OperationalError("UPDATE", {}, Exception("gone"))
+
+    monkeypatch.setattr(ReviewRepository, "set_status", down)
+    response = env.client.post(f"/api/review/queue/{rid}/approve", json={"approved_answer": "Two years."})
+    assert response.status_code == 503

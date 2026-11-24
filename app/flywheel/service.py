@@ -4,12 +4,18 @@ import asyncio
 import contextvars
 import logging
 from collections.abc import Iterable
+from typing import NamedTuple
 
 from app.flywheel.candidates import CandidateFinder
 from app.flywheel.normalizer import Normalizer
 from app.repositories.review import ReviewRepository
 
 logger = logging.getLogger(__name__)
+
+
+class BackfillResult(NamedTuple):
+    processed: int  # rows merged into / opened in review_queue
+    failed: int  # rows left unmatched (logged), retried by the next backfill
 
 
 class Flywheel:
@@ -59,20 +65,21 @@ class Flywheel:
     async def _run(self, pool_id: int) -> None:
         try:
             await self.process(pool_id)
-        except Exception:
-            # No message or traceback: either could carry the user's words. The normalizer logs its own failure type.
-            logger.warning("flywheel failed pool=%s", pool_id)
+        except Exception as exc:
+            # The type only: a message or traceback could carry the user's words.
+            logger.warning("flywheel failed pool=%s (%s)", pool_id, type(exc).__name__)
 
-    async def backfill(self) -> int:
-        """Process every unmatched pool row in order; failures are logged and skipped. Returns rows processed."""
-        processed = 0
+    async def backfill(self) -> BackfillResult:
+        """Process every unmatched pool row in order; failures are logged and skipped, and counted."""
+        processed = failed = 0
         for pool_id in await self._repo.unmatched_pool_ids():
             try:
                 if await self.process(pool_id) is not None:
                     processed += 1
-            except Exception:
-                logger.warning("flywheel failed pool=%s", pool_id)
-        return processed
+            except Exception as exc:
+                failed += 1
+                logger.warning("flywheel failed pool=%s (%s)", pool_id, type(exc).__name__)
+        return BackfillResult(processed, failed)
 
     async def shutdown(self) -> None:
         """Cancel in-flight tasks; their rows stay unmatched and the next backfill picks them up."""

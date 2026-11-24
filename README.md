@@ -473,7 +473,7 @@ approve / reject, eval history).
 
 ```powershell
 make lf-up                # self-hosted Langfuse on http://localhost:3100 (keys and bootstrap come from .env, see .env.example "Langfuse")
-make db-migrate-ch09      # review_queue, eval_runs and the snapshot / match columns (idempotent)
+make db-migrate-ch09      # review_queue, eval_runs and the snapshot / match columns (run once: a second run fails, the tables already exist)
 make lf-tokens            # token spend by intent read back from Langfuse (ARGS="--days 30" widens the window)
 make eval-flywheel        # normalize + dedup prompt eval
 make eval-trend           # eval_runs history with up/down marks against the previous run of the same kind
