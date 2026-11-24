@@ -3,7 +3,7 @@
 
 PORT ?= 8000
 
-.PHONY: help dev run test demo-ch09 lf-up lf-down lf-tokens eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-prompt eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
+.PHONY: help dev run test demo-ch09 lf-up lf-down lf-tokens eval-flywheel flywheel-backfill eval-run eval-trend eval-rag eval-rag-cases eval-confidence test-mysql test-kb-real db-up db-reset db-migrate-ch06 db-migrate-ch07 db-migrate-ch09 ctx-reset kb-init-db kb-model kb-preview kb-build kb-vectorize kb-status kb-mine kb-rebuild eval eval-extract eval-tool eval-kb eval-kb-mining eval-rewrite eval-intent eval-resolve eval-summary eval-dialogue eval-expand eval-tokens eval-kb-dedup demo demo-ch06 demo-ch07
 
 help:
 	@echo make dev           - start the API + chat page with auto-reload on http://localhost:$(PORT)/
@@ -30,7 +30,6 @@ help:
 	@echo make kb-rebuild    - drop Milvus and knowledge_chunks and rebuild everything (keeps staging)
 	@echo make eval          - run all eval sets against the real upstream (costs API calls)
 	@echo make eval-extract  - run the extraction eval only
-	@echo make eval-prompt   - run the prompt behavior eval only (query_faq is real: needs MySQL, Milvus, GPU)
 	@echo make eval-tool     - run the tool-selection eval only
 	@echo make eval-kb       - run the retrieval eval and KB_MIN_SCORE sweep (needs MySQL, Milvus, GPU)
 	@echo make eval-kb-mining - run the conversation-mining prompt eval (costs API calls)
@@ -87,13 +86,10 @@ db-reset:
 	docker compose down -v
 	docker compose up -d --wait mysql milvus
 
-eval: eval-tool eval-extract eval-prompt
+eval: eval-tool eval-extract
 
 eval-extract:
 	uv run python -m evals.run_extract_eval
-
-eval-prompt:
-	uv run python -m evals.run_prompt_eval
 
 eval-tool:
 	uv run python -m evals.run_tool_eval

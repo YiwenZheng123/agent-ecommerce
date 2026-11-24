@@ -108,7 +108,7 @@ only embeds what is still `pending`. `status` reconciles the two stores (`consis
 | `make kb-rebuild` | Drop Milvus and `knowledge_chunks`, rebuild everything (staging tables are kept, kept mined rows are re-promoted). |
 | `make eval-kb` | Retrieval eval (Recall@k, MRR) and `KB_MIN_SCORE` sweep. |
 | `make eval-kb-mining` / `make eval-kb-dedup` | Mining prompt eval / dedup threshold probe. |
-| `make eval-tool` / `make eval-prompt` | Tool-selection and prompt-behavior evals (the prompt eval now exercises the real `query_faq`). |
+| `make eval-tool` | Tool-selection eval. (The ch01 prompt-behavior eval was removed with `ChatService` in ch09; live behavior is covered by `make eval-rag` / `make eval-run`.) |
 
 The CLI is `uv run python -m app.knowledge.cli {preview [--show FILE]|build|vectorize [--limit N]|status|seed-history|mine [--seed]|rebuild --yes}`.
 Exit codes: 0 ok, 1 unexpected error or MySQL down, 2 usage error (including `preview --show` of a missing or invalid file),
@@ -569,7 +569,6 @@ uv run pytest -m milvus                    # tests that need the Docker Milvus (
 uv run pytest -m gpu                       # tests that need the local BGE-M3 on CUDA
 uv run python -m evals.run_tool_eval       # tool selection (first call only); exit 1 below 0.9 accuracy
 uv run python -m evals.run_extract_eval    # extraction eval, calls the real upstream
-uv run python -m evals.run_prompt_eval     # prompt behavior eval (full turns with tools), judged manually
 ```
 
 The evals use an in-memory SQLite database with the seed data, so they do not need Docker, but they do call the real upstream.

@@ -24,7 +24,7 @@ from app.graph.state import TurnState, emit, visit
 from app.memory.tokens import count_text_tokens, count_tokens
 from app.prompts.agent import build_agent_prompt, evidence_text, materials_message, refund_text
 from app.prompts.scripts import HUMAN_OPTIONS_ORDER
-from app.services.chat_service import INVALID_ARGS, EmptyReplyError, has_tool_markup
+from app.services.chat_events import INVALID_ARGS, EmptyReplyError, has_tool_markup
 from app.knowledge.self_check import SelfChecker
 from app.services.faq_turn import SELF_CHECK, FaqCall, FaqOutcome, neutralize_history, refusal_instruction
 from app.tools.registry import ToolContext, ToolRegistry, ToolResult

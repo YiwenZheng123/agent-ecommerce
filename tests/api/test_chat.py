@@ -11,7 +11,7 @@ from app.api import deps
 from app.api.deps import get_conversation_repository
 from app.graph.runner import OrderPicker, Options, Paused, TurnDone
 from app.knowledge.citations import Citation
-from app.services.chat_service import Citations, TextDelta, ToolStatus
+from app.services.chat_events import Citations, TextDelta, ToolStatus
 from tests.api.conftest import parse_sse
 
 ERROR_TEXT = "Upstream model request failed. Please try again later."

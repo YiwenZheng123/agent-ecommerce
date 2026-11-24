@@ -20,7 +20,7 @@ from app.graph.orders import order_summary
 from app.graph.state import turn_input
 from app.knowledge.self_check import FaqCheck, build_self_checker
 from app.prompts.agent import MATERIALS_HEADER, MATERIALS_SECTIONS, build_agent_prompt
-from app.services.chat_service import EmptyReplyError
+from app.services.chat_events import EmptyReplyError
 from app.tools import build_registry
 from app.tools.mock_data import get_order
 from tests.fakes import ToolScriptedChatModel, tool_call_chunks

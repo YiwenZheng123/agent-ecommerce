@@ -23,7 +23,7 @@ from app.knowledge.query import build_rewriter
 from app.prompts.scripts import COMPLAINT_REPLY, chitchat_reply
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
-from app.services.chat_service import Citations, TextDelta, ToolStatus
+from app.services.chat_events import Citations, TextDelta, ToolStatus
 from app.tools import build_registry
 from tests.graph.helpers import context_deps, kinds
 from tests.fakes import ScriptedChatModel, ToolScriptedChatModel, tool_call_chunks

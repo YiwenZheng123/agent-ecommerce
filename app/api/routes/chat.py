@@ -26,7 +26,7 @@ from app.core.sse import (
 )
 from app.graph.runner import GraphEvent, GraphRunner, NoPendingSelection, Options, OrderNotOffered, OrderPicker, Paused, TurnDone
 from app.schemas.chat import ChatRequest, ResumeRequest
-from app.services.chat_service import Citations, TextDelta, ToolStatus
+from app.services.chat_events import Citations, TextDelta, ToolStatus
 
 logger = logging.getLogger(__name__)
 

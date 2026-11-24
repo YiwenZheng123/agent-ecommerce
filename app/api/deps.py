@@ -34,13 +34,11 @@ from app.knowledge.vector_store import MilvusVectorStore
 from app.memory import tokens
 from app.memory.budget import compute_budget
 from app.memory.summarizer import Summarizer, build_compress_fn, build_summarize_fn
-from app.prompts.customer_service import build_chat_prompt
 from app.repositories.conversations import ConversationRepository
 from app.repositories.messages import MessageRepository
 from app.repositories.review import ReviewRepository
 from app.repositories.summaries import SummaryRepository
 from app.schemas.chat import ChatRequest, ResumeRequest
-from app.services.chat_service import ChatService
 from app.services.extract_service import ExtractService, build_extraction_chain
 from app.tools import build_registry
 from app.tools.registry import ToolRegistry
@@ -178,28 +176,6 @@ def get_summarizer() -> Summarizer:
         inject_max_tokens=settings.summary_inject_max_tokens,
         batch_max_tokens=compute_budget(settings).layer2,
         compress=build_compress_fn(model, settings.summary_timeout_seconds),
-    )
-
-
-@lru_cache
-def get_chat_service() -> ChatService:
-    settings = get_settings()
-    session_factory = get_session_factory()
-    return ChatService(
-        model=get_chat_model(settings),
-        registry=get_registry(),
-        prompt=build_chat_prompt(settings.shop_name, settings.agent_name),
-        messages=MessageRepository(session_factory),
-        session_factory=session_factory,
-        history_token_budget=compute_budget(settings).history,
-        max_results=settings.tool_max_results,
-        max_calls_per_turn=settings.tool_max_calls_per_turn,
-        knowledge=get_pipeline(),
-        self_checker=build_self_checker(
-            get_chat_model(settings, temperature=0),
-            settings.llm_structured_output_method,
-            timeout=settings.kb_self_check_timeout_seconds,
-        ),
     )
 
 

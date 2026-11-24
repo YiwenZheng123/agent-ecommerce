@@ -23,7 +23,7 @@ from app.observability.langfuse import Tracing
 from app.repositories.messages import MessageRepository
 from app.repositories.tickets import TicketLimitError, TicketRepository
 from app.schemas.chat import REFUND_REASONS
-from app.services.chat_service import Citations, TextDelta, ToolStatus
+from app.services.chat_events import Citations, TextDelta, ToolStatus
 from app.tools.definitions.ticket import LIMIT_MESSAGE
 from app.tools.registry import UNAVAILABLE_MESSAGE, ToolContext, ToolRegistry
 

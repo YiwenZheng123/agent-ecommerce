@@ -12,7 +12,7 @@ from app.db.models import Message
 from app.graph.orders import picker_orders
 from app.graph.runner import NoPendingSelection, OrderNotOffered, OrderPicker, Options, Paused, TurnDone
 from app.prompts.scripts import chitchat_reply
-from app.services.chat_service import TextDelta
+from app.services.chat_events import TextDelta
 from tests.graph.helpers import kinds
 from tests.fakes import ToolScriptedChatModel
 from tests.graph.test_runner import (

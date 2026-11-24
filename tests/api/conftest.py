@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from langchain_core.runnables import RunnableLambda
 
 from app.api.deps import (
-    get_chat_service,
     get_conversation_repository,
     get_embedder,
     get_engine,
@@ -30,7 +29,7 @@ from app.graph.runner import GraphEvent
 from app.observability.langfuse import Tracing
 from app.repositories.conversations import ConversationRepository
 from app.schemas.extraction import AfterSalesTicket, RequestType
-from app.services.chat_service import TextDelta
+from app.services.chat_events import TextDelta
 from app.services.extract_service import ExtractService
 from tests.knowledge.fakes import make_fake_pipeline
 
@@ -115,7 +114,6 @@ def _clear_caches() -> None:
     get_session_factory.cache_clear()
     get_registry.cache_clear()
     get_conversation_repository.cache_clear()
-    get_chat_service.cache_clear()
     get_extract_service.cache_clear()
     get_embedder.cache_clear()
     get_vector_store.cache_clear()

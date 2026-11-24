@@ -48,7 +48,7 @@ from app.core.llm import get_chat_model
 from app.knowledge.citations import Citation
 from app.knowledge.pipeline import STRATEGIES, PipelineResult, RetrievalPipeline
 from app.prompts.judge import JUDGE_PROMPT
-from app.services.chat_service import _INVALID_ARGS, _TOO_MANY_CALLS, has_tool_markup
+from app.services.chat_events import _INVALID_ARGS, _TOO_MANY_CALLS, has_tool_markup
 from app.services.faq_turn import FAQ_TOOL, assess, build_follow_up, renumber
 from app.tools.registry import ToolContext, ToolResult
 from evals.rag_metrics import (

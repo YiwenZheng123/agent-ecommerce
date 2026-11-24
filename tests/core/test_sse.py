@@ -9,7 +9,7 @@ from app.core.sse import (
 )
 from app.graph.runner import OrderPicker
 from app.knowledge.citations import Citation
-from app.services.chat_service import ToolStatus
+from app.services.chat_events import ToolStatus
 
 
 def test_delta_event():
