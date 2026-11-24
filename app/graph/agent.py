@@ -4,7 +4,7 @@ ch07 (spec 6.4): the model input is assembled from prepare_context's layered vie
 system, layer 2, layer 1 (neutralized, trimmed to the layer-1 budget as a last guard), the customer's current
 message, one materials message, this turn's ReAct steps. Exactly one SystemMessage (plus the refusal
 instruction after the materials when the entry self-check refused the evidence); outputs are capped at
-max_output_tokens; big tool results are truncated; every model call logs `model_ctx` on `app.context`.
+max_output_tokens; big tool results are truncated; every model call logs `model_ctx` (context shape only, no text) on `app.context`.
 """
 
 import json
@@ -19,7 +19,6 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.graph.context import context_line
 from app.graph.state import TurnState, emit, visit
 from app.memory.tokens import count_text_tokens, count_tokens
 from app.prompts.agent import build_agent_prompt, evidence_text, materials_message, refund_text
@@ -37,10 +36,10 @@ _UNKNOWN_TOOL = json.dumps({"ok": False, "error": "Unknown tool"})
 _OK = json.dumps({"ok": True})
 # Kept on the AIMessage only for agent_tools; langchain-openai never sends this key upstream.
 _INVALID_KEY = "invalid_tool_call_ids"
-_SYSTEM_LOG_CHARS = 80
+_LOG_ROLE = {"human": "user", "ai": "assistant", "tool": "tool", "system": "system"}
 
 logger = logging.getLogger("app.graph")
-# The only logger allowed to carry user text (spec 9).
+# Context-shape lines (`model_ctx`); since ch09 they carry no prompt text either.
 context_logger = logging.getLogger("app.context")
 
 
@@ -184,21 +183,30 @@ def assemble_model_input(
     return messages, {"summary": summary, "layer2": len(layer2), "layer1": len(layer1), "materials": materials}
 
 
+def _model_ctx_line(message: BaseMessage) -> str:
+    """One message as role + token count (+ tool names); the text itself is never logged."""
+    line = f"  [{_LOG_ROLE.get(message.type, message.type)}] ({count_tokens([message])} tokens)"
+    if isinstance(message, AIMessage) and message.tool_calls:
+        line += f" <tool_calls: {','.join(c['name'] for c in message.tool_calls)}>"
+    elif isinstance(message, ToolMessage) and message.name:
+        line += f" <{message.name}>"
+    return line
+
+
 def _log_model_ctx(conversation_id: int, step: int, messages: list[BaseMessage], parts: dict[str, Any]) -> None:
-    """Spec 9 `model_ctx`: the system prompt as its first 80 chars + token count, everything else in full."""
+    """`model_ctx` before every agent model call: the context's shape (layer sizes, per-message role and tokens).
+
+    ch09: no prompt text, summary or user wording is logged (ch07 spec 9 logged them in full); the full prompt of
+    each call is in the Langfuse trace instead.
+    """
     a, b = parts["layer2"], parts["layer1"]
+    summary = parts["summary"]
     header = (
-        f"model_ctx conversation={conversation_id} step={step} summary={parts['summary'] or '-'} "
+        f"model_ctx conversation={conversation_id} step={step} summary_chars={len(summary) if summary else 0} "
+        f"materials={'yes' if parts['materials'] else 'no'} "
         f"layer2_msgs={a} layer1_msgs={b} window_msgs={a + b} tokens≈{count_tokens(messages)}"
     )
-    lines = [header]
-    for message in messages:
-        if isinstance(message, SystemMessage):
-            head = message.content[:_SYSTEM_LOG_CHARS].replace("\n", " ")
-            lines.append(f"  [system] {head}… ({count_tokens([message])} tokens)")
-        else:
-            lines.append(context_line(message))
-    context_logger.info("\n".join(lines))
+    context_logger.info("\n".join([header, *(_model_ctx_line(m) for m in messages)]))
 
 
 def output_cap_kwargs(model: BaseChatModel, max_output_tokens: int) -> dict[str, Any]:

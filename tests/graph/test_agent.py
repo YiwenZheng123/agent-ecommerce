@@ -464,15 +464,16 @@ async def test_model_ctx_logged_per_step(seeded_session_factory, caplog):
         header = record.splitlines()[0]
         assert header.startswith("model_ctx conversation=7 ")
         assert f"step={step} " in header
-        assert "summary=梗概全文 " in header
+        assert "summary_chars=4 " in header
         assert "layer2_msgs=2 layer1_msgs=1 window_msgs=3 tokens≈" in header
-        assert "[user] 我的订单呢" in record
-        assert "30 days from delivery." in record  # materials logged in full
-    system_line = next(line for line in records[0].splitlines() if line.startswith("  [system]"))
-    assert "tokens" in system_line and len(system_line) < 200  # first 80 chars + token count only
+        # ch09: structure only — role and token count per message, never the text itself.
+        assert "  [user] " in record and "tokens)" in record
+        for secret in ("我的订单呢", "梗概全文", "30 days from delivery.", "q2", "a2"):
+            assert secret not in record
+    assert "<tool_calls: query_logistics>" in records[1]
     assert "[tool]" in records[1] and "[tool]" not in records[0]
-    # No other logger carries the user's text.
-    assert not any("我的订单呢" in r.getMessage() for r in caplog.records if r.name != "app.context")
+    # No logger carries the user's text.
+    assert not any("我的订单呢" in r.getMessage() for r in caplog.records)
 
 
 async def test_tool_markup_raises(seeded_session_factory):
